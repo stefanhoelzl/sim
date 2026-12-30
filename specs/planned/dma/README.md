@@ -1,12 +1,13 @@
 # Milestone: DMA, masters beside the core
 
-Status: building; the milestone read's findings decided by the human (2026-12-19). Builds on main (a2689f746). Concept: [concept.md](concept.md).
+Status: building; the milestone read's findings decided by the human (2026-12-19). Builds on main (a2689f746). Concept: [concept.md](concept.md); for what replaces features 6a, 6b, and 7, [interceptors.md](interceptors.md).
 
 ## Goal
 The framework supports bus masters beside the core, and their transfers are exact against the time model at close to
 copy cost: a transfer between plain memory runs no code per unit, and the framework moves its bytes when something
-observes them or when it ends. The milestone is framework work; its user is `BenchDma`
-on the bench machine.
+observes them or when it ends. An access has a master, a target, and any number of interceptors, models on its way that configure
+at run time the ranges they act on ([interceptors.md](interceptors.md)); the milestone builds of them what a DMA
+needs. The milestone is framework work; its users are `BenchDma` on the bench machine and the test DMA.
 
 Done when:
 - the machine owns the bus, and a DMA issues transfers on it beside the core;
@@ -16,9 +17,14 @@ Done when:
 - a DMA whose channels contend for its accesses, one per slot over the whole controller, is supported: a channel's
   pace changes where another starts or stops, eager and lazy, shown on a test DMA that contends;
 - with lazy transfers off, every transfer eager, firmware makes the same observations;
+- an interceptor configures its ranges at run time, and an access of any master to such a range first calls the
+  interceptors of its address in the chip's order;
+- a model with lazy state writes one catch-up and never calls it;
+- while no interceptor has a range configured in a memory, the generated code serves that memory inline;
 - a write by a DMA into translated code takes effect at the core's next instruction;
 - `dmabench` runs in `./x bench` and on QEMU with `-icount` and Renode with the same checksums;
-- the benchmarks without DMA meet the target that feature 6b's note sets for them, the human agreeing it;
+- no benchmark rises against `main` beyond what the human accepted: `membench-registers` within 7.5 %, every other
+  rise over 2 % named at the merge;
 - `./x gate` passes on the tip.
 
 ## Features
@@ -43,14 +49,18 @@ Proposed; each design note may split or merge them.
 | 5c | `dmabench` in the benchmark list ([note](dmabench-list.md)): `common.BENCHMARKS` and `./x bench`, the bench clock's rates measured without sleep and exception entries, sim's stored cycles and expected lines, the counts that data fixes compared with the competitors' | 3e, 5b | done |
 | 5e | The outputs of a master's call ([note](master-outputs.md)): the bus finds out which outputs an operation set by a cold branch for each connection, so a unit of `BenchDma` costs under 2 000, 2 800, and 3 900 host instructions in `periph`, `message-irq`, and `message-poll`; the order of an output before the transfer its call returned stays | 5b | done |
 | 5d | A stop wakes through its instant ([note](stop-wakes.md)): a run that ends by a stop first runs the wake-ups due up to the stop's instant and hands the lines over, as a run that ends at its deadline does and as hardware does; today a unit due during the stopping instruction is missing at the halt | 5a2 | done |
-| 6a | Watches in the bus ([note](watches.md), [concept](concept.md#watches)): a range of plain bytes whose accesses first run a catch-up; the table of watches, the set and what it refuses, a range in a target with a callback, a model, or a connection to it, but for an input in a flash; the turn, which says how far a catch-up goes at an instant; a lazy master's whole target watched while it has a lazy transfer; every catch-up of the bus's own, before the lazy master's wake-up, a flash's write callback, another master's transfer, a delivery's reactions, and for host code; the conflicts of one master's transfers; tested by an enumeration of who acts at a unit's instant; its user a test master; no public API | 5d | planned |
-| 6b | Watches in the engine ([note](watches-engine.md)): the core's loads, stores, fetches, and exception frames meet the watches by the check that each access makes already, whose limit a chip with a lazy master reads from the context, 0 while a watch stands, so that every plain access takes the helper, which tests the watches; a chip with no lazy master keeps its immediates; a fetch from an output turns its transfer eager; the core's cells of the enumeration, and random programs against the eager run; public API: none for a peripheral's author, a field of `Layout` and `BlockOut::limit_at` for an architecture's | 6a | planned |
-| 7 | Lazy transfers: the transfer description, `Progress`, the catch-up, the buffer of units in flight, the transforms; translated code under an output discarded at the start; a fetch from an output turns its transfer eager ([watches](watches-engine.md)); the worst cases no firmware has, and NimBLE's CCM, as correctness tests; the schedule planned anew where a contending channel starts or stops, on the test DMA; `BenchDma` lazy where its endpoints are plain; public API: `Transfer`, `Progress`, `done`, `transform` | 5, 6b | planned |
+| 6a | Watches in the bus ([note](watches.md), [concept](concept.md#watches)): a range of plain bytes whose accesses first run a catch-up; the table of watches, the set and what it refuses, a range in a target with a callback, a model, or a connection to it, but for an input in a flash; the turn, which says how far a catch-up goes at an instant; a lazy master's whole target watched while it has a lazy transfer; every catch-up of the bus's own, before the lazy master's wake-up, a flash's write callback, another master's transfer, a delivery's reactions, and for host code; the conflicts of one master's transfers; tested by an enumeration of who acts at a unit's instant; its user a test master; no public API | 5d | stopped |
+| 6b | Watches in the engine ([note](watches-engine.md)): the core's loads, stores, fetches, and exception frames meet the watches by the check that each access makes already, whose limit a chip with a lazy master reads from the context, 0 while a watch stands, so that every plain access takes the helper, which tests the watches; a chip with no lazy master keeps its immediates; a fetch from an output turns its transfer eager; the core's cells of the enumeration, and random programs against the eager run; public API: none for a peripheral's author, a field of `Layout` and `BlockOut::limit_at` for an architecture's | 6a | stopped |
+| 7 | Lazy transfers: the transfer description, `Progress`, the catch-up, the buffer of units in flight, the transforms; translated code under an output discarded at the start; a fetch from an output turns its transfer eager ([watches](watches-engine.md)); the worst cases no firmware has, and NimBLE's CCM, as correctness tests; the schedule planned anew where a contending channel starts or stops, on the test DMA; `BenchDma` lazy where its endpoints are plain; public API: `Transfer`, `Progress`, `done`, `transform` | 5, 6b | stopped |
+| 8 | The spike of the general path ([concept](interceptors.md#the-spike-before-the-design)): the ranges of a target as data of the bus, not constants of its code, and on each page the test of what an interceptor whose window is everything configured; measured on `membench-registers`, `sigbench`, and `irqbench`, in host instructions and host cycles; it reports, and the human sets the bound; no product code | 5e | done ([report](spikes/interceptors/general-path.md)) |
+| 9 | Interceptors in the bus: a chip's list of interceptors, each with its place in the order; a range configured at run time, for reads, writes, or both, whose access by any master first calls the catch-up and passes; the page's mark in the route's entry and a bus's own table from its first change; a lazy model's catch-up, called before the model's own functions, before an access to a range it configured, and when control returns to host code, with the turn; its user a test DMA on a chip without a map, the core's accesses through the helper only until feature 10; a spike of the walk, a callback, and a range's set and release, before the interface is fixed; public API: the interceptor's interface ([note](interceptors-bus.md)) | 8 | done |
+| 10 | Interceptors in the engine: on a chip that lists an interceptor each inline access compares with a limit read from the context, which a change of a configured range writes, so that an access above it takes the helper and the walk; a chip that lists none keeps its immediates ([the measured forms](spikes/watches/forms.md)); the exception frames' and the small ranges' routines' tests with them; public API: none for a peripheral's author, the limit's place for an architecture's | 9 | proposed |
+| 11 | Lazy transfers, written against feature 9's interface, as an option beside a model's own: the transfer description, `Progress`, the catch-up's bulk move, the buffer of units in flight, the transforms; the order of one instant with its enumeration ([watches.md](watches.md)); translated code under an output discarded at the start, and a fetch from an output turns its transfer eager; the worst cases no firmware has, and NimBLE's CCM, as correctness tests; the schedule planned anew where a contending channel starts or stops, on the test DMA; `BenchDma` lazy where its endpoints are plain; public API: `Transfer`, `Progress`, `done`, `transform` | 10 | proposed |
 
 No chip's DMA model is part of the milestone, neither GPDMA1 nor DMA2D: no STM32 peripheral exists yet, and they
 come with the chip's peripherals. The concept's examples of them shape its interfaces
 ([Transforms](concept.md#transforms)). The `Model` transform's user is `BenchDma`'s 2D unit; if the study drops the
-2D phases, the `Model` transform leaves feature 7 with them.
+2D phases, the `Model` transform leaves feature 11 with them.
 
 ## Measured
 Feature 1 (2a9d47216): the built design of memory-access, exceptions, ci, and mutants in `specs/architecture/` and the
@@ -176,6 +186,20 @@ generated code of every benchmark is the same; eight `membench` windows rise by 
 the linker puts the data. Design read five findings, a simpler form among them, which the human took; diff read
 three, wording.
 
+Features 6a, 6b, and 7 are stopped (the human, 2026-12-30). The caches' work found that a cache needs to watch ranges
+too, in another form, and the human wants one general form: models that hook into memory accesses, where a DMA
+catches up, a cache adds stall cycles, and another model changes an access's attributes or refuses it. Features 6
+and 7 are what such a form replaces, so they aren't built here. Their notes, prototypes, and reads stay as its
+evidence, replaced as designs by features 8 to 11: the order of one instant and its 22 968 cells ([watches.md](watches.md)); every way a core's inline access
+reaches the general path, measured ([forms.md](spikes/watches/forms.md)): a limit read from the context costs 3.9 %
+of CoreMark's host cycles on a chip that has it, a flush per change 25 times `copy`'s cost, a slow version of each
+block under 0.4 %; [watches-engine.md](watches-engine.md). 6a's author was stopped while building: its tests and a
+part of its code are on the branch `worktree-agent-a764c9792844123d3`, unreviewed. Feature 7 has no note.
+
+What replaces them is general memory access (the human, 2026-12-30): every access has a master, a target, and any
+number of interceptors, models with a static window, a default result, and ranges configured at run time;
+[interceptors.md](interceptors.md) has the concept and its open questions. The features 8 to 11 build it (the human, 2026-12-30). A milestone read of the new design follows feature 8's report.
+
 ## Decisions
 The human's, 2026-12-19.
 - DMA is a milestone of its own, in place of the backlog item `A-dma-transfers`. Why: it changes the bus's owner, the
@@ -230,7 +254,7 @@ The human's, 2026-12-19.
   are described in `specs/architecture/bench-peripherals.md`, a section per peripheral, and the bench DMA in
   `bench-dma.md` beside it.
 - `BenchDma`'s channels don't contend, and the framework supports DMAs whose channels do (the human, 2026-12-25):
-  a test DMA that contends shows it in features 5 and 7. Why: firmware's patterns are paced by peripherals, so the
+  a test DMA that contends shows it in features 5 and 11. Why: firmware's patterns are paced by peripherals, so the
   benchmark needs no contention, while a chip's DMA, the U585's GPDMA, has one access per slot over all channels.
 - Feature 4 is two features (the human, 2026-12-25): 4a moves the bus out of the core and changes no behavior, 4b
   adds the masters. The code tracking moves with the bus into its owner, `TrackedBus`, from 4a's design read: one

@@ -1,0 +1,60 @@
+error[E0080]: evaluation panicked: an interceptor's target is the target of a master
+ --> src/memory.rs
+  |
+  |         interceptors::<C>()
+  |         ^^^^^^^^^^^^^^^^^^^ evaluation of `sim::memory::All::<Lone>::INTERCEPTORS` failed inside this call
+  |
+note: inside `sim::memory::interceptors::<Lone>`
+ --> src/memory.rs
+  |
+  |     interceptors_of(C::INTERCEPTORS, C::TARGETS, models)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: inside `sim::memory::interceptors_of::<Ram<4>>`
+ --> $RUST/core/src/panic.rs
+  |
+  |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the failure occurred here
+  |
+ ::: src/memory.rs
+  |
+  | /         assert!(
+  | |             slot != NO_MODEL && slot as usize >= masters,
+  | |             "an interceptor's target is the target of a master"
+  | |         );
+  | |_________- in this macro invocation
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |         let _ = All::<C>::INTERCEPTORS;
+  |                 ^^^^^^^^^^^^^^^^^^^^^^
+
+note: the above error was encountered while instantiating `fn sim::memory::Bus::<Lone>::new`
+  --> tests/compile/fail/interceptor_of_no_target.rs:30:13
+   |
+30 |     let _ = Bus::<Lone>::new(Ram);
+   |             ^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory/table.rs
+  |
+  |             interceptors: &All::<C>::INTERCEPTORS.of_slot,
+  |                            ^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |     let interceptor = All::<C>::INTERCEPTORS.of_slot.get(slot);
+  |                       ^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |     let slot = All::<C>::INTERCEPTORS.slot[interceptor];
+  |                ^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |         let slot = All::<C>::INTERCEPTORS.slot[interceptor];
+  |                    ^^^^^^^^^^^^^^^^^^^^^^

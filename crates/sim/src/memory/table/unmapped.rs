@@ -7,6 +7,6 @@ use std::alloc::{Layout, handle_alloc_error};
 use super::Top;
 
 /// Aborts the process as a failed allocation of a table does.
-pub(super) fn aborted() -> &'static mut Top {
+pub(super) fn aborted<T>() -> T {
     handle_alloc_error(Layout::new::<Top>())
 }

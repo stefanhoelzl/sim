@@ -3,6 +3,12 @@
 Status: planning; agreed by the human (2026-12-19, [Decisions](#decisions)), with the milestone read's findings
 decided. Milestone: [dma](README.md).
 
+[Interceptors](interceptors.md) replace this file's watches (the human, 2026-12-30): the concept of a watch, the
+section [Watches](#watches), "the bus refuses the watch," the public API of features 6a, 6b, and 7, and the decisions
+about watches. A range is refused nowhere: a transfer that reaches bytes it can't move lazily is eager. What holds:
+the masters, lazy or eager, the schedule, the units in flight, the overlap of transfers, translated code, and the
+transforms, which feature 11 builds.
+
 A DMA is a bus master beside the core. Firmware observes its transfers exactly: the bytes in RAM, the running
 address and count registers, the flags, and the interrupt lines, each at every instant. A transfer between plain
 memory runs no code per unit: the framework moves its bytes only when something observes them, or when the transfer

@@ -261,6 +261,12 @@ impl<C: Chip> TrackedBus<C> {
         end
     }
 
+    /// Before host code looks at the bus at `at`, the instant that the core reached: the catch-up of each interceptor
+    /// with a range ([`Bus::settle`]). What was translated is kept. A crate interface.
+    pub fn settle(&mut self, at: sim::time::Instant) {
+        self.tracked.bus.settle(at);
+    }
+
     /// The wake-ups due at or before `through`, up to where `until` ends them: the instant they reached
     /// ([`Bus::wake_each`]). Where one stored into translated code, a change of the code.
     #[inline]

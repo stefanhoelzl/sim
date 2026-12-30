@@ -175,6 +175,20 @@ returned by then, so the state and the region are free, and a master may reach i
   woken between, go to the caller of the wake-ups ([below](#one-loop-of-wake-ups)). The tracking is the bus's, so one
   test serves every core.
 
+### The turn
+What acts at an instant must not see a unit of a lazy master ([interceptors](memory.md#interceptors)) that an eager one
+would move after it. At one instant the models wake first, then the masters in the list's order, then the core. So while
+an interceptor has a range, the agenda keeps **the turn**: the latest instant at which something woke or an access came,
+and the last slot that woke at it, or that all have. A catch-up for something that acts at `s` goes:
+- **through `s`** where the lazy master has had its turn at `s`: a slot at or past its own woke at `s`, or an access
+  of the core or of host code came at `s`;
+- **up to 1 ps before `s`** else.
+
+Each wake-up marks its slot, before it runs. An access of the core or of host code marks its instant complete before
+anything that may look: before its walk, on the general path after the wake-ups, before a delivery, and where it ends
+the run. The loop of wake-ups asks at each round whether a range stands, since the round before, a model's too, may have
+set the first.
+
 ### One loop of wake-ups
 ```text
  the head at or before `through`? ──► one descent: the first slot due ──► WakeModels[slot]: the models due, their waves
@@ -394,6 +408,10 @@ A's edges to that instant once. Every conversion is `sim::time`'s.
 - The core's loop wakes every model: one core per chip, and no machine type over several cores.
 
 ## Decisions
+- An interceptor's target is the target of a master, and a master has at most one, both checked at compile time. Why:
+  the turn goes by the master's slot, and the bus calls one catch-up per master.
+- A catch-up goes by the turn, not always through the instant. Why: a master listed before the lazy one, or a model,
+  acts before its unit of the same instant.
 - One agenda per chip, one slot per model and per master, in the bus. Why: no allocation and no scan per run, and an
   operation reaches its slot through the view it gets, so no target's functions change.
 - `Chip::MODELS`, a list of models by their target's base and wake-up, beside `TARGETS`. Why: the agenda

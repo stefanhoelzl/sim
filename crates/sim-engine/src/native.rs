@@ -766,7 +766,15 @@ unsafe extern "C" fn read<I: Translate, C: Chip, const FORM: usize>(
     // The budget and the word enter the instant only as their sum, `before`, stored for the general and the unaligned
     // paths (specs/architecture/route.md, "The frameless helper").
     context.before = budget.cast_unsigned().wrapping_add(word);
-    let to = Reads::<I, C, FORM>::TO[space.bus.route(address) & (ROUTES - 1)];
+    let route = space.bus.route(address);
+    if route >= ROUTES {
+        // invariant-not-enforced: rare-from-scratch (specs/architecture/route.md): nothing was read yet, so
+        // `read_general` makes the load from the same address and `before`, once, after the interceptors' catch-ups; as
+        // at the jump below, `context` and `space` aren't used past the call. SAFETY: the caller's contract, which is
+        // `read_general`'s.
+        return unsafe { read_general::<I, C, FORM>(entry, address, word, other, budget) };
+    }
+    let to = Reads::<I, C, FORM>::TO[route & (ROUTES - 1)];
     // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): `context` and `space` aren't used past
     // the jump, which takes them anew from `entry`.
     // SAFETY: the caller's contract, which is each route's function's.
@@ -1250,7 +1258,14 @@ unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
 ) -> u64 {
     // SAFETY: the caller's contract, which is `entered`'s.
     let (_, space) = unsafe { entered::<C>(entry) };
-    let to = Writes::<I, C, FORM>::TO[space.bus.route(address) & (ROUTES - 1)];
+    let route = space.bus.route(address);
+    if route >= ROUTES {
+        // invariant-not-enforced: rare-from-scratch (specs/architecture/route.md): nothing was written yet, so
+        // `write_general` makes the store from the same arguments, once, after the interceptors' catch-ups; as at the
+        // jump below, `space` isn't used past the call. SAFETY: the caller's contract, which is `write_general`'s.
+        return unsafe { write_general::<I, C, FORM>(entry, address, word, value, budget) };
+    }
+    let to = Writes::<I, C, FORM>::TO[route & (ROUTES - 1)];
     // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): `space` isn't used past the jump, which
     // takes it anew from `entry`.
     // SAFETY: the caller's contract, which is each route's function's.
@@ -1672,12 +1687,18 @@ fn unassembled(error: dynasmrt::DynasmError) -> io::Error {
     )
 }
 
-/// The chipset of the architecture `I` and the chip type `C`; its map empty where `map` is false: the fast path off.
+/// The chipset of the architecture `I` and the chip type `C`; its map empty where `map` is false, the fast path off,
+/// and on a chip that lists an interceptor, whose ranges the generated code's accesses don't look for: each takes the
+/// helper.
 ///
 /// # Errors
 /// [`io::ErrorKind::InvalidData`] where the routines don't assemble: a short jump out of its range.
 pub(crate) fn chipset<I: Translate, C: Chip>(map: bool) -> io::Result<Chipset> {
-    let map = if map { Map::of::<C>() } else { Map::default() };
+    let map = if map & C::INTERCEPTORS.is_empty() {
+        Map::of::<C>()
+    } else {
+        Map::default()
+    };
     routine::write(&map.small)
         .map_err(unassembled)
         .map(|routines| Chipset {

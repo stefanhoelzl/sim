@@ -21,10 +21,22 @@ index 1a6e82b3b..71205f9df 100644
                  memory.base.wrapping_neg().cast_signed(),
                  self.out.context_at(memory.host),
 diff --git a/crates/sim-arch-armv8m/src/translate/memory.rs b/crates/sim-arch-armv8m/src/translate/memory.rs
-index 11f8cd3f3..61cf70b51 100644
+index 11f8cd3f3..0fa5b41f2 100644
 --- a/crates/sim-arch-armv8m/src/translate/memory.rs
 +++ b/crates/sim-arch-armv8m/src/translate/memory.rs
-@@ -162,13 +162,17 @@ impl Emitter<'_> {
+@@ -141,6 +141,11 @@ enum Path {
+     },
+ }
+ 
++/// The direction of an access that writes if `write`.
++const fn way(write: bool) -> Direction {
++    if write { Direction::Write } else { Direction::Read }
++}
++
+ impl Emitter<'_> {
+     /// Where a fault of the instruction stops the run.
+     const fn fault(&self) -> FaultExit {
+@@ -162,13 +167,17 @@ impl Emitter<'_> {
      /// the offsets from its base below which a frame of `bytes` lies in it: its length less the frame's for a load, the
      /// word's write limit less the frame's last word for a store ([`BlockOut::write_limit`]). An exception's frame
      /// tests it once.
@@ -37,18 +49,18 @@ index 11f8cd3f3..61cf70b51 100644
          };
          let (k, memory) = self.memory(form, 0)?;
 +        // A limit of 0 in the context: a watch stands, or no word of the memory may be stored.
-+        if let Some(at) = self.out.limit_at(k, write, Width::W32) && sim::memory::watch::fix(26) {
++        if let Some(at) = self.out.limit_at(k, way(write), Width::W32) && sim::memory::watch::fix(26) {
 +            asm!(self ; cmp DWORD [rsp + at], BYTE 0 ; je =>slow);
 +        }
          let below = if write {
              self.out
                  .write_limit(k, Width::W32)
-@@ -213,7 +217,9 @@ impl Emitter<'_> {
+@@ -213,7 +222,9 @@ impl Emitter<'_> {
      ) {
          let base = memory.base.wrapping_neg().cast_signed();
          asm!(self ; lea ecx, [rax + base]);
 -        if form.write {
-+        if let Some(at) = self.out.limit_at(k, form.write, form.width) {
++        if let Some(at) = self.out.limit_at(k, way(form.write), form.width) {
 +            asm!(self ; cmp ecx, DWORD [rsp + at] ; jae =>miss);
 +        } else if form.write {
              let limit = self.out.write_limit(k, form.width).cast_signed();
@@ -67,27 +79,38 @@ index 0d38838ba..67cedd54f 100644
          reason: 16,
          patch: 24,
 diff --git a/crates/sim-engine/src/code.rs b/crates/sim-engine/src/code.rs
-index fed215a69..c0c483ade 100644
+index fed215a69..bd7632121 100644
 --- a/crates/sim-engine/src/code.rs
 +++ b/crates/sim-engine/src/code.rs
-@@ -108,6 +108,8 @@ pub(crate) struct Code {
+@@ -108,6 +108,10 @@ pub(crate) struct Code {
      translated: [u16; MAX_TARGETS],
      /// The targets in [`Code::translated`].
      count: usize,
 +    /// Prototype: a fetch met a lazy output, so nothing translated since may run.
 +    pub(crate) met: bool,
++    /// Prototype: whether the chip has a lazy master, so that a fetch asks for watches.
++    pub(crate) lazy: bool,
  }
  
  impl Code {
-@@ -119,6 +121,7 @@ impl Code {
+@@ -119,9 +123,16 @@ impl Code {
              hulls: Box::new([Range::default(); MAX_TARGETS]),
              translated: [0; MAX_TARGETS],
              count: 0,
 +            met: false,
++            lazy: false,
          }
      }
  
-@@ -271,6 +274,9 @@ pub(crate) fn write<'m, C: Chip>(
++    /// Prototype: [`Code::new`], whose fetches ask for watches if `lazy`.
++    pub(crate) fn asking(lazy: bool) -> Self {
++        Self { lazy, ..Self::new() }
++    }
++
+     /// The key of the code.
+     pub(crate) const fn key(&self) -> CodeKey {
+         self.key
+@@ -271,6 +282,9 @@ pub(crate) fn write<'m, C: Chip>(
      at: impl Fn() -> AccessInstant<'m>,
      changed: &mut u8,
  ) -> Result<(), BusFault> {
@@ -97,7 +120,7 @@ index fed215a69..c0c483ade 100644
      let answer = bus.write(transfer, value, at);
      let of = answer.map_err(|BusFault { .. }| ());
      *changed |= flags((code, bus), of, transfer.addr());
-@@ -289,6 +295,9 @@ pub(crate) fn read<'m, C: Chip>(
+@@ -289,6 +303,9 @@ pub(crate) fn read<'m, C: Chip>(
      at: impl Fn() -> AccessInstant<'m>,
      changed: &mut u8,
  ) -> Result<u32, BusFault> {
@@ -107,18 +130,29 @@ index fed215a69..c0c483ade 100644
      let answer = bus.read(transfer, at);
      let of = answer
          .map(|(_, change)| change)
-@@ -316,6 +325,7 @@ impl Fetch for Fetching<'_> {
+@@ -316,6 +333,9 @@ impl Fetch for Fetching<'_> {
              .fetch_held(addr, width)
              .map_err(|BusFault { .. }| fault)?;
          self.code.widen(id, addr, width);
-+        self.code.met |= self.bus.fetch_meets(addr, width);
++        if self.code.lazy {
++            self.code.met |= self.bus.fetch_meets(addr, width);
++        }
          Ok(word)
      }
  }
 diff --git a/crates/sim-engine/src/lib.rs b/crates/sim-engine/src/lib.rs
-index 381a935de..66e8264da 100644
+index 381a935de..24ba9dfe8 100644
 --- a/crates/sim-engine/src/lib.rs
 +++ b/crates/sim-engine/src/lib.rs
+@@ -215,7 +215,7 @@ impl<C: Chip> TrackedBus<C> {
+     pub fn new(bus: Bus<C>) -> Self {
+         Self {
+             tracked: Tracked {
+-                code: Code::new(),
++                code: Code::asking(Bus::<C>::LAZY),
+                 bus,
+             },
+         }
 @@ -245,7 +245,11 @@ impl<C: Chip> TrackedBus<C> {
          through: sim::time::Instant,
          t: sim::time::Instant,
@@ -236,6 +270,15 @@ index 381a935de..66e8264da 100644
          Ok(self.arena.base() + start)
      }
  
+@@ -802,7 +851,7 @@ impl<I: Translate> Engine<I> {
+                 None
+             }
+             Ok(_) => None,
+-            Err(fault) => self.faulted(core.arch, fault),
++            Err(fault) => self.unfetched(core, fault),
+         }
+     }
+ 
 @@ -884,10 +933,15 @@ impl<I: Translate> Engine<I> {
              if !self.spend.has_time() {
                  return CoreState::Running;
@@ -250,7 +293,7 @@ index 381a935de..66e8264da 100644
 +                // Compiled, it is entered in the next round, where a fetch that met a lazy output left no time.
 +                None => match self.block(core, out, key) {
 +                    Ok(_) => None,
-+                    Err(fault) => self.faulted(core.arch, fault),
++                    Err(fault) => self.unfetched(core, fault),
 +                },
 +            };
              if let Some(end) = end {
@@ -283,7 +326,44 @@ index 381a935de..66e8264da 100644
      }
  
      /// Runs the code `at` from Rust until it returns; the end of the run, or `None` to go on.
-@@ -1304,6 +1351,11 @@ impl Spend {
+@@ -1038,6 +1085,18 @@ impl<I: Translate> Engine<I> {
+         self.settled(arch)
+     }
+ 
++    /// Prototype: the fault of a fetch. One of a translation that met a lazy output may come of bytes from before a unit that
++    /// is due, so it raises nothing: the run ends at the state's pc, and the next one fetches again, the transfer eager.
++    #[cold]
++    fn unfetched(&mut self, core: &mut Running<'_, I>, fault: Fault) -> Option<End<I>> {
++        if core.tracked.code.met && sim::memory::watch::fix(5) {
++            self.spend.cut();
++            return None;
++        }
++        self.faulted(core.arch, fault)
++    }
++
++
+     /// How the run goes on by what the architecture answers that the core does: on, for a running core; at the budget's
+     /// end, spent, for a sleeping one, which wakes in a later run; ended at its pc for a stopped one.
+     ///
+@@ -1084,7 +1143,7 @@ impl<I: Translate> Engine<I> {
+             None => match self.copy(core, out, key) {
+                 Ok(entries) => entries.get(resume.access()).copied(),
+                 // #[gamma::skip(return_value.default, reason = "the run goes on at the instruction's pc, where the fetch of its block faults alike")]
+-                Err(fault) => return self.faulted(core.arch, fault),
++                Err(fault) => return self.unfetched(core, fault),
+             },
+         };
+         #[expect(
+@@ -1131,7 +1190,7 @@ impl<I: Translate> Engine<I> {
+                 self.stack.context_mut().table[slot] = Entry::new(pc, target);
+                 None
+             }
+-            Err(fault) => self.faulted(core.arch, fault),
++            Err(fault) => self.unfetched(core, fault),
+         }
+     }
+ }
+@@ -1304,6 +1363,11 @@ impl Spend {
          self.spent = self.spent.saturating_add_signed(cycles);
      }
  
@@ -903,7 +983,7 @@ index dd51beef4..8ecc1a815 100644
              }
              let clock = (C::CLOCK)(self.bus.bus().state()).value();
 diff --git a/crates/sim/src/exec/block.rs b/crates/sim/src/exec/block.rs
-index 4be39571e..b415670eb 100644
+index 4be39571e..95c69529b 100644
 --- a/crates/sim/src/exec/block.rs
 +++ b/crates/sim/src/exec/block.rs
 @@ -626,6 +626,9 @@ pub struct Layout {
@@ -920,11 +1000,11 @@ index 4be39571e..b415670eb 100644
              .map_or(0, |limits| limits[MapRange::limit(width)])
      }
  
-+    /// Prototype: the displacement of the limit of memory `k` of the map for `width`, for writes if `write`, on a chip whose
++    /// Prototype: the displacement of the limit of memory `k` of the map for `width` in `direction`, on a chip whose
 +    /// limits lie in the context; `None` where they are immediates of the code.
 +    #[must_use]
-+    pub fn limit_at(&self, k: usize, write: bool, width: Width) -> Option<i32> {
-+        let index = 6 * k + 3 * usize::from(write) + MapRange::limit(width);
++    pub fn limit_at(&self, k: usize, direction: Direction, width: Width) -> Option<i32> {
++        let index = 6 * k + 3 * usize::from(direction == Direction::Write) + MapRange::limit(width);
 +        (self.layout.limits).map(|at| self.context_at(at + 4 * i32::try_from(index).unwrap_or(i32::MAX)))
 +    }
 +
@@ -1466,7 +1546,7 @@ index 7611c9c0b..c1074d18f 100644
      #[inline]
      pub(super) fn head(&self) -> Option<Instant> {
 diff --git a/crates/sim/src/memory/master.rs b/crates/sim/src/memory/master.rs
-index 27257b32a..6799cbd17 100644
+index 27257b32a..da1a33cae 100644
 --- a/crates/sim/src/memory/master.rs
 +++ b/crates/sim/src/memory/master.rs
 @@ -182,15 +182,15 @@ type Reached<'a, S> = (Reach<'a, S>, &'a mut Instant);
@@ -1535,34 +1615,18 @@ index 27257b32a..6799cbd17 100644
      let (mut core, mut last) = (false, None);
      // invariant-not-enforced: steps-end (specs/architecture/agenda.md): the master returns `None` after finitely many
      // transfers; otherwise a hang at `at`.
-@@ -244,7 +249,7 @@ fn wake_master<C: Chip, F: FnMut(Hull), const S: usize>(
+@@ -243,6 +248,11 @@ fn wake_master<C: Chip, F: FnMut(Hull), const S: usize>(
+             let reach = (&mut *state, &mut *region, &mut *agenda);
              core |= (All::<C>::WAKE_INSTANT)(reach, (model, at)).noted(stored);
          }
++        // Whatever it reaches: a watched range, a callback of a lazy master's target, or a flash's. Not in the leaves, which pay
++        // nothing for it. The master itself was caught up before it woke, and may be in the middle of a unit.
++        if L && super::watch::fix(7) {
++            super::by_turn::<C>((&mut *state, &mut *region, &mut *agenda), at, S);
++        }
          let reach = (&mut *state, &mut *region, &mut *agenda);
--        let (answer, made) = made::<C>(table, reach, now, (step, at));
-+        let (answer, made) = made::<C, L, S>(table, reach, now, (step, at));
+         let (answer, made) = made::<C>(table, reach, now, (step, at));
          core |= made.noted(stored);
-         last = Some(answer);
-     }
-@@ -281,12 +286,17 @@ fn called<C: Chip, const S: usize>(
- 
- /// The transfer of `step`, made at `at` by the chip's `table`: its answer, and what it, its callback, and the reactions
- /// to it did.
--fn made<C: Chip>(
-+fn made<C: Chip, const L: bool, const S: usize>(
-     table: Table,
-     (state, region, agenda): Reach<'_, C::State>,
-     now: &mut Instant,
-     (step, at): (Step, Instant),
- ) -> (Result<u32, BusFault>, Woke) {
-+    // Whatever it reaches: a watched range, a callback of a lazy master's target, or a flash's. Not in the leaves, which pay
-+    // nothing for it. The master itself was caught up before it woke, and may be in the middle of a unit.
-+    if L && super::watch::fix(7) {
-+        super::by_turn::<C>((&mut *state, &mut *region, &mut *agenda), at, S);
-+    }
-     let mut changed = 0..0;
-     let parts = Wired {
-         state,
 diff --git a/crates/sim/src/memory/view.rs b/crates/sim/src/memory/view.rs
 index 549219443..af44dd844 100644
 --- a/crates/sim/src/memory/view.rs

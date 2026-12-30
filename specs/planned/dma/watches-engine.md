@@ -1,50 +1,45 @@
 # Feature 6b: watches in the engine
 
-Status: design note, rewritten for the human's decision of 2026-12-28; its design read is next. Milestone:
+Status: design note; its design read's nine findings in, decided by the human (2026-12-30); built after 6a. Milestone:
 [dma](README.md). Builds on [feature 6a](watches.md), which holds what both share: the watches, the refusals, the
 catch-ups, the turn, and what a lazy master must keep to. Concept: [watches](concept.md#watches). Every `file:line` is
-at f0624321d; `block.rs` is `crates/sim/src/exec/block.rs`, `memory.rs` is `crates/sim-arch-armv8m/src/translate/`'s,
+at b2adda3a7; `block.rs` is `crates/sim/src/exec/block.rs`, `memory.rs` is `crates/sim-arch-armv8m/src/translate/`'s,
 and `lib.rs`, `code.rs`, `map.rs`, `routine.rs`, and `native.rs` are `crates/sim-engine/src/`'s. **[M]** marks what the
-prototype measured or ran ([its results](spikes/watches/results.txt), round 8), **[E]** an estimate, **[U]** what nobody
-verified. Costs are host instructions in `./x bench`'s windows, but where they are cycles.
+prototype measured or ran ([its results](spikes/watches/results.txt), rounds 8 and 9), **[E]** an estimate, **[U]** what
+nobody verified. Costs are host instructions in `./x bench`'s windows, but where they are cycles; the prototype stands
+on f0624321d.
 
 ## Goal
 The core's accesses meet the watches: a load, a store, a fetch, and an exception's frame. So firmware sees a lazy
 transfer's bytes as an eager one's. Done when:
 - on a test chip with a lazy master, every observation equals the same chip's with the transfer eager, whole and at
-  every slicing: the enumeration's cells for the core, and seeded programs with accesses in, beside, and across the
-  watched ranges, with halts in the middle, and with code in them;
+  every slicing, but for the two [limits](#limits) that a test pins: a run whose exception frame starts the transfer,
+  and two cores in turns of several cycles. Shown by the enumeration's cells for the core, and by seeded programs with
+  accesses in, beside, and across the watched ranges, with halts in the middle, and with code in them;
 - the bounds below hold, and the author's report gives the margin of each on the final code;
 - no stored cycle, trace, or ELF changes, `./x gate` passes, and so does `./x memcheck -p sim-engine`, since `native.rs`
   gets new `unsafe` calls.
 
-**The bounds are proposed, for the human to agree.** They hold for 6a and 6b together, against the tree without either:
+**The bounds,** decided by the human (2026-12-29), hold for 6a and 6b together, against the tree without either:
 
 | | A chip with no lazy master: the bench machine as it is | A chip that lists one that starts nothing: a patch that isn't committed |
 |---|---|---|
 | the generated code of the benchmarks | unchanged (**[M]** 84 of 84 the same) | the site's compare reads the context |
-| CoreMark and Embench's 19 | up to 0.5 % (**[M]** +0.42 %, 0.01 %) | up to 0.6 % (**[M]** +0.51 %, 0.01 %) |
-| `dmabench`'s ten kernels and its mix, `BenchDma` eager | up to 0.5 % (**[M]** +0.44 %, `copy`) | up to 0.9 % (**[M]** +0.79 %, `head`; the mix +0.33 %) |
-| `irqbench`'s windows | up to 0.5 % (**[M]** +0.07 %) | up to 1.5 % (**[M]** +1.14 %, `svc-number`) |
-| `membench-code`, whose stores all take the helper | up to 0.5 % (**[M]** +0.26 %) | up to 3 % (**[M]** +2.43 %, `calls`) |
-| every other window | up to 0.6 % (**[M]** +0.47 %, `membench-system-packets`) | up to 0.7 % (**[M]** +0.56 %, the same) |
+| CoreMark and Embench's 19 | up to 0.5 % (**[M]** +0.36 %, 0.01 %) | up to 0.7 % (**[M]** +0.55 %, 0.01 %) |
+| `dmabench`'s ten kernels and its mix, `BenchDma` eager | up to 0.5 % (**[M]** +0.28 %, `ring-in`) | up to 0.9 % (**[M]** +0.41 %, `head`; the mix -0.15 %) |
+| `irqbench`'s windows | up to 0.5 % (**[M]** +0.05 %) | up to 1.5 % (**[M]** +1.14 %, `svc-number`) |
+| `membench-code`, whose stores all take the helper | up to 0.5 % (**[M]** +0.23 %) | up to 3 % (**[M]** +2.44 %, `calls`) |
+| every other window | up to 0.6 % (**[M]** +0.41 %, `membench-system-packets`) | up to 0.7 % (**[M]** +0.60 %, the same) |
 | host cycles: CoreMark | within ±1 % (**[M]** +0.1 %) | up to 5 % (**[M]** +3.9 %) |
 | host cycles: the median of Embench's 19 | within ±1 % (**[M]** -0.1 %) | up to 4 % (**[M]** +3.4 %) |
-| host cycles: the median of `dmabench`'s ten kernels, every row above 5 % named in the author's report | up to 2 % (**[M]** +0.8 %) | up to 3 % (**[M]** +1.2 %) |
+| host cycles: the median of `dmabench`'s ten kernels, every row above 5 % named in the author's report | within 2 % (**[M]** +0.8 %) | up to 3 % (**[M]** +1.2 %) |
 
-- **With no lazy master listed the rises are the translator's own work,** not the guest's: its code moved, and each
-  fetched word makes one call more, `fetch_meets`. The windows of `./x bench` are short, so CoreMark's 74 000
-  instructions show as 0.42 %; over the whole program it is 0.00 % **[M]**. A unit of an eager DMA pays 6 instructions
-  more though no test is in its way; why is **[U]**, the compiler's layout **[E]**.
-- **What the check costs the milestone's speed target,** plainly: an eager DMA on a chip with a lazy master takes at
-  most 0.79 % more host instructions, 1.2 % more host cycles in the median of the ten kernels, 4.8 % in the worst
-  (`message-poll`), and 1.8 % in the mix **[M]**. The programs without a DMA pay more, since they make more plain
-  accesses.
+**How host cycles are judged:** by `cycles.py`, 11 interleaved rounds, with nothing else running on the machine. Every
+round runs the base tree twice, and the difference of its two runs is the noise. A group counts where its median noise
+is at most 1 %; else it is measured again. **`irqbench`, `membench-registers`, `membench-system`, and `sigbench` have no
+bound in host cycles:** here their noise was 1.1 to 1.8 %, above what counts, and their instructions are bounded.
 
-**The host cycles** come from `cycles.py`, 11 interleaved rounds against the same tree run twice. A group counts only
-where the median of that tree's own difference is at most 1 % **[M]**:
-
-| Host cycles, the median of the group | None listed | One listed that starts nothing | The worst | Noise |
+| Host cycles, the median of the group **[M]** | None listed | One listed that starts nothing | The worst | Noise |
 |---|---:|---:|---|---:|
 | CoreMark | +0.1 % | +3.9 % | | 0.8 % |
 | Embench, 19 | -0.1 % | +3.4 % | `edn` +9.9, `matmult-int` +9.1, `statemate` +8.8, `crc32` +6.1, `qrduino` +5.1 % | 0.7 % |
@@ -52,12 +47,26 @@ where the median of that tree's own difference is at most 1 % **[M]**:
 | `membench-code`, 8 | +0.2 % | +3.5 % | `copies` +5.4 % | 0.4 % |
 | `dmabench`, 10, eager | +0.8 % | +1.2 % | `message-poll` +4.8, `2d-irq` +4.6 % | 0.9 % |
 
+- **They are older than the instructions:** measured before the last changes of the prototype, a faulted fetch, the
+  question of `fetch_meets`, and `made` below. Those change no code of the site; nobody measured the cycles again
+  **[U]**.
 - **A row moves by its code's place in memory,** too: with one listed `embench-nsichneu` takes 18 to 19 % fewer cycles,
   in three runs; with none `dmabench-periph` takes 3 % more. Why is **[U]**.
-- **`irqbench`, `membench-registers`, `membench-system`, and `sigbench`** ran on a machine that wasn't quiet, their
-  noise 1.1 to 1.8 %: +1.7, +0.4, +1.2, and -0.8 % with one listed. So these don't count: **[U]**.
-- **Round 2 had 3.1 % for CoreMark and 2.4 % for Embench** on an older tree. The human decided on those; the code as it
-  is gives 3.9 and 3.4 %.
+- **What the check costs the milestone's speed target,** plainly: an eager DMA on a chip with a lazy master takes at
+  most 0.41 % more host instructions, 1.2 % more host cycles in the median of the ten kernels, 4.8 % in the worst
+  (`message-poll`), and 1.8 % in the mix **[M]**. The programs without a DMA pay more, since they make more plain
+  accesses.
+
+**An eager unit's cost hangs on the shape of `made`** (`crates/sim/src/memory/master.rs:284`), which is 6a's. The
+prototype first gave it two parameters of the compiler's, whether the chip has a lazy master and whose slot it runs for,
+and the catch-up in it. Then a unit cost 6 instructions more also with no lazy master listed, inside `wake_master`; and
+after a change of `BlockOut::limit_at` alone, 16 to 18 more, `2d-poll` +1.60 % with one listed, past its bound **[M]**.
+With `made` as it is today and the catch-up in its caller the rise is gone in both, and the table's numbers are of that
+shape **[M]**. So 6a builds it so.
+
+**With no lazy master listed the rises left are the translator's own work,** not the guest's: its code moved. The
+windows of `./x bench` are short, so CoreMark's 63 000 instructions show as 0.36 %; over the whole program it is 0.00 %
+**[M]**.
 
 Out: what 6a holds; `BenchDma`'s lazy form, which is feature 7's.
 
@@ -99,21 +108,22 @@ it has today, and reaches the helper it has today, which tests the watches.
 - **No host address is touched.** Round 2's prototype of this form crashed once: a watch on an input left reads inline
   while it had made the memory's host address negative. Its fix was one word for both directions. Here the word is the
   limit alone, so the case can't arise.
-- **One emitter, one question:** `BlockOut::limit_at(k, write, width)` answers the word's displacement on such a chip,
-  and `None` on every other, where the immediate is written as today. Memory 0's inline test and the cold path's
+- **One emitter, one question:** `BlockOut::limit_at(k, direction, width)` answers the word's displacement on such a
+  chip, and `None` on every other, where the immediate is written as today. Memory 0's inline test and the cold path's
   memories 1 to 7 are the same function, so both follow.
 - **The small ranges' routines** keep their immediates. A site calls them through a context word already (`call [rsp +
   at]`). While a watch stands the six words name one routine that serves nothing, `clc ; ret`, so the access goes on to
   the helper. No site's code changes for it.
 - **An exception's frame** is taken inline by one compare for its 8 words (`Emitter::frame_memory`, `memory.rs:165`; the
-  entry's at `exception.rs:276`, the return's at `:546`). Its bound differs from the word's limit by the frame's bytes,
-  so on such a chip two instructions stand before it: `cmp dword [rsp + at], 0 ; je slow`, the word being the memory's
-  limit for a word. Its slow way is today's.
+  entry's at `exception.rs:276`, the return's at `:546`). **Its bound stays an immediate,** also on such a chip: the
+  memory's length or its write limit, less the frame's bytes. In front of it stand two instructions, `cmp dword [rsp +
+  at], 0 ; je slow`, on the memory's word limit, which only ask whether a watch stands. Its slow way is today's.
 
 ### When the limits are written
-**In one place: `Translator::run` (`lib.rs:537`), before the run.** Where `Bus::is_watched` differs from what the
-context says, `Context::watch` writes the limits and the six routines' words: all 0 and the routine that serves nothing,
-or the values kept beside them. Each path of a set or a release leads there:
+**In one place: `Translator::run` (`lib.rs:537`), before the run.** That is early enough for every access, but after
+[one case](#limits): an exception's frame in a target's window, which starts a transfer without ending the run. Where
+`Bus::is_watched` differs from what the context says, `Context::watch` writes the limits and the six routines' words:
+all 0 and the routine that serves nothing, or the values kept beside them. Each path of a set or a release leads there:
 
 | Where the watch is set or released | Why the next access that matters sees it |
 |---|---|
@@ -125,15 +135,16 @@ or the values kept beside them. Each path of a set or a release leads there:
 
 - **A chain goes on.** The run after a set enters the same blocks and leaves none for the watch: their accesses read
   another word. Nothing is flushed, patched, or translated.
-- **Writing it inside the helper, too,** before it returns to the code, was tried. Without it no cell of the core, no
-  act whose exception frame starts the transfer, and none of 1 500 random programs changed **[M]**. So it is left out.
+- **Writing it inside the helper, too,** before it returns to the code, was tried. Without it no cell of the core and
+  none of 1 500 random programs changed **[M]**. So it is left out.
 
 ### The write limit's lowering
-**It stays as it is on every chip:** a translation below a limit lowers it, with a fresh key and a counted flush
-(`Engine::relimit`, `lib.rs:708`). On a chip with a lazy master the key's check then writes the lowered limits into the
-context, beside patching the routines. The flush could go there, since no block holds the limit any more. It isn't free:
-the routines hold theirs as immediates, and another translator of the bus learns of a lowering by the key alone. No
-benchmark would show it ([round 2](spikes/watches/forms.md#where-the-numbers-disagree-with-form-1)).
+**It stays as it is on every chip, its flush too:** a translation below a limit lowers it, with a fresh key and a
+counted flush (`Engine::relimit`, `lib.rs:708`). On a chip with a lazy master the key's check then writes the lowered
+limits into the context, beside patching the routines. **There a write limit has two carriers:** the context's word,
+which each store reads, and the immediate in an exception's frame, which each block with a frame holds. The routines
+hold theirs as immediates, as today. So the flush is needed: without it a frame would be stored inline into code that
+was translated since. And another translator of the bus learns of a lowering by the key alone.
 
 ### The helper
 - **The test is in the function of the address's route** (`read_at`, `native.rs:759`; `write_at`, `:1245`), before the
@@ -141,7 +152,7 @@ benchmark would show it ([round 2](spikes/watches/forms.md#where-the-numbers-dis
 
 | The target | Its test |
 |---|---|
-| may hold a transfer's bytes: one of 6a's `SOURCE` | does a watch stand (one byte); then, is the address in the watches' hull |
+| may hold a transfer's bytes: one of 6a's `SOURCE` | does a watch stand (one byte); then, is the address in the watches' hull, which 6a keeps |
 | is a lazy master's | does a watch stand |
 | any other, such as a timer | none: the compiler leaves it out |
 | a page that two targets share | does a watch stand |
@@ -162,14 +173,23 @@ benchmark would show it ([round 2](spikes/watches/forms.md#where-the-numbers-dis
 A catch-up before a fetch from a watched output isn't enough: the translator reads a block ahead of its instant, and a
 later unit changes the code while it runs without any access. So **a fetch from a watched output makes the chip's lazy
 transfers eager**:
-1. `Fetching::fetch` (`code.rs:308`) finds that the bytes lie in a watched output, and notes it in the code tracking.
+1. `Fetching::fetch` (`code.rs:308`) finds that the bytes lie in a watched output, and notes it in the code tracking. It
+   asks only where the chip has a lazy master, a field of the tracking set at its making: elsewhere a fetch makes no
+   call more.
 2. The run ends before the block runs, at the boundary where the core stands: the engine asks where it compiled one, and
-   leaves the run no time (`run_with`, `lib.rs:872`). A run that compiles nothing asks nothing.
+   leaves the run no time (`run_with`, `lib.rs:872`). A run that compiles nothing asks nothing. **A fetch that faults
+   after one that met an output ends the run, too, and raises nothing:** the bytes before it may be stale, and what
+   looks like the first half of a 32-bit instruction makes the translator fetch a halfword that the program never
+   reaches, past the end of a RAM. Each place that takes a fetch's fault does so: `run_with`, `patch_to` (`:790`),
+   `resume` (`:1078`), and `fill` (`:1125`). In `resume` only a watch that the same instruction set can stand, at whose
+   instant no unit is due: the next run fetches the same bytes at the same pc, faults before it repeats an access, and
+   raises it, by reading.
 3. `TrackedBus::wake` (`lib.rs:243`) wakes what is due, then `Bus::make_eager` catches up, drops the watches, and calls
    `Lazy::eager`, where the master sets the slot of its next unit; the code gets a fresh key. It does so on a path of
    its own, taken where a watch stood in the wake-ups.
-4. The next run translates the block from the bytes of its instant. From there on each unit is a master's store, which
-   the tracking tests as it does today, by the stores of each wake-up.
+4. The next run fetches again, and translates the block from the bytes of its instant; a fetch that faults now is the
+   program's own. From there on each unit is a master's store, which the tracking tests as it does today, by the stores
+   of each wake-up.
 
 **So a catch-up never changes translated code:** what the output held was discarded at the set, and what is fetched from
 it later runs only once no watch stands. A catch-up's stores need no test against the code's ranges, and a load needs no
@@ -203,7 +223,7 @@ The rises are the stand-in's own search for conflicts at each start, outside thi
 targets for the lazy kernels.**
 
 ## Interfaces
-**The architecture-facing interface of `sim`,** for the human's approval, word for word:
+**The architecture-facing interface of `sim`,** approved by the human (2026-12-29), word for word:
 
 ```rust
 pub struct Layout {
@@ -215,32 +235,42 @@ pub struct Layout {
 }
 
 impl BlockOut {
-    /// The displacement from the stack pointer of the limit of memory `k` of the map, for writes if `write`, of
-    /// `width`: the `u32` that an access's offset into the memory must lie below to be taken inline, 0 while a watch
+    /// The displacement from the stack pointer of the limit of memory `k` of the map for an access of `width` in
+    /// `direction`: the `u32` that its offset into the memory must lie below to be taken inline, 0 while a watch
     /// stands. `None` on a chip whose limits are immediates: a read's is the memory's end, a write's
     /// [`BlockOut::write_limit`].
-    pub fn limit_at(&self, k: usize, write: bool, width: Width) -> Option<i32>;
+    pub fn limit_at(&self, k: usize, direction: Direction, width: Width) -> Option<i32>;
 }
 ```
 
-`BlockOut::map`, `routines`, `write_limit`, and `begin_stepping` stay word for word.
+`Direction` is `sim`'s own (`block.rs:720`). `BlockOut::map`, `routines`, `write_limit`, and `begin_stepping` stay word
+for word, but for [their texts](#texts-that-become-false).
 
-**The crates' own,** `#[doc(hidden)]`, beside [6a's](watches.md#interfaces):
+**The crates' own,** `#[doc(hidden)]`. 6a provides, beside [its list](watches.md#interfaces), since its own conflicts
+use them: `Lazy::eager`, which turns a master's transfers eager, `Bus::make_eager`, which calls it, and the watches'
+hull, which holds every range that stands, its end in `u64`, since a range may end at 2^32:
 
 ```rust
 pub struct Lazy<S> {
-    // ... as in 6a, and:
+    // ... the master and the mover, and:
     /// The master's lazy transfers are caught up and their watches gone: it goes on eagerly, and sets its slot, through
     /// the view, after the instant.
     pub eager: fn(&mut S, &mut View<'_>, Instant),
 }
 
 impl<C: Chip> Bus<C> {
+    /// The catch-up through `at`, after which every lazy transfer goes on eagerly ([`Lazy::eager`]).
+    pub fn make_eager(&mut self, at: Instant);
+}
+```
+
+This feature adds:
+
+```rust
+impl<C: Chip> Bus<C> {
     /// Whether an access of the target `I` at `addr`, aligned or not, may meet a watch: a constant `false` for a target
     /// that can hold none and isn't a lazy master's.
     pub const fn may_meet<const I: usize>(&self, addr: u32) -> bool;
-    /// The catch-up through `at`, after which every lazy transfer goes on eagerly ([`Lazy::eager`]).
-    pub fn make_eager(&mut self, at: Instant);
     /// [`Bus::wake_each`], and whether a watch stood in it.
     pub fn wake_watching(
         &mut self,
@@ -260,17 +290,19 @@ until feature 7.
 
 ## Invariants
 - **`limits-under-a-watch`**, new: a run that starts while a watch stands finds every limit of its context 0 and every
-  routine's word the one that serves nothing. No type carries it: words that machine code reads. Exit: stale bytes.
-  Tests: the core's cells and the random programs; with the limits left as they are 87 of 371 acts differ, with the
-  routines' words left 56, and with the frame's test left out 14 **[M]**.
-- **`watch-between-runs`** is [6a's](watches.md#invariants). What the engine adds: a run that set a watch ends before a
-  unit of it is due, so its limits may be those from before. Exit: stale bytes. Tests: a start inside an `STM`; a start
-  by an exception's frame.
+  routine's word the one that serves nothing. A watch set inside a run is met from the next run on, which starts before
+  a unit is due, but where [an exception's frame](#limits) set it. No type carries it: words that machine code reads.
+  Exit: stale bytes. Tests: the core's cells and the random programs; with the limits left as they are 87 of 371 acts
+  differ, with the routines' words left 56, and with the frame's test left out 14 **[M]**; framerun.rs for the frame.
+- **`watch-between-runs`** is [6a's](watches.md#invariants). What the engine adds: an access of an instruction that sets
+  a watch ends its run before a unit of it is due, so that run's limits may be those from before. An access of an
+  exception's frame doesn't, a stated limit. Exit: stale bytes. Tests: a start inside an `STM`; framerun.rs.
 - **`write-below-code`** ([the site](../../architecture/access-site.md#invariants-not-enforced-by-types)) widens: on a
-  chip with a lazy master the write limit of a block is a word of the context, which the key's check writes with the
-  routines' immediates. Its exit and its tests stay, run on such a chip, too.
+  chip with a lazy master a store's limit is a word of the context, which the key's check writes, and a frame's and a
+  routine's stay immediates. Its exit and its tests stay, run on such a chip, too, with a frame that reaches code
+  translated after its block.
 - **`no-code-under-a-watch`**, new: no code that runs was translated from a watched output. Exit: stale code runs.
-  Tests: the programs that a master rewrites.
+  Tests: the programs that a master rewrites; a branch to the last halfword of a RAM that a copy still writes.
 
 **[access-site.md](../../architecture/access-site.md#decisions) decides that both limits are immediates,** since the
 limit's load is the site's last cost. That stays, but for chips with a lazy master, where the human accepts the load:
@@ -284,12 +316,19 @@ the unaligned access's do (`rare-from-scratch`, [route](../../architecture/route
 - **Every plain access of every program on a chip with a lazy master reads its limit from memory,** for good, also where
   no DMA ever runs. From feature 7 on the bench machine is such a chip.
 - **While a watch stands every plain access takes the helper,** on whatever bytes.
-- **An access of an exception's frame that wakes a master** doesn't end its run at the frame, as
-  [today](../../architecture/agenda.md#limits). Only a stack pointer in a peripheral's window gets there.
+- **After an exception's frame in a target's window that starts a lazy transfer, lazy and eager may differ until the
+  run's end.** A frame's access doesn't end its run at the frame, as [today](../../architecture/agenda.md#limits). Where
+  a later word of the frame runs a callback that wakes the master, the watch is set and the run goes on with the limits
+  from before. Its aligned loads then run inline and see what an eager run sees there, whose units haven't woken either.
+  An access that takes the helper, an unaligned store for one, catches up first and lands after units that an eager run
+  moves later. Only a stack pointer in a peripheral's window gets there, and no known firmware does it. framerun.rs pins
+  it: of its three handlers, an aligned load, an unaligned load, and an unaligned store, only the store's runs differ
+  **[M]**.
 - **Two cores in turns of several cycles:** a core that runs behind the other reads a lazy transfer's bytes as of its
-  own instant, where an eager unit, moved in the wake-up of the core that is ahead, shows too early. In turns of 8
-  cycles 8 of 40 runs differ so, in turns of 1, 3, and 50 none of 120; with the lazy units moved where the eager ones
-  are, none of 160 **[M]**.
+  own instant, where an eager unit, moved in the wake-up of the core that is ahead, shows too early. So it is a limit of
+  taking turns, and the lazy side is the right one. In turns of 8 cycles 8 of 40 runs differ so, in turns of 1, 3, and
+  50 none of 120; with the lazy units moved where the eager ones are, none of 160 **[M]**. Cores that synchronise at
+  their accesses are a backlog idea, `A-cores-sync-at-accesses`.
 - **A lazy transfer into code that runs** is as slow as an eager one.
 
 ## Risks
@@ -306,8 +345,8 @@ the unaligned access's do (`rare-from-scratch`, [route](../../architecture/route
 |---|---|
 | the limits in the context, on a chip with a lazy master | the site's immediates there |
 | the routine that serves nothing | nothing |
-| `may_meet` before the quick path | nothing: today nothing is watched |
-| the end of a run at a fetch from a watched output | nothing; it stands in place of `READS_CHANGE` on chips with a lazy master, which was planned |
+| `may_meet` before the quick path, with 6a's hull of the watches | nothing: today nothing is watched |
+| the end of a run at a fetch from a watched output, one that faults included | nothing; it stands in place of `READS_CHANGE` on chips with a lazy master, which was planned |
 
 **Of this note's earlier form, never built, these go:** the stepping version's test of the watches and its bias, the ten
 helpers of slow code, `BlockOut::unless_watched` and `begin_copy`, `Layout::slow` with its `Slow`, the cold copy without
@@ -335,6 +374,11 @@ a map, and the four changes of `exceptions.md`. The stepping version stays what 
   resumes. On `BenchDma` as it is on `dma`: 3 000 programs, 290 973 hits, 14 550 halts, no difference; 3 000 more whose
   stores and transfers go into the flash, too, none **[M]**. With the limits left as they are 227 of 500 change with
   their slicing **[M]**, so the test can fail.
+- **A fetch past a stale halfword** ([fetchend.rs](spikes/watches/fetchend.rs)): a copy whose output ends at a RAM's
+  last halfword, which still holds the first half of a 32-bit instruction, and a branch to it after each of 0 to 79
+  NOPs: 240 runs, no difference; with the fault raised at once they differ **[M]**.
+- **An exception's frame that starts the transfer and wakes the master** ([framerun.rs](spikes/watches/framerun.rs)):
+  the test pins [the limit](#limits), what lazy and eager each give.
 - **Programs that a master rewrites** while they run, from instructions in a RAM: 3 000, 49 242 sets, 24 461 transfers
   made eager, no difference **[M]**.
 - **A small RAM,** 1 KiB, which the routines serve: 2 400 runs, no difference **[M]**
@@ -349,7 +393,7 @@ a map, and the four changes of `exceptions.md`. The stepping version stays what 
 - **The benchmarks:** `./x bench` against the commit before 6a, then with a lazy master listed in the bench machine by a
   patch that isn't committed; both ways of [the goal's table](#goal), and `cycles.py`.
 
-**Tests of others that change,** for the human's approval:
+**Tests of others that change,** approved by the human (2026-12-29):
 - two literals of `Layout` gain `limits: None`, in `block.rs`'s own tests (`:1696`) and in `sim-arch-armv8m`'s
   `translate/tests.rs` (`:241`). No expected value changes;
 - `the_table_lies_at_offset_208_a_multiple_of_its_entries`, in `native.rs`'s own tests, holds the context's size, 65 840
@@ -364,14 +408,18 @@ gate's own tests have no chip with a lazy master yet.
 ## Texts that become false
 | Where | Its new text |
 |---|---|
-| `access-site.md`, "Write limit", "It's an immediate of the code." | "It's an immediate of the code, but on a chip with a lazy master a word of the context, as a read's limit is." |
-| `access-site.md`, "A read compares ... an immediate", "A write compares ... an immediate of the code" | each gains: "on a chip with a lazy master (`Layout::limits`) the context's word, 0 while a watch stands" |
-| `access-site.md`, "The routines" | gains: "While a watch stands the context's six words name a routine that serves nothing." |
-| `access-site.md`, `write-below-code`, "every write limit an immediate of a translator's code, in a block or a routine" | "every write limit of a translator, an immediate of a block or a routine, or a word of its context" |
-| `access-site.md`, Decisions, "both immediates" | "both immediates, but on a chip with a lazy master words of the context", with the reason and the numbers above |
-| `BlockOut::write_limit`, rustdoc | the same exception |
+| `access-site.md`, "Write limit" (`:50`), "It's an immediate of the code." | "It's an immediate of the code; on a chip with a lazy master the one that a block's store reads is a word of the context, and the one of an exception's frame stays an immediate." |
+| `access-site.md` (`:90`), "A read compares against its range's end" | "**A read compares against its range's end**, `len - bytes`, an immediate: a read never stops below translated code, since reading code changes nothing. On a chip with a lazy master (`Layout::limits`) the end is a word of the context, 0 while a watch stands, so that every read goes to the helper." |
+| `access-site.md` (`:92`), "A write compares against its write limit" | "**A write compares against its write limit**, an immediate of the code, which the engine sets into the `BlockOut` before a translation (`BlockOut::set_write_limits`) and the emitter reads (`BlockOut::write_limit`). On a chip with a lazy master a store reads it from the context, where the key's check writes it, 0 while a watch stands (`BlockOut::limit_at`). An exception's frame, one compare for 8 words, keeps the immediate there, less the frame's bytes, behind a test of the context's word for 0." |
+| `access-site.md`, "The routines" (`:108`), after "patches in place (`routine::Imm`)" | "While a watch stands the context's six words name a routine that serves nothing." |
+| `access-site.md`, "The write limits and the lowering", after "patches the routines' immediates (`Engine::relimit`)" | "; on a chip with a lazy master it writes the context's words, too. The flush stays needed there: a frame's immediate lies in the blocks" |
+| `access-site.md`, `write-below-code` (`:228`), "every write limit an immediate of a translator's code, in a block or a routine, lies at or below" | "every write limit that a translator's code compares with, an immediate in a block or a routine, or, for a block's store on a chip with a lazy master, a word of its context, lies at or below"; and "No type carries it: numbers in machine code, from `Code`'s hulls" gains "and in the context" |
+| `access-site.md`, Decisions (`:281`), "both immediates" | "both immediates. Why: the limit's load is the site's last cost (...). On a chip with a lazy master both are words of the context, but for an exception's frame. Why: a watch sets them to 0, so one version of the code serves with and without one; the human accepts the load there, 3.9 % of CoreMark's host cycles and 3.4 % of Embench's median" |
+| `MapRange` (`block.rs:633`), rustdoc, on where a read and a write are served | gains "On a chip whose limits lie in the context ([`Layout::limits`]) none is served inline while a watch stands." |
+| `BlockOut::write_limit` (`block.rs:1032`), rustdoc | gains "On a chip whose limits lie in the context a store reads [`BlockOut::limit_at`] instead, and an exception's frame alone this one." |
 
-`translator.md` and `coding-guidelines.md` (the hot paths) gain what this note adds; `exceptions.md` doesn't change.
+`translator.md` and `coding-guidelines.md` (the hot paths) gain what this note adds, and `agenda.md`'s limit of an
+exception's frame a link to [this one](#limits); `exceptions.md` doesn't change.
 
 ## Steps
 One author's work: about 200 lines of code in `sim`, `sim-engine`, and `sim-arch-armv8m` **[E]**, and the tests.
@@ -379,10 +427,26 @@ One author's work: about 200 lines of code in `sim`, `sim-engine`, and `sim-arch
    bench` and `cycles.py` with one listed.
 2. The helper's test and the general functions' catch-up; the core's cells for loads, stores, registers, and frames; the
    random programs.
-3. Fetches: the run's end, `make_eager`, their cells, and the programs that a master rewrites.
+3. Fetches: the run's end, a faulted one's too, 6a's `make_eager`, their cells, and the programs that a master rewrites.
 4. Host code after a run; two cores; `./x memcheck`, the bench and the host cycles, the docs.
 
 ## Decisions
+The human's, 2026-12-29 and 2026-12-30, on the design read:
+- **The mechanism is confirmed with its measured cost,** CoreMark 3.9 % and Embench's median 3.4 % more host cycles on a
+  chip with a lazy master. Why: its simplicity is worth it.
+- **The bounds are [the goal's](#goal),** in place of those set for the slow version. Why: they are what the mechanism
+  costs, with room for the final code's layout.
+- **`Layout::limits` and `BlockOut::limit_at` join the architecture's interface,** the latter taking `sim`'s
+  `Direction`. Why: the emitter needs to know where a limit lies, and a direction has a type already.
+- **Two literals of `Layout` and the pinned size of the context change** in other authors' tests. Why: a field more, and
+  the limits' room behind the table; no other expected value moves.
+- **Two cores in turns of several cycles stay a limit.** Why: it comes from taking turns, and lazy is the correct side.
+- **An exception's frame that starts a transfer inside a run stays a limit,** pinned by a test. Why: only a stack
+  pointer in a peripheral's window gets there, and ending the run at a frame needs a copy of the frame's code.
+- **A write limit has two carriers on a chip with a lazy master,** the context's word and the frame's immediate, and the
+  lowering keeps its flush. Why: the frame's bound is the limit less the frame's bytes, which no word of the context
+  holds.
+
 The human's, 2026-12-28:
 - **The core notices a watch by the check that each access makes already,** its limit read from the context on a chip
   with a lazy master. It replaces the slow version of 2026-12-27. Why: simplicity. There is no second version of a
@@ -407,5 +471,3 @@ The human's, 2026-12-27:
   later units change code that is translated already; and eager is the reference, so it is always right.
 - **A chip with a lazy master doesn't set `READS_CHANGE`.** Why: with the turn to eager a catch-up never changes
   translated code, so no load needs an exit.
-- **The bounds of `irqbench` and of the host time** were set for the slow version. [The goal's table](#goal) proposes
-  others in their place.

@@ -4,7 +4,7 @@
 use core::ops::Range;
 
 use super::agenda::Slots;
-use super::{Access, BusFault, NO_MODEL, Width};
+use super::{Access, AddressRange, BusFault, NO_MODEL, Width};
 use crate::time::Instant;
 
 /// A model as the bus sees it: ranges of its window whose accesses run the model, and around them bytes that the bus
@@ -316,6 +316,55 @@ impl<'a> View<'a> {
             Ok(self.at as usize + offset as usize)
         } else {
             Err(BusFault::new())
+        }
+    }
+}
+
+// The ranges of the view's interceptor.
+impl View<'_> {
+    /// Adds `range` to those of the view's interceptor. It holds from the core's next instruction on, and for every
+    /// other master from its next access. A debug build panics where the view's target has no interceptor or the range
+    /// is empty; a release build then adds nothing.
+    ///
+    /// # Panics
+    /// In a debug build, as said.
+    pub fn intercept(&mut self, range: AddressRange) {
+        let listed = match &mut self.slot {
+            Slot::Agenda(slots, slot) => {
+                let (ranges, table) = slots.ranges_mut();
+                ranges.add(table, (*slot, range))
+            }
+            Slot::None | Slot::Test(_) => false,
+        };
+        // invariant-not-enforced: intercept-has-an-interceptor (specs/architecture/memory.md): only the views of an
+        // interceptor's target set a range; a debug build panics here, a release build adds nothing.
+        debug_assert!(
+            listed,
+            "a view that sets a range is of an interceptor's target"
+        );
+        // invariant-not-enforced: intercept-has-an-interceptor (specs/architecture/memory.md): and the range holds an
+        // address.
+        debug_assert!(
+            range.start < range.end,
+            "an interceptor's range holds an address"
+        );
+    }
+
+    /// Takes one range equal to `range` away; nothing where the interceptor has none.
+    pub fn release(&mut self, range: AddressRange) {
+        if let Slot::Agenda(slots, slot) = &mut self.slot {
+            let (ranges, table) = slots.ranges_mut();
+            ranges.remove(table, (*slot, range));
+        }
+    }
+
+    /// Whether an access of the kinds of `range` to one of its bytes would call an interceptor, its own included. It
+    /// answers no for the master's own registers, and for a view of a target with neither a model nor a master.
+    #[must_use]
+    pub fn is_intercepted(&self, range: AddressRange) -> bool {
+        match &self.slot {
+            Slot::Agenda(slots, _) => slots.ranges().touch(range),
+            Slot::None | Slot::Test(_) => false,
         }
     }
 }

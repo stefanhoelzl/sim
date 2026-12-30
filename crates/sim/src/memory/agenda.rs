@@ -1,9 +1,12 @@
 //! The agenda of a chip (specs/architecture/agenda.md, "Concepts"): one slot per model of
 //! [`Chip::MODELS`](super::Chip::MODELS) and, after them, one per master of [`Chip::MASTERS`](super::Chip::MASTERS),
 //! the instant of its next wake-up, in a tournament tree allocated once, whose root is the head, the earliest slot; the
-//! end of the core's run, whether a slot lies before it, and whether an operation ended the run.
+//! end of the core's run, whether a slot lies before it, and whether an operation ended the run; and what the
+//! interceptors' catch-ups need: their ranges, the route's table with the marks, and the turn.
 
-use crate::time::Instant;
+use super::intercept::Ranges;
+use super::table::Table;
+use crate::time::{AccessInstant, Instant};
 
 /// The earlier of two slots, an empty one later than every instant.
 #[inline]
@@ -41,6 +44,16 @@ pub(super) struct Slots<'a> {
 }
 
 impl Slots<'_> {
+    /// The ranges of the chip's interceptors.
+    pub(super) const fn ranges(&self) -> &Ranges {
+        &self.agenda.ranges
+    }
+
+    /// The ranges, and the table whose marks follow from them, to change both.
+    pub(super) const fn ranges_mut(&mut self) -> (&mut Ranges, &mut Table) {
+        (&mut self.agenda.ranges, &mut self.agenda.table)
+    }
+
     /// The slot of model `model`.
     #[inline]
     pub(super) fn get(&self, model: usize) -> Option<Instant> {
@@ -79,8 +92,8 @@ impl Slots<'_> {
 }
 
 /// The agenda of a chip: its models' and masters' slots, the end of the core's next run, whether a slot lies before it,
-/// and whether an operation ended the run.
-#[derive(Clone, Debug)]
+/// and whether an operation ended the run; beside them, since every leaf and every view with a slot reaches it, the
+/// route and what the interceptors configured.
 pub(super) struct Agenda {
     /// The tree of [`Slots`]: twice the leaves' width, the smallest power of two that holds every model, at least 1.
     nodes: Box<[Option<Instant>]>,
@@ -92,17 +105,118 @@ pub(super) struct Agenda {
     pub(super) moved: bool,
     /// Whether an operation ended the core's run since the last end was set or taken.
     pub(super) ended: bool,
+    /// The route: the page table of the chip's windows, with the marks of the ranges.
+    pub(super) table: Table,
+    /// The ranges of the chip's interceptors.
+    pub(super) ranges: Ranges,
+    /// The turn: the latest instant at which something woke or an access came while a range stood, and the last slot
+    /// that woke at it, past every slot where all have ([`Agenda::complete`]).
+    turn: (Instant, usize),
+    /// The slot of the master whose wake-up runs, on a chip that lists an interceptor: nothing calls its catch-up,
+    /// since it was caught up before, and may be in the middle of a unit.
+    waking: Option<usize>,
+}
+
+/// A clone builds a table of its own where the original has ranges, from them: no table is copied.
+impl Clone for Agenda {
+    fn clone(&self) -> Self {
+        let mut table = self.table.unmarked();
+        self.ranges.mark(&mut table);
+        Self {
+            nodes: self.nodes.clone(),
+            end: self.end,
+            moved: self.moved,
+            ended: self.ended,
+            table,
+            ranges: self.ranges.clone(),
+            turn: self.turn,
+            waking: self.waking,
+        }
+    }
+}
+
+/// By hand: the table left out, whose marks follow from the ranges.
+impl core::fmt::Debug for Agenda {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Agenda")
+            .field("nodes", &self.nodes)
+            .field("end", &self.end)
+            .field("moved", &self.moved)
+            .field("ended", &self.ended)
+            .field("ranges", &self.ranges)
+            .field("turn", &self.turn)
+            .field("waking", &self.waking)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Agenda {
-    /// The agenda of `models` models, every slot empty, the end of the run the last instant.
-    pub(super) fn new(models: usize) -> Self {
+    /// The agenda of `models` models on the route `table`, every slot empty, the end of the run the last instant.
+    pub(super) fn new(models: usize, table: Table) -> Self {
         let width = models.next_power_of_two();
         Self {
             nodes: vec![None; 2 * width].into_boxed_slice(),
             end: Instant::MAX,
             moved: false,
             ended: false,
+            table,
+            ranges: Ranges::default(),
+            turn: (Instant::from_ps(0), 0),
+            waking: None,
+        }
+    }
+
+    /// The slot `slot` wakes at `at`: the slots up to it have had their turn there.
+    #[inline]
+    pub(super) fn wakes_at(&mut self, at: Instant, slot: usize) {
+        self.turn = self.turn.max((at, slot));
+    }
+
+    /// An access comes at `at`, after every wake-up there: each slot has had its turn.
+    #[inline]
+    pub(super) fn complete(&mut self, at: Instant) {
+        self.wakes_at(at, usize::MAX);
+    }
+
+    /// [`Agenda::wakes_at`] while a range stands, on a chip that lists an interceptor, `intercepts`, a constant of the
+    /// caller's, as in the next two: on every other all three are nothing. Not generic over the chip, so that one
+    /// instance takes every arm.
+    #[inline]
+    pub(super) fn woken_at(&mut self, intercepts: bool, at: Instant, slot: usize) {
+        if intercepts && self.ranges.stand() {
+            self.wakes_at(at, slot);
+        }
+    }
+
+    /// [`Agenda::complete`] at an access's instant, which is computed only while a range stands.
+    #[inline]
+    pub(super) fn accessed_at(&mut self, intercepts: bool, at: AccessInstant<'_>) {
+        if intercepts && self.ranges.stand() {
+            self.complete(at.into());
+        }
+    }
+
+    /// The wake-up of the master whose slot is `slot` starts, or, for none, ends.
+    #[inline]
+    pub(super) fn wake_of(&mut self, intercepts: bool, slot: Option<usize>) {
+        if intercepts {
+            self.waking = slot;
+        }
+    }
+
+    /// Whether the wake-up of the master whose slot is `slot` runs.
+    #[inline]
+    pub(super) fn is_waking(&self, slot: usize) -> bool {
+        self.waking == Some(slot)
+    }
+
+    /// How far the master whose slot is `slot` is caught up for something that acts at `at`: through `at` where it has
+    /// had its turn there; else up to before it, since the act comes before its units at `at`.
+    pub(super) fn through(&self, slot: usize, at: Instant) -> Instant {
+        if self.turn >= (at, slot) {
+            at
+        } else {
+            Instant::from_ps(at.as_ps().saturating_sub(1))
         }
     }
 
@@ -156,8 +270,22 @@ impl Agenda {
 
 #[cfg(test)]
 mod tests {
-    use super::{Agenda, due, earlier, put};
+    use super::super::{Chip, Target};
+    use super::{Agenda, Table, due, earlier, put};
     use crate::time::Instant;
+
+    /// A chip of no target, whose table the agendas take.
+    struct Nothing;
+
+    impl Chip for Nothing {
+        type State = ();
+        const TARGETS: &'static [Target<()>] = &[];
+    }
+
+    /// Its table.
+    fn table() -> Table {
+        Table::of::<Nothing>()
+    }
 
     #[expect(
         clippy::unnecessary_wraps,
@@ -170,7 +298,7 @@ mod tests {
     /// Setting the end of the run clears the end an operation reported; two agendas are equal where their slots are.
     #[test]
     fn the_end_clears_the_reported_end_and_slots_compare() {
-        let mut agenda = Agenda::new(2);
+        let mut agenda = Agenda::new(2, table());
         agenda.ended = true;
         agenda.end_at(Instant::from_ps(100));
         assert!(!agenda.ended);
@@ -184,7 +312,7 @@ mod tests {
     /// an instant is the lowest of those whose slot it is.
     #[test]
     fn the_head_is_the_earliest_slot_and_the_first_at_an_instant_the_lowest() {
-        let mut agenda = Agenda::new(5);
+        let mut agenda = Agenda::new(5, table());
         assert_eq!(agenda.head(), None);
         let mut slots = [None; 5];
         for (model, at) in [
@@ -219,13 +347,13 @@ mod tests {
     /// One model is the root itself; no model leaves the head empty.
     #[test]
     fn one_model_is_the_root_and_none_leaves_the_head_empty() {
-        let mut one = Agenda::new(1);
+        let mut one = Agenda::new(1, table());
         one.slots().set(0, ps(5));
         assert_eq!(
             (one.head(), one.first_at(Instant::from_ps(5))),
             (ps(5), Some(0))
         );
-        let mut none = Agenda::new(0);
+        let mut none = Agenda::new(0, table());
         assert_eq!((none.head(), none.slots().get(0)), (None, None));
     }
 
@@ -238,7 +366,7 @@ mod tests {
             [due(None, t), due(ps(10), t), due(ps(11), t), due(ps(9), t)],
             [false, true, false, true]
         );
-        let mut agenda = Agenda::new(2);
+        let mut agenda = Agenda::new(2, table());
         agenda.end_at(t);
         agenda.slots().set(1, ps(10));
         agenda.slots().set(0, None);

@@ -3,11 +3,13 @@
 Crates: `sim`, `sim-engine`, `sim-arch-armv8m`
 Read first: [translator](translator.md), [coding guidelines](coding-guidelines.md#runtime-hygiene)
 
-The route leads each transfer by its address to the target of a chip's description whose window holds it. It's one page
-table per chip type: an entry per 1 KB page of the 32-bit space, and a table of functions per route that reaches the
-target's leaf. Its cost is the same for every chip of the Cortex-M class, whatever its number of windows: a shift, one
-load, and an indirect jump, where a comparison tree pays its depth on every access. The engine's access helpers and the
-bus's own accesses take the same route.
+The route leads each transfer by its address to the target of a chip's description whose window holds it. It's one
+page table per chip type: an entry per 1 KB page of the 32-bit space, and a table of functions per route that reaches
+the target's leaf. A bus whose interceptors configured a range has a table of its own, with the marks of the ranges'
+pages ([a bus's own table](#a-buss-own-table)). Its cost is the same for every chip of the Cortex-M class, whatever
+its number of windows: a shift, one load, and an indirect jump, where a comparison tree pays its depth on every
+access. A chip that lists an interceptor adds a load, a compare, and the mark's test, the same for every such chip.
+The engine's access helpers and the bus's own accesses take the same route.
 
 ```text
  read::<I, C, FORM> ──► before stored ──► route = table[addr >> 10] ──► jmp Reads::<I, C, FORM>::TO[route]
@@ -27,6 +29,8 @@ bus's own accesses take the same route.
 - **Page**: 1 KB of the guest's address space, aligned; the table has 2^22 of them.
 - **Route**: a page's entry, a `u16`: 0 for a page no window touches, `1 + i` for a page that the window of target
   `i` holds whole, and `SHARED` (`MAX_TARGETS + 1`, 513) for a page that a window edge splits.
+- **Mark**: the entry's bit after the route's ten, on a page that a range of an interceptor
+  ([memory](memory.md#interceptors)) touches; an access there takes the general path.
 - **Shared page**: a page that a window edge splits, so that it holds more than one window or a window and a gap.
 - **Table of functions**: an array of `ROUTES` (1 024) functions, one per route, built by the compiler for one visitor
   or one helper form: the target's leaf at `1 + i`, a bus fault at 0 and past `SHARED`, the tree at `SHARED`.
@@ -50,20 +54,36 @@ bus's own accesses take the same route.
 - **The build** (`built`) writes each window's whole pages with its route and marks the page of each window edge that
   isn't a multiple of 1 KB `SHARED`. It clamps a window's end to 2^32, as `Window::offset` clamps its reach. An empty
   window writes nothing.
-- **Once per chip type.** `Table::of::<C>()` returns the table of `C` from a registry, a
-  `Mutex<BTreeMap<TypeId, Table>>` keyed by `TypeId::of::<C>()`: it builds the table under the lock at the first call in
-  the process and keeps it to the process's end, so every bus of `C`, its clones, and `TargetId::holding`, which has no
-  bus, share it. Each thread keeps the last table it took in a `thread_local!` `Cell`, so a thread that asks one chip
-  type again takes no lock. The registry inserts a table only once its build ends, so `Table::of` takes a poisoned lock
-  through `PoisonError::into_inner`. `Table::of` leaks the mapping by design, its expectation on `Box::leak`.
+- **Once per chip type.** `Table::of::<C>()` makes a bus's `Table` around the one that `Table::shared::<C>()` returns
+  from a registry, a `Mutex<BTreeMap<TypeId, &'static Top>>` keyed by `TypeId::of::<C>()`: `Table::shared` builds the
+  table under the lock at the first call in the process and keeps it to the process's end, so every bus of `C`, its
+  clones, and `TargetId::holding`, which has no bus, share it, a bus until its first range. Each thread keeps the last
+  table it took in a `thread_local!` `Cell`, so a thread that asks one chip type again takes no lock. The registry
+  inserts a table only once its build ends, so `Table::shared` takes a poisoned lock through
+  `PoisonError::into_inner`. `built` leaks the mapping by design, through `leaked`, with its expectation on
+  `Box::leak`.
 - **A failed mapping** aborts through `std::alloc::handle_alloc_error`, as a failed allocation does, in
   `memory/table/unmapped.rs`, which `coverage-exempt-files` of the root `Cargo.toml` lists: that call ends its process
   before the process writes its coverage profile.
-- **The entry's bounds**: a `const` assertion in `table.rs` requires `SHARED < ROUTES` and `ROUTES` within 16 bits, so
-  that the build of `sim` fails where `MAX_TARGETS` grows past a table of functions or an entry.
+- **The entry's bounds**: a `const` assertion in `table.rs` requires `SHARED < ROUTES` and the mark after it within 16
+  bits, so that the build of `sim` fails where `MAX_TARGETS` grows past a table of functions or an entry.
 - **The description's checks** stay in the tree's `KEYS` of `All<C>` (sorted bases, windows apart, at most
-  `MAX_TARGETS` targets, word-aligned ends): `Table::of` names them, so the compile tests of a wrong description keep
-  their messages.
+  `MAX_TARGETS` targets, word-aligned ends): `Table::shared` names them, so the compile tests of a wrong description
+  keep their messages.
+
+### A bus's own table
+The table lies in the bus's agenda, which every leaf and every view with a slot reaches. A chip that lists no
+interceptor reads the chip type's table, by a constant of the chip.
+- **On a chip that lists one,** the bus holds either the chip type's table or, from its first range on, an anonymous
+  mapping of its own, which it frees. An access reads either by the same two loads, and compares the length of the
+  mapping: with the test of the mark, three host instructions more than on a chip that lists none.
+- **At its first range** the bus maps its table and writes the routes of its windows, as the build does, so that the
+  host backs only those pages. A clone of a bus with ranges builds its own from them.
+- **A set of a range** marks its pages. A release takes the marks away and marks again the pages that another range
+  touches.
+- **A marked page** has no quick access: the helper leaves for `read_general` or `write_general` before it reads its
+  table of functions, and `Bus::read_quick` and `Bus::write_quick` answer `General::Whole`. `Bus::read`, `Bus::write`,
+  and a master's transfer walk the interceptors there ([memory](memory.md#interceptors)).
 
 ### The helpers
 - **`read::<I, C, FORM>`**, the load the generated code calls for its form, stores the context's `before`, the sum of
@@ -121,8 +141,8 @@ Every other case leaves it by a tail call of a cold function, `#[cold] #[inline(
 `TargetId::holding` reach their leaf through `table::find`: `Arms::<C, V>::ALL[route](visit)`, a table of
 `fn(V) -> V::Out` for the visitor `V` (`table::Visit`), whose row `1 + i` is `Visit::leaf::<i>`, built the same way
 from `Arm::<C, V, I>::LEAF`. One mechanism of leaves by index serves the helpers and the bus. A master's transfers
-reach theirs the same way, by the visitor `StepLeaf`; the bus hands its table to the wake-ups
-([agenda](agenda.md#masters)).
+reach theirs the same way, by the visitor `StepLeaf`; each reads the route in the agenda anew, so that a range set by
+the call before it counts ([agenda](agenda.md#masters)).
 
 - **No window check in the read and write leaves.** A page whose route names a window lies wholly in it, and a
   `Transfer` is naturally aligned and at most 4 bytes, so it never crosses a page: `access_at` takes the offset,
@@ -146,7 +166,7 @@ isn't built.
 
 ## Guarantees
 - An access's route costs the same on every page a window holds whole, whatever the number of windows: a shift, a
-  load, a mask, and an indirect jump.
+  load, a mask, and an indirect jump; on a chip that lists an interceptor also a load, a compare, and the mark's test.
 - The route answers what a linear scan of the windows answers, at every access, on every chip: `sim`'s route.rs, on
   descriptions made for each case whose targets record their index, and `sim_test_support::test_routes!`, beside
   every other description outside the oracle tests, compare each access around the windows' ends with the scan.
@@ -183,6 +203,12 @@ isn't built.
   wide.rs's stores over the code, of one transfer and split; general.rs's targets, which record each access of the
   general paths and its instant.
 
+- **`marks-are-the-ranges`** (`sim` memory/intercept.rs, `Ranges::add`, `Ranges::remove`, `Ranges::mark`): a page has
+  the mark exactly where a range of an interceptor touches it. No type carries a relation of two tables' contents;
+  only these three write either, and `==` compares the ranges alone. Exit: an access that misses its catch-up, stale
+  bytes. Tests: `the_marks_are_the_ranges`, `a_release_takes_one_equal_range_away`,
+  `a_clone_has_ranges_of_its_own_and_buses_compare_by_them`.
+
 ## Performance
 - The route is 10 host instructions in a read helper and 7 in a write helper, the jump included; a helper pushes
   nothing before it on any form (`specs/planned/connections/spikes/page-table.md` at `caefe55d3`, its listing check).
@@ -194,6 +220,7 @@ isn't built.
 ## Limits
 - The table reserves 8 MB of address space per chip type in a process, backed only where windows are. On a host whose
   anonymous mapping commits its whole size, as Windows does, the table takes 8 MB of memory per chip type.
+- A bus with a range reserves 8 MB more of its own, until it's dropped.
 - A window from near the bottom to 2^32 fills millions of entries at the chip type's first `Bus::new`: about 10 ms in
   a debug build, seconds under memcheck.
 - The tail call from a helper is LLVM's sibling call, which Rust doesn't guarantee; a change shows in the helpers'
@@ -220,7 +247,13 @@ isn't built.
   LLVM option.
 - The bus's own visitors through a table of `fn(V)`. Why: one mechanism of routes for the helpers and the bus.
 - One table per chip type in a registry, kept to the process's end, not one per bus. Why: a bus's clone stays free of
-  an 8 MB copy, and `TargetId::holding` needs no bus.
+  an 8 MB copy, and `TargetId::holding` needs no bus. **Reversed for a bus with a range of an interceptor,** which has
+  a table of its own. Why: the marks are a bus's; a mark in the entry costs an access three host instructions, the
+  length's compare included, where a bus's own bitmap of marks costs eleven; and a clone builds its table from the
+  ranges, with no copy.
+- A bus's own table is an anonymous mapping that the bus owns, whose length each access compares. Why: safe code gets
+  no reference of a fixed size beside its owner. Not taken: a pool of tables never freed, a crate that holds an owner
+  beside its reference, a type of `sim`'s own with `unsafe`.
 - A thread keeps its last table beside the registry. Why: tests on many threads of one process contended for the lock
   past the unit tests' watchdog.
 - The table in an anonymous mapping by memmap2, not a zeroed allocation. Why: the coding guidelines' runtime hygiene

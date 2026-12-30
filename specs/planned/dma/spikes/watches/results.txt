@@ -1126,3 +1126,119 @@ membench-code-lists        N  -0.6 ( +0.0i) I  +3.7 ( +1.9i) noise 0.3
 membench-code-packets      N  +0.6 ( +0.0i) I  +3.3 ( +2.0i) noise 0.5
 membench-code-queue        N  +0.0 ( +0.0i) I  +1.1 ( +2.1i) noise 0.1
 membench-code-stream       N  -0.0 ( +0.0i) I  +2.8 ( +2.0i) noise 0.4
+
+# Round 9 (2026-12-30): 6b's design read (check-every-access.patch, now with these changes; still against f0624321d)
+
+What changed: a faulted fetch that met an output ends the run and raises nothing (rule 5 of a build with FIXES); limit_at takes a
+Direction; a fetch asks for watches on a chip with a lazy master alone; made as it is on dma, the catch-up before a master's
+transfer in its caller, wake_master.
+
+fetchend                       240 runs, 0 differ; OFF=5, the fault raised at once: they differ (0 NOPs, cut 0, the first)
+framerun                       3 acts, 720 runs: the unaligned store's differ, the aligned and the unaligned load's none
+core                           371 acts, 89040 runs, 0 acts differ
+cells                          22968, 0 differ
+order 1 2000, flash 1 1000     6000 and 8000 chips, 0 differ
+small, rd halt, rd frame       0 differ, as eager
+rndwatch 1 3000                data cf63d43585aee2ef, code 31243d8d7f997619, flash d78bfd1ea86123b9, as eager
+Unit and doc tests of the four crates: 6465 passed, 1 failed: the size of the context that native.rs's own test holds
+fetchend's copy runs down, so its two cores differ in turns of 3 (4 of 160), as core's do in turns of 8
+
+## Windows with the first three changes alone: made still with its two const parameters
+                                           H        N        I
+coremark                            17457902    +0.36    +0.55
+dmabench                          3526512464    +0.40    +0.72
+dmabench-2d-irq                   1301160587    +0.73    +1.53
+dmabench-2d-poll                  2176173666    +0.76    +1.60
+dmabench-copy                     1283843996    +1.39    +1.47
+dmabench-head                       13680937    +0.48    +1.10
+dmabench-list                       67343511    +0.60    +0.79
+dmabench-message-irq               197209975    +0.49    +0.64
+dmabench-message-poll              487891688    +0.23    +0.93
+dmabench-periph                    130141269    +0.65    +0.58
+dmabench-ring-in                     7199173    +0.75    +1.02
+dmabench-ring-out                   77434895    +0.16    +0.37
+H against N, by function: wake_master +18.0 a call in dmabench-copy, +16.0 in 2d-poll; +6.0 and +5.5 in round 8
+
+## Windows with all four, percent against H
+                                           H        N        I
+coremark                            17457902    +0.36    +0.55
+dmabench                          3526512464    -0.07    -0.15
+dmabench-2d-irq                   1301160587    -0.12    -0.22
+dmabench-2d-poll                  2176173666    -0.02    -0.13
+dmabench-copy                     1283843996    +0.14    -1.08
+dmabench-head                       13680937    +0.10    +0.41
+dmabench-list                       67343511    +0.09    -0.26
+dmabench-message-irq               197209975    -0.06    -0.35
+dmabench-message-poll              487891688    -0.16    +0.25
+dmabench-periph                    130141269    -0.36    -1.12
+dmabench-ring-in                     7199173    +0.28    +0.15
+dmabench-ring-out                   77434895    -0.04    +0.01
+embench-aha-mont64                  10894017    +0.01    +0.01
+embench-crc32                       16389305    +0.00    +0.00
+embench-cubic                       17906641    +0.00    +0.01
+embench-edn                         17973878    +0.01    +0.01
+embench-huffbench                   12540730    +0.01    +0.01
+embench-matmult-int                 19173911    +0.00    +0.01
+embench-minver                      16027940    +0.01    +0.01
+embench-nbody                       11312522    +0.00    +0.00
+embench-nettle-aes                  15654062    +0.01    +0.01
+embench-nettle-sha256               11447457    +0.01    +0.01
+embench-nsichneu                    16041962    +0.01    +0.01
+embench-picojpeg                    17017659    +0.01    +0.01
+embench-qrduino                     13675682    +0.01    +0.01
+embench-sglib-combined              14745511    +0.00    +0.00
+embench-slre                        14496278    +0.00    +0.00
+embench-st                          14729128    +0.01    +0.01
+embench-statemate                    9942004    +0.01    +0.01
+embench-ud                          15293141    +0.00    +0.01
+embench-wikisort                    10902347    +0.01    +0.01
+irqbench                            61517353    +0.02    +0.90
+irqbench-pendsv-switch             167049602    -0.19    +0.08
+irqbench-svc-call                   68883979    +0.01    +0.76
+irqbench-svc-number                 67188321    +0.01    +1.14
+irqbench-svc-unprivileged           64234464    +0.01    +0.91
+irqbench-systick-poll                9937031    +0.05    +0.07
+irqbench-systick-preempt            13215078    +0.01    +0.35
+irqbench-systick-wfi                 4195178    -0.07    +0.99
+membench-arrays                    261968776    +0.08    +0.12
+membench-arrays-bignum              15740449    +0.08    +0.10
+membench-arrays-biquad              13552885    +0.13    +0.18
+membench-arrays-cipher              18152054    +0.40    +0.60
+membench-arrays-dot                 17333424    +0.21    +0.31
+membench-arrays-fft                 17456656    +0.14    +0.20
+membench-arrays-hash                12194120    +0.19    +0.28
+membench-arrays-pixels              13980035    +0.17    +0.23
+membench-arrays-strided             14392775    +0.13    +0.20
+membench-code                      123890596    +0.21    +2.23
+membench-code-alloc                 26274147    +0.11    +1.87
+membench-code-calls                 46776156    +0.06    +2.44
+membench-code-copies                29288404    +0.07    +2.21
+membench-code-interpreter           21490325    +0.18    +1.31
+membench-code-lists                 29018114    +0.10    +1.96
+membench-code-packets               30623474    +0.23    +2.15
+membench-code-queue                 28743796    +0.05    +2.14
+membench-code-stream                28059148    +0.13    +2.08
+membench-registers                 101033336    +0.04    +0.06
+membench-registers-config          103596153    +0.01    +0.01
+membench-registers-items           192848302    +0.00    +0.01
+membench-registers-poll-long        91982239    +0.00    +0.01
+membench-registers-poll-short       90179923    +0.00    +0.01
+membench-registers-status          106131397    +0.01    +0.02
+membench-registers-timebase        119812320    +0.01    +0.01
+membench-registers-writes           67317208    +0.00    +0.01
+membench-system                     66613203    +0.39    +0.57
+membench-system-alloc               15427578    +0.19    +0.28
+membench-system-calls               20481954    +0.15    +0.21
+membench-system-copies              14066726    +0.14    +0.20
+membench-system-interpreter         16834409    +0.23    +0.34
+membench-system-lists               16330528    +0.17    +0.24
+membench-system-packets             17193791    +0.41    +0.60
+membench-system-queue               14243980    +0.11    +0.16
+membench-system-stream              15339145    +0.24    +0.35
+sigbench                          7771269838    +0.00    +0.00
+sigbench-chain                      73011725    +0.02    +0.03
+sigbench-clocks                     45362626    +0.03    +0.05
+sigbench-deadline                   37580312    +0.09    +0.15
+sigbench-periodic                   38448062    +0.05    +0.06
+sigbench-sampling                   38891245    +0.05    +0.08
+H against N, the generated code: 84 of 84 the same

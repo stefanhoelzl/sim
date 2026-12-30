@@ -194,6 +194,9 @@ Tests and coverage: see [testing](testing.md).
     `deliveries_of_quick_accesses_allocate_nothing` in `crates/sim/tests/unit/quick.rs`,
     `wake_ups_and_runs_ended_early_allocate_nothing` in `crates/sim-model-cortex-m/tests/unit/agenda.rs`, and
     `a_sleep_beside_a_master_and_a_quick_delivery_allocate_nothing` in `crates/sim-model-cortex-m/tests/unit/asleep.rs`.
+  - the interceptors (`sim`): a range's set and release, the walk, and the catch-ups' calls, once the bus has its
+    table and the list its room; the test is `sets_releases_and_walks_allocate_nothing` in
+    `crates/sim/tests/unit/interceptors/ranges.rs`.
   - the hand-over of the core's interrupt lines (`sim-model-cortex-m`, `sim-engine`, `sim-arch-armv8m`), in every turn of
     `CortexM::run_until`'s loop on a chip that names its lines, with the entry and the return of the interrupts they
     pend; the tests are `runs_across_changes_of_a_line_allocate_and_compile_nothing` in

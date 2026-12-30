@@ -4,10 +4,11 @@
 use core::fmt::Debug;
 use core::marker::PhantomData;
 
-use super::table::{self, Table};
+use super::table;
 use super::{
-    All, BusFault, Chip, Hull, Leaf, MAX_TARGETS, Reach, Slot, Transfer, View, Width, Wired, Woke,
-    access_at, delivered, due, mask, model_at, set_of, watched_general,
+    AddressRange, All, BusFault, Chip, Delivered, Hull, Leaf, MAX_TARGETS, ROUTES, Reach, Slot,
+    Transfer, View, Width, Wired, Woke, access_at, delivered, due, intercepting, mask, model_at,
+    set_of, watched_general,
 };
 use crate::time::Instant;
 
@@ -165,6 +166,11 @@ pub enum Step {
 }
 
 impl Step {
+    /// Whether it is a write.
+    const fn is_write(self) -> bool {
+        matches!(self, Self::Write(..))
+    }
+
     /// The transfer.
     const fn transfer(self) -> Transfer {
         match self {
@@ -174,8 +180,7 @@ impl Step {
 }
 
 /// The wake-up of a master at an instant ([`wake_master`]), whose stores go to an `F`.
-type WakeMaster<C, F> =
-    for<'a> fn(Reached<'a, <C as Chip>::State>, (Instant, Table), &'a mut F) -> bool;
+type WakeMaster<C, F> = for<'a> fn(Reached<'a, <C as Chip>::State>, Instant, &'a mut F) -> bool;
 
 /// What a master's wake-up reaches of the bus: as a delivery, and the bus's now.
 type Reached<'a, S> = (Reach<'a, S>, &'a mut Instant);
@@ -210,22 +215,27 @@ impl<C: Chip, F: FnMut(Hull)> WakeMasters<C, F> {
 pub(super) fn wake<C: Chip, F: FnMut(Hull)>(
     slot: usize,
     reached: Reached<'_, C::State>,
-    at: (Instant, Table),
+    at: Instant,
     stored: &mut F,
 ) -> bool {
     WakeMasters::<C, F>::ALL[slot].is_some_and(|wake| wake(reached, at, stored))
 }
 
 /// The wake-up at `at` of the master whose slot is `S`, emptied first: its transfers one after the other, each made at
-/// `at` by the chip's `table`, until a call returns none; before each, the delivery of what the call set and the
-/// wake-ups of the models due at `at`. The stores of each of these go to `stored`; whether an input of the core changed.
+/// `at`, until a call returns none; before each, the delivery of what the call set and the wake-ups of the models due at
+/// `at`. The stores of each of these go to `stored`; whether an input of the core changed. Before all of it, where the
+/// master has a range, its catch-up through `at`; none of it calls that again.
 fn wake_master<C: Chip, F: FnMut(Hull), const S: usize>(
     ((state, region, agenda), now): Reached<'_, C::State>,
-    (at, table): (Instant, Table),
+    at: Instant,
     stored: &mut F,
 ) -> bool {
     let master = &C::MASTERS[S - C::MODELS.len()];
     agenda.slots().set(S, None);
+    if let Some(on) = intercepting::<C>(agenda) {
+        (on.own)((&mut *state, &mut *region, &mut *agenda), S, at);
+    }
+    agenda.wake_of(All::<C>::INTERCEPTS, Some(S));
     let (mut core, mut last) = (false, None);
     // invariant-not-enforced: steps-end (specs/architecture/agenda.md): the master returns `None` after finitely many
     // transfers; otherwise a hang at `at`.
@@ -237,6 +247,7 @@ fn wake_master<C: Chip, F: FnMut(Hull), const S: usize>(
         });
         core |= called.noted(stored);
         let Some(step) = step else {
+            agenda.wake_of(All::<C>::INTERCEPTS, None);
             return core;
         };
         while let Some(model) = model_at::<C>(agenda, at) {
@@ -244,7 +255,7 @@ fn wake_master<C: Chip, F: FnMut(Hull), const S: usize>(
             core |= (All::<C>::WAKE_INSTANT)(reach, (model, at)).noted(stored);
         }
         let reach = (&mut *state, &mut *region, &mut *agenda);
-        let (answer, made) = made::<C>(table, reach, now, (step, at));
+        let (answer, made) = made::<C>(reach, now, (step, at));
         core |= made.noted(stored);
         last = Some(answer);
     }
@@ -271,7 +282,13 @@ fn called<C: Chip, const S: usize>(
     );
     let from = Slot::<C, S>::FROM;
     let set = set_of::<C>(state, from);
-    let delivered = delivered::<C>((state, region, agenda), (from, set), at, now);
+    // What the delivery reaches is put together only where there is one, before the same test in `delivered`: without
+    // this one, the compiler stores the three references at each call (measured: 2.7 % of `dmabench-copy`).
+    let delivered = if set == 0 {
+        Delivered::NONE
+    } else {
+        delivered::<C>((state, region, agenda), (from, set), at, now)
+    };
     let woke = Woke {
         stored: own.join(delivered.stored),
         core: delivered.core,
@@ -279,14 +296,22 @@ fn called<C: Chip, const S: usize>(
     (step, woke)
 }
 
-/// The transfer of `step`, made at `at` by the chip's `table`: its answer, and what it, its callback, and the reactions
-/// to it did.
+/// The transfer of `step`, made at `at`: its answer, and what it, its callback, and the reactions to it did. The route
+/// is read here, at each transfer, so that a range that the call before it set counts; on a marked page the walk comes
+/// first.
 fn made<C: Chip>(
-    table: Table,
     (state, region, agenda): Reach<'_, C::State>,
     now: &mut Instant,
     (step, at): (Step, Instant),
 ) -> (Result<u32, BusFault>, Woke) {
+    let route = All::<C>::route(&agenda.table, step.transfer().addr);
+    if All::<C>::INTERCEPTS
+        && route >= ROUTES
+        && let Some(on) = All::<C>::INTERCEPTING
+    {
+        let access = AddressRange::of(step.transfer(), step.is_write());
+        (on.walk)((&mut *state, &mut *region, &mut *agenda), access, at);
+    }
     let mut changed = 0..0;
     let parts = Wired {
         state,
@@ -296,7 +321,7 @@ fn made<C: Chip>(
         agenda,
     };
     let leaf = StepLeaf::<C> { parts, step, at };
-    let answered = table::find::<C, _>(table, step.transfer().addr, leaf);
+    let answered = table::find::<C, _>(route, leaf);
     let woke = Woke {
         stored: Hull::over(&changed),
         core: answered.core,
@@ -341,10 +366,12 @@ impl<C: Chip> table::Visit<C> for StepLeaf<'_, C> {
         let mask = mask(transfer.width);
         let access = access_at(target, transfer, &|| at.into());
         let (answer, core) =
-            watched_general::<C, I, _, false>(parts, access, |state, view| match step {
-                Step::Read(_) => (target.read)(state, view, access).map(|value| value & mask),
-                Step::Write(_, value) => {
-                    (target.write)(state, view, access, value & mask).map(|()| 0)
+            watched_general::<C, I, _, false>(parts, (access, step.is_write()), |state, view| {
+                match step {
+                    Step::Read(_) => (target.read)(state, view, access).map(|value| value & mask),
+                    Step::Write(_, value) => {
+                        (target.write)(state, view, access, value & mask).map(|()| 0)
+                    }
                 }
             });
         Answered {

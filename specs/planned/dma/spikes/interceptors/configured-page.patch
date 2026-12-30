@@ -1,0 +1,936 @@
+diff --git a/crates/sim-engine/src/code.rs b/crates/sim-engine/src/code.rs
+index bd7632121..2b4aa4540 100644
+--- a/crates/sim-engine/src/code.rs
++++ b/crates/sim-engine/src/code.rs
+@@ -282,9 +282,6 @@ pub(crate) fn write<'m, C: Chip>(
+     at: impl Fn() -> AccessInstant<'m>,
+     changed: &mut u8,
+ ) -> Result<(), BusFault> {
+-    if bus.is_watched() {
+-        bus.meet(transfer.addr(), transfer.width(), true, at().into());
+-    }
+     let answer = bus.write(transfer, value, at);
+     let of = answer.map_err(|BusFault { .. }| ());
+     *changed |= flags((code, bus), of, transfer.addr());
+@@ -303,9 +300,6 @@ pub(crate) fn read<'m, C: Chip>(
+     at: impl Fn() -> AccessInstant<'m>,
+     changed: &mut u8,
+ ) -> Result<u32, BusFault> {
+-    if bus.is_watched() {
+-        bus.meet(transfer.addr(), transfer.width(), false, at().into());
+-    }
+     let answer = bus.read(transfer, at);
+     let of = answer
+         .map(|(_, change)| change)
+diff --git a/crates/sim-engine/src/native.rs b/crates/sim-engine/src/native.rs
+index eed5e0e91..fea8906c2 100644
+--- a/crates/sim-engine/src/native.rs
++++ b/crates/sim-engine/src/native.rs
+@@ -772,7 +772,12 @@ unsafe extern "C" fn read<I: Translate, C: Chip, const FORM: usize>(
+     // The budget and the word enter the instant only as their sum, `before`, stored for the general and the unaligned
+     // paths (specs/architecture/route.md, "The frameless helper").
+     context.before = budget.cast_unsigned().wrapping_add(word);
+-    let to = Reads::<I, C, FORM>::TO[space.bus.route(address) & (ROUTES - 1)];
++    let route = space.bus.route(address);
++    if Bus::<C>::LAZY && route >= ROUTES {
++        // SAFETY: the caller's contract.
++        return unsafe { read_general::<I, C, FORM>(entry, address, 0, other, 0) };
++    }
++    let to = Reads::<I, C, FORM>::TO[route & (ROUTES - 1)];
+     // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): `context` and `space` aren't used past
+     // the jump, which takes them anew from `entry`.
+     // SAFETY: the caller's contract, which is each route's function's.
+@@ -814,12 +819,6 @@ unsafe extern "C" fn read_at<
+         // #[gamma::skip(literal.int_decrement, reason = "the callee ignores this argument")]
+         return unsafe { read_general::<I, C, FORM>(entry, address, 0, other, 0) };
+     };
+-    if R::may_meet(space.bus, address) {
+-        // invariant-not-enforced: rare-from-scratch (specs/architecture/route.md): nothing was read yet, so `read_general`
+-        // makes the load from the same address and `before`, once, after the catch-up.
+-        // SAFETY: the caller's contract, which is `read_general`'s.
+-        return unsafe { read_general::<I, C, FORM>(entry, address, 0, other, 0) };
+-    }
+     let shared = &*context;
+     let quick = R::read::<BY_CALL>(&mut *space.bus, transfer, move || {
+         instant(shared, 0, before)
+@@ -924,6 +923,7 @@ trait Route<C: Chip> {
+     /// Whether a read has a second function, whose callback may ask its listed count by a call ([`read_by_call`]).
+     const BY_CALL: bool = false;
+     /// Prototype: whether an access at `addr` may meet a watch.
++    #[allow(dead_code)]
+     fn may_meet(_: &Bus<C>, _: u32) -> bool {
+         false
+     }
+@@ -1152,9 +1152,6 @@ unsafe extern "C" fn read_general<I: Translate, C: Chip, const FORM: usize>(
+         return unsafe { read_unaligned::<I, C, FORM>(entry, address, word, other, budget) };
+     };
+     let shared = &*context;
+-    if space.bus.is_watched() {
+-        space.bus.meet(address, form.width(), false, instant(shared, budget, word).into());
+-    }
+     let answer = space.bus.read(transfer, move || instant(shared, budget, word));
+     match answer {
+         Ok((value, None)) => u64::from(value),
+@@ -1277,7 +1274,12 @@ unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
+ ) -> u64 {
+     // SAFETY: the caller's contract, which is `entered`'s.
+     let (_, space) = unsafe { entered::<C>(entry) };
+-    let to = Writes::<I, C, FORM>::TO[space.bus.route(address) & (ROUTES - 1)];
++    let route = space.bus.route(address);
++    if Bus::<C>::LAZY && route >= ROUTES {
++        // SAFETY: the caller's contract.
++        return unsafe { write_general::<I, C, FORM>(entry, address, word, value, budget) };
++    }
++    let to = Writes::<I, C, FORM>::TO[route & (ROUTES - 1)];
+     // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): `space` isn't used past the jump, which
+     // takes it anew from `entry`.
+     // SAFETY: the caller's contract, which is each route's function's.
+@@ -1312,12 +1314,6 @@ unsafe extern "C" fn write_at<I: Translate, C: Chip, const FORM: usize, R: Route
+     };
+     // SAFETY: the caller's contract, which is `entered`'s.
+     let (context, space) = unsafe { entered::<C>(entry) };
+-    if R::may_meet(space.bus, address) {
+-        // invariant-not-enforced: rare-from-scratch (specs/architecture/route.md): nothing was written yet, so
+-        // `write_general` makes the store from the same arguments, once, after the catch-up.
+-        // SAFETY: the caller's contract, which is `write_general`'s.
+-        return unsafe { write_general::<I, C, FORM>(entry, address, word, value, budget) };
+-    }
+     let shared = &*context;
+     let at = move || instant(shared, budget, word);
+     let answer = R::write(&mut *space.bus, transfer, value, at);
+@@ -1405,9 +1401,6 @@ unsafe extern "C" fn write_general<I: Translate, C: Chip, const FORM: usize>(
+     let (context, space) = unsafe { entered::<C>(entry) };
+     let shared = &*context;
+     let at = move || instant(shared, budget, word);
+-    if space.bus.is_watched() {
+-        space.bus.meet(address, form.width(), true, at().into());
+-    }
+     let answer = space.bus.write(transfer, value, at);
+     // SAFETY: the caller's contract, which is `wrote`'s.
+     // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
+diff --git a/crates/sim/src/memory.rs b/crates/sim/src/memory.rs
+index 82193a6ad..0a2488089 100644
+--- a/crates/sim/src/memory.rs
++++ b/crates/sim/src/memory.rs
+@@ -203,7 +203,7 @@ impl TargetId {
+     /// The target of `C` whose window holds `addr`, by the bus's page table; none outside every window.
+     #[must_use]
+     pub fn holding<C: Chip>(addr: u32) -> Option<Self> {
+-        table::find::<C, _>(Table::of::<C>(), addr, HoldingLeaf::<C>(addr, PhantomData))
++        table::find::<C, _>(Table::of::<C>().route(addr), HoldingLeaf::<C>(addr, PhantomData))
+     }
+ }
+ 
+@@ -1738,9 +1738,6 @@ fn waves<C: Chip, const W: usize>(
+     at: Instant,
+ ) -> Delivered {
+     let mut delivered = Delivered::NONE;
+-    if Bus::<C>::LAZY && watch::fix(6) && agenda.watches.stands() {
+-        by_turn::<C>((&mut *state, &mut *region, &mut *agenda), at, usize::MAX);
+-    }
+     loop {
+         delivered.core |= commit_wave::<C, W>(state, &mut wave, at);
+         if wave == [0; W] {
+@@ -1802,6 +1799,10 @@ fn react_wave<C: Chip, const W: usize>(
+             // #[gamma::skip(fallback.unwrap_or_to_default, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
+             // #[gamma::skip(expr.decrement, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
+             let model = model.unwrap_or(NO_MODEL);
++            if Bus::<C>::LAZY && agenda.watches.stands() && watch::fix(6) && let Some(k) = All::<C>::lazy_of(model) {
++                let through = agenda.through(usize::from(model), at);
++                own_first::<C>((&mut *state, &mut *region, &mut *agenda), k, through);
++            }
+             let mut view = View::in_region(region, offset, len).holding(agenda.slots(), model);
+             (connection.react)(state, &mut view, &mut next);
+             // #[gamma::skip(literal.int_increment, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
+@@ -1869,7 +1870,7 @@ pub enum WakeUntil {
+ fn wakes<C: Chip, const L: bool>(
+     (state, region, agenda): Reach<'_, C::State>,
+     now: &mut Instant,
+-    (mut through, until, table): (Instant, WakeUntil, Table),
++    (mut through, until): (Instant, WakeUntil),
+     mut stored: impl FnMut(Hull),
+ ) -> (Instant, bool, bool) {
+     let mut core = false;
+@@ -1882,7 +1883,7 @@ fn wakes<C: Chip, const L: bool>(
+         let changed = if slot < C::MODELS.len() {
+             (All::<C>::WAKE_INSTANT)(reach, (slot, at)).noted(&mut stored)
+         } else {
+-            master::wake::<C, _, L>(slot, (reach, now), (at, table), &mut stored)
++            master::wake::<C, _, L>(slot, (reach, now), at, &mut stored)
+         };
+         // #[gamma::skip(logical.or_to_and, reason = "a wake-up due inside an access has its slot before the run's end, so `moved` already ends the run, or the access is past the end, where the budget ends it")]
+         core = core || changed;
+@@ -1904,28 +1905,28 @@ fn wakes<C: Chip, const L: bool>(
+ /// Prototype: [`wakes`] while a watch stands.
+ #[cold]
+ #[inline(never)]
+-fn wakes_watched<C: Chip>(reach: Reach<'_, C::State>, now: &mut Instant, until: (Instant, WakeUntil, Table), stored: &mut dyn FnMut(Hull)) -> (Instant, bool, bool) {
++fn wakes_watched<C: Chip>(reach: Reach<'_, C::State>, now: &mut Instant, until: (Instant, WakeUntil), stored: &mut dyn FnMut(Hull)) -> (Instant, bool, bool) {
+     wakes::<C, true>(reach, now, until, stored)
+ }
+ 
+ /// Prototype: [`wakes`], which finds out whether a watch stands: before them, and at the first set in them.
+ #[expect(clippy::inline_always, reason = "as wakes")]
+ #[inline(always)]
+-fn wakes_any<C: Chip>((state, region, agenda): Reach<'_, C::State>, now: &mut Instant, (mut through, until, table): (Instant, WakeUntil, Table), mut stored: impl FnMut(Hull)) -> (Instant, bool, bool) {
++fn wakes_any<C: Chip>((state, region, agenda): Reach<'_, C::State>, now: &mut Instant, (mut through, until): (Instant, WakeUntil), mut stored: impl FnMut(Hull)) -> (Instant, bool, bool) {
+     // By value: on a chip with no lazy master the masters' wake-ups are as they were, to the instruction.
+     if !Bus::<C>::LAZY {
+-        return wakes::<C, false>((state, region, agenda), now, (through, until, table), stored);
++        return wakes::<C, false>((state, region, agenda), now, (through, until), stored);
+     }
+     let mut any = false;
+     if !agenda.watches.stands() {
+-        let woke = wakes::<C, false>((&mut *state, &mut *region, &mut *agenda), now, (through, until, table), &mut stored);
++        let woke = wakes::<C, false>((&mut *state, &mut *region, &mut *agenda), now, (through, until), &mut stored);
+         // The one test: whether the wake-ups set a watch, after which they go on in the loop that looks.
+         if !woke.2 {
+             return woke;
+         }
+         (through, any) = (woke.0, woke.1);
+     }
+-    let (at, more, _) = wakes_watched::<C>((state, region, agenda), now, (through, until, table), &mut stored);
++    let (at, more, _) = wakes_watched::<C>((state, region, agenda), now, (through, until), &mut stored);
+     (at, any | more, true)
+ }
+ 
+@@ -1946,7 +1947,7 @@ fn woke_watched(agenda: &mut Agenda, stored: &mut impl FnMut(Hull)) {
+ #[inline(never)]
+ fn wake_through<C: Chip>(reach: Reach<'_, C::State>, now: &mut Instant, through: Instant) -> Woke {
+     let mut stored = Hull::EMPTY;
+-    let through = (through, WakeUntil::Due, Table::of::<C>());
++    let through = (through, WakeUntil::Due);
+     let (_, core, _) = wakes_any::<C>(reach, now, through, |one| stored = stored.join(one));
+     Woke { stored, core }
+ }
+@@ -2103,6 +2104,7 @@ impl<C: Chip, const I: usize> Leaf<C, I> {
+     /// Prototype: the lazy master of the target, and whether a view of its bytes may meet a watch, for a read and a write.
+     const LAZY: Option<usize> = All::<C>::lazy_of(Self::MODEL);
+     /// Whether a write's callback may change a lazy transfer's input.
++    #[allow(dead_code)]
+     const LOOKS: bool = !C::LAZY.is_empty() && Self::LEN > 0 && All::<C>::SOURCE[I] && !All::<C>::BARE[I];
+     /// The bytes of the region the view needs: the layout's, where the target backs bytes; none where it backs none.
+     const NEEDS: usize = if Self::LEN == 0 {
+@@ -2224,6 +2226,48 @@ fn catch_up<C: Chip>((state, region, agenda): Reach<'_, C::State>, k: usize, thr
+     }
+ }
+ 
++/// SPIKE: the catch-up of the lazy master `k` before a function of its own.
++#[cold]
++#[inline(never)]
++fn own_first<C: Chip>(reach: Reach<'_, C::State>, k: usize, through: Instant) {
++    catch_up::<C>(reach, k, through);
++}
++
++/// SPIKE: [`own_first`] before a callback of the leaf `I` that the core or host code runs.
++#[inline(always)]
++fn own_watched<C: Chip, const I: usize>(parts: &mut Parts<'_, C::State>, access: Access<'_>) {
++    if let Some(k) = Leaf::<C, I>::LAZY && parts.agenda.watches.stands() {
++        let at = access.instant().into();
++        parts.agenda.mark(at, 20);
++        if !watch::fix(3) {
++            return;
++        }
++        own_first::<C>((&mut *parts.state, &mut *parts.region, &mut *parts.agenda), k, at);
++    }
++}
++
++/// SPIKE: the walk before an access on a marked page: each interceptor of the chip's list, in its order, a range of which
++/// the access meets, runs first. `by` is the slot of the master that makes it; none for the core and host code, whose
++/// access comes after every wake-up of its instant.
++#[cold]
++#[inline(never)]
++fn walk<C: Chip>((state, region, agenda): Reach<'_, C::State>, (addr, width, write): (u32, Width, bool), at: Instant, by_core: bool) {
++    let range = u64::from(addr)..u64::from(addr) + u64::from(width.bytes());
++    if by_core && !watch::fix(22) || !by_core && !watch::fix(7) {
++        return;
++    }
++    if by_core {
++        agenda.mark(at, 19);
++    }
++    for (k, &slot) in All::<C>::LAZIES.iter().enumerate().take(C::LAZY.len()) {
++        if (by_core || !watch::fix(21) || agenda.waking != slot) && agenda.watches.met(slot, &range, write) {
++            agenda.watches.hits += 1;
++            let through = agenda.through(slot, at);
++            catch_up::<C>((&mut *state, &mut *region, &mut *agenda), k, through);
++        }
++    }
++}
++
+ /// Prototype: the catch-up through `at`, of every lazy master.
+ fn catch_up_all<C: Chip>((state, region, agenda): Reach<'_, C::State>, at: Instant) {
+     for k in 0..C::LAZY.len() {
+@@ -2234,6 +2278,7 @@ fn catch_up_all<C: Chip>((state, region, agenda): Reach<'_, C::State>, at: Insta
+ /// Prototype: before a function of the chip runs at `at` with a watch: the catch-up of each lazy master, through `at` where
+ /// its turn there is past, else up to before it. One that nothing would have looked at is as exact, since a catch-up can't
+ /// be observed.
++#[allow(dead_code)]
+ #[cold]
+ #[inline(never)]
+ fn by_turn<C: Chip>((state, region, agenda): Reach<'_, C::State>, at: Instant, but: usize) {
+@@ -2582,7 +2627,7 @@ fn read_quick_watched<
+     let (state, agenda) = (leaf.parts.state, leaf.parts.agenda);
+     *leaf.parts.changed = 0..0;
+     let answers = Pick::<QuickRead<'_, C, A, BY_CALL>, I>::ANSWERS;
+-    if agenda.moved || !answers(state, Leaf::<C, I>::COUNT, (leaf.at)()) {
++    if agenda.moved || Leaf::<C, I>::LAZY.is_some() && agenda.watches.stands() || !answers(state, Leaf::<C, I>::COUNT, (leaf.at)()) {
+         return Err(General::Whole);
+     }
+     let target = &Leaf::<C, I>::TARGET;
+@@ -2624,7 +2669,7 @@ fn write_quick_watched<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>
+ ) -> Result<Written, General> {
+     let (state, agenda) = (leaf.parts.state, leaf.parts.agenda);
+     *leaf.parts.changed = 0..0;
+-    if agenda.moved {
++    if agenda.moved || Leaf::<C, I>::LAZY.is_some() && agenda.watches.stands() {
+         return Err(General::Whole);
+     }
+     let target = &Leaf::<C, I>::TARGET;
+@@ -2719,10 +2764,7 @@ fn write_plain<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+     } = leaf.parts;
+     let target = &Leaf::<C, I>::TARGET;
+     let access = access_at(target, leaf.transfer, &leaf.at);
+-    if Leaf::<C, I>::LOOKS && watch::fix(8) && agenda.watches.stands() {
+-        agenda.mark(access.instant().into(), 20);
+-        by_turn::<C>((state, region, agenda), access.instant().into(), usize::MAX);
+-    }
++    let _ = agenda;
+     let mut view = Leaf::<C, I>::view(region)?;
+     (target.write)(state, &mut view, access, leaf.bits)?;
+     Ok(answer(
+@@ -2762,7 +2804,8 @@ fn read_watched<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+     }
+     let target = &Leaf::<C, I>::TARGET;
+     let access = access_at(target, leaf.transfer, &leaf.at);
+-    let parts = leaf.parts;
++    let mut parts = leaf.parts;
++    own_watched::<C, I>(&mut parts, access);
+     follow(parts.state, Leaf::<C, I>::COUNT, access.instant());
+     let mut view =
+         Leaf::<C, I>::view(parts.region)?.holding(parts.agenda.slots(), Leaf::<C, I>::MODEL);
+@@ -2783,7 +2826,8 @@ fn write_watched<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+     }
+     let target = &Leaf::<C, I>::TARGET;
+     let access = access_at(target, leaf.transfer, &leaf.at);
+-    let parts = leaf.parts;
++    let mut parts = leaf.parts;
++    own_watched::<C, I>(&mut parts, access);
+     let mut view =
+         Leaf::<C, I>::view(parts.region)?.holding(parts.agenda.slots(), Leaf::<C, I>::MODEL);
+     let done = (target.write)(parts.state, &mut view, access, leaf.bits).map(|()| 0);
+@@ -2954,6 +2998,10 @@ fn watched_general<C: Chip, const I: usize, T, const WAKES: bool>(
+     if Bus::<C>::LAZY && WAKES && agenda.watches.stands() {
+         agenda.mark(at, 25);
+     }
++    if let Some(k) = Leaf::<C, I>::LAZY && agenda.watches.stands() && watch::fix(3) && (WAKES || agenda.waking != usize::from(Leaf::<C, I>::MODEL)) {
++        let through = agenda.through(usize::from(Leaf::<C, I>::MODEL), at);
++        own_first::<C>((&mut *state, &mut *region, &mut *agenda), k, through);
++    }
+     let mut view = View::in_region(region, Leaf::<C, I>::AT, Leaf::<C, I>::LEN)
+         .holding(agenda.slots(), Leaf::<C, I>::MODEL);
+     let done = call(state, &mut view);
+@@ -3131,8 +3179,6 @@ fn access_at<'m, S>(
+ pub struct Bus<C: Chip> {
+     state: C::State,
+     region: Box<[u8]>,
+-    /// The page table of `C`'s windows, the route.
+-    table: Table,
+     /// The record: the addresses from the lowest to past the highest that the last access answered with a recorded
+     /// [`Change`] stored, or the stores of the reactions of an access that faulted; written by each access to a target
+     /// that delivers ([`read_wired`]).
+@@ -3171,15 +3217,7 @@ impl<C: Chip> Bus<C> {
+     }
+ 
+     /// Prototype: the catch-up before an access of the core that meets a watch.
+-    pub fn meet(&mut self, addr: u32, width: Width, write: bool, at: Instant) {
+-        let range = u64::from(addr)..u64::from(addr) + u64::from(width.bytes());
+-        for k in 0..C::LAZY.len() {
+-            if self.agenda.watches.met(All::<C>::LAZIES[k], &range, write) {
+-                self.agenda.watches.hits += 1;
+-                catch_up::<C>((&mut self.state, &mut self.region, &mut self.agenda), k, at);
+-            }
+-        }
+-    }
++    pub fn meet(&mut self, _: u32, _: Width, _: bool, _: Instant) {}
+ 
+     /// Prototype: every unit due at or before `at` moves, for host code that looks at the bus between runs.
+     pub fn settle(&mut self, at: Instant) {
+@@ -3199,7 +3237,7 @@ impl<C: Chip> Bus<C> {
+                 continue;
+             }
+             #[expect(clippy::cast_possible_truncation, reason = "below 512")]
+-            self.agenda.watches.release(slot as u16, None);
++            self.agenda.watches.release(&mut self.agenda.table, slot as u16, None);
+             let target = usize::from(All::<C>::MODELS.target[slot]);
+             let layout = &All::<C>::LAYOUT;
+             #[expect(clippy::cast_possible_truncation, reason = "below 512")]
+@@ -3259,13 +3297,12 @@ impl<C: Chip> Bus<C> {
+         let _ = All::<C>::COUNTS;
+         let mut bus = Self {
+             state,
+-            table: Table::of::<C>(),
+             // Zeroed by the allocator, so that pages no access touches cost nothing, and no value of the region's
+             // size is built on the stack.
+             region: vec![0; All::<C>::LAYOUT.size].into_boxed_slice(),
+             changed: 0..0,
+             now: Instant::from_ps(0),
+-            agenda: Agenda::new(C::MODELS.len() + C::MASTERS.len()),
++            agenda: Agenda::new(C::MODELS.len() + C::MASTERS.len(), Table::of::<C>().clone()),
+         };
+         let _ = All::<C>::LAZIES;
+         bus.agenda.watches = watch::Watches::new::<C>(&All::<C>::LAYOUT.at);
+@@ -3366,8 +3403,8 @@ impl<C: Chip> Bus<C> {
+         let Some(region) = self.region.get_mut(..All::<C>::LAYOUT.size) else {
+             return (through, false);
+         };
++        let through = (through, until);
+         let reach = (&mut self.state, region, &mut self.agenda);
+-        let through = (through, until, self.table);
+         let (reached, _, looked) = wakes_any::<C>(reach, &mut self.now, through, |one| stored(one.range()));
+         (reached, looked)
+     }
+@@ -3426,7 +3463,7 @@ impl<C: Chip> Bus<C> {
+     /// The place in the region of the bytes of the target whose window holds `addr`, its layout's; none where no window
+     /// holds it.
+     fn bytes(&self, addr: u32) -> Option<Range<usize>> {
+-        table::find::<C, _>(self.table, addr, BytesLeaf::<C>(addr, PhantomData))
++        table::find::<C, _>(self.agenda.table.route(addr), BytesLeaf::<C>(addr, PhantomData))
+     }
+ 
+     /// The region of every target's bytes: the translator's code reads and writes a plain range's bytes at their
+@@ -3484,13 +3521,16 @@ impl<C: Chip> Bus<C> {
+         transfer: Transfer,
+         at: impl Fn() -> M,
+     ) -> Result<(u32, Option<Change>), BusFault> {
+-        let table = self.table;
++        let route = self.agenda.table.route(transfer.addr);
++        if Self::LAZY && route >= ROUTES {
++            walk::<C>((&mut self.state, &mut self.region, &mut self.agenda), (transfer.addr, transfer.width, false), at().into().into(), true);
++        }
+         let leaf = ReadLeaf::<C, _> {
+             parts: self.parts(),
+             transfer,
+             at: || at().into(),
+         };
+-        table::find::<C, _>(table, transfer.addr, leaf)
++        table::find::<C, _>(route, leaf)
+     }
+ 
+     /// Writes the low bytes of `value`, of `transfer`'s width, at the instant `at`, in the bus's byte lanes: the byte at
+@@ -3511,14 +3551,17 @@ impl<C: Chip> Bus<C> {
+         value: u32,
+         at: impl Fn() -> M,
+     ) -> Result<Option<Change>, BusFault> {
+-        let table = self.table;
++        let route = self.agenda.table.route(transfer.addr);
++        if Self::LAZY && route >= ROUTES {
++            walk::<C>((&mut self.state, &mut self.region, &mut self.agenda), (transfer.addr, transfer.width, true), at().into().into(), true);
++        }
+         let leaf = WriteLeaf::<C, _> {
+             parts: self.parts(),
+             transfer,
+             bits: value & mask(transfer.width),
+             at: || at().into(),
+         };
+-        table::find::<C, _>(table, transfer.addr, leaf)
++        table::find::<C, _>(route, leaf)
+     }
+ 
+     /// The read that an engine's helper makes before [`Bus::read`]: finished here, in the caller's line,
+@@ -3585,13 +3628,16 @@ impl<C: Chip> Bus<C> {
+         transfer: Transfer,
+         at: impl Fn() -> M,
+     ) -> Result<Result<(u32, Option<Change>), BusFault>, General> {
+-        let table = self.table;
++        let route = self.agenda.table.route(transfer.addr);
++        if Self::LAZY && route >= ROUTES {
++            return Err(General::Whole);
++        }
+         let leaf = ReadLeaf::<C, _> {
+             parts: self.parts(),
+             transfer,
+             at: || at().into(),
+         };
+-        table::find::<C, _>(table, transfer.addr, QuickRead::<C, _, false>(leaf))
++        table::find::<C, _>(route, QuickRead::<C, _, false>(leaf))
+     }
+ 
+     /// The write that an engine's helper makes before [`Bus::write`], as [`Bus::read_quick`]: at [`General::Whole`]
+@@ -3657,14 +3703,17 @@ impl<C: Chip> Bus<C> {
+         value: u32,
+         at: impl Fn() -> M,
+     ) -> Result<Result<Option<Change>, BusFault>, General> {
+-        let table = self.table;
++        let route = self.agenda.table.route(transfer.addr);
++        if Self::LAZY && route >= ROUTES {
++            return Err(General::Whole);
++        }
+         let leaf = WriteLeaf::<C, _> {
+             parts: self.parts(),
+             transfer,
+             bits: value & mask(transfer.width),
+             at: || at().into(),
+         };
+-        table::find::<C, _>(table, transfer.addr, QuickWrite(leaf))
++        table::find::<C, _>(route, QuickWrite(leaf))
+     }
+ 
+     /// The route of `addr` in the bus's page table: 0 for no window, `1 + i` for the target `i` of `C`'s description,
+@@ -3674,7 +3723,7 @@ impl<C: Chip> Bus<C> {
+     #[inline]
+     #[must_use]
+     pub fn route(&self, addr: u32) -> usize {
+-        self.table.route(addr)
++        self.agenda.table.route(addr)
+     }
+ 
+     /// Whether the target `I` answers a read by a second function where its listed count isn't one to one with the
+@@ -3740,14 +3789,14 @@ impl<C: Chip> Bus<C> {
+         (addr, width, answer): (u32, Width, Undelivered),
+         at: impl Fn() -> M,
+     ) -> Result<(u32, Option<Change>), BusFault> {
+-        let table = self.table;
++        let route = self.agenda.table.route(addr);
+         let leaf = DeliverLeaf::<C, _> {
+             parts: self.parts(),
+             transfer: Transfer { addr, width },
+             answer,
+             at: || at().into(),
+         };
+-        table::find::<C, _>(table, addr, leaf)
++        table::find::<C, _>(route, leaf)
+     }
+ 
+     /// The answer of an access whose route is 0, which no window holds: a bus fault, the record emptied on a chip with
+@@ -3778,7 +3827,7 @@ impl<C: Chip> Bus<C> {
+             width,
+             chip: PhantomData,
+         };
+-        table::find::<C, _>(self.table, addr, leaf)
++        table::find::<C, _>(self.agenda.table.route(addr), leaf)
+     }
+ }
+ 
+@@ -3808,7 +3857,6 @@ impl<C: Chip> Clone for Bus<C> {
+     fn clone(&self) -> Self {
+         Self {
+             state: self.state.clone(),
+-            table: self.table,
+             region: self.region.clone(),
+             changed: self.changed.clone(),
+             now: self.now,
+diff --git a/crates/sim/src/memory/agenda.rs b/crates/sim/src/memory/agenda.rs
+index c1074d18f..d2b128dee 100644
+--- a/crates/sim/src/memory/agenda.rs
++++ b/crates/sim/src/memory/agenda.rs
+@@ -43,8 +43,8 @@ pub(super) struct Slots<'a> {
+ 
+ impl Slots<'_> {
+     /// Prototype: the watches.
+-    pub(super) const fn watches(&mut self) -> &mut Watches {
+-        &mut self.agenda.watches
++    pub(super) const fn watches(&mut self) -> (&mut Watches, &mut super::table::Table) {
++        (&mut self.agenda.watches, &mut self.agenda.table)
+     }
+ 
+ 
+@@ -104,11 +104,15 @@ pub(super) struct Agenda {
+     turn: (Instant, usize),
+     /// Prototype: the watches.
+     pub(super) watches: Watches,
++    /// SPIKE: the route: the chip type's table, or the bus's own from the first range on.
++    pub(super) table: super::table::Table,
++    /// SPIKE: the slot of the master whose wake-up runs while a range stands: its own accesses don't catch it up.
++    pub(super) waking: usize,
+ }
+ 
+ impl Agenda {
+     /// The agenda of `models` models, every slot empty, the end of the run the last instant.
+-    pub(super) fn new(models: usize) -> Self {
++    pub(super) fn new(models: usize, table: super::table::Table) -> Self {
+         let width = models.next_power_of_two();
+         Self {
+             nodes: vec![None; 2 * width].into_boxed_slice(),
+@@ -117,6 +121,8 @@ impl Agenda {
+             ended: false,
+             turn: (Instant::from_ps(0), 0),
+             watches: Watches::default(),
++            table,
++            waking: usize::MAX,
+         }
+     }
+ 
+diff --git a/crates/sim/src/memory/master.rs b/crates/sim/src/memory/master.rs
+index da1a33cae..d8acb6708 100644
+--- a/crates/sim/src/memory/master.rs
++++ b/crates/sim/src/memory/master.rs
+@@ -4,7 +4,7 @@
+ use core::fmt::Debug;
+ use core::marker::PhantomData;
+ 
+-use super::table::{self, Table};
++use super::table;
+ use super::{
+     All, BusFault, Chip, Hull, Leaf, MAX_TARGETS, Reach, Slot, Transfer, View, Width, Wired, Woke,
+     access_at, delivered, due, mask, model_at, set_of, watched_general,
+@@ -175,7 +175,7 @@ impl Step {
+ 
+ /// The wake-up of a master at an instant ([`wake_master`]), whose stores go to an `F`.
+ type WakeMaster<C, F> =
+-    for<'a> fn(Reached<'a, <C as Chip>::State>, (Instant, Table), &'a mut F) -> bool;
++    for<'a> fn(Reached<'a, <C as Chip>::State>, Instant, &'a mut F) -> bool;
+ 
+ /// What a master's wake-up reaches of the bus: as a delivery, and the bus's now.
+ type Reached<'a, S> = (Reach<'a, S>, &'a mut Instant);
+@@ -210,7 +210,7 @@ impl<C: Chip, F: FnMut(Hull), const L: bool> WakeMasters<C, F, L> {
+ pub(super) fn wake<C: Chip, F: FnMut(Hull), const L: bool>(
+     slot: usize,
+     reached: Reached<'_, C::State>,
+-    at: (Instant, Table),
++    at: Instant,
+     stored: &mut F,
+ ) -> bool {
+     WakeMasters::<C, F, L>::ALL[slot].is_some_and(|wake| wake(reached, at, stored))
+@@ -221,7 +221,7 @@ pub(super) fn wake<C: Chip, F: FnMut(Hull), const L: bool>(
+ /// wake-ups of the models due at `at`. The stores of each of these go to `stored`; whether an input of the core changed.
+ fn wake_master<C: Chip, F: FnMut(Hull), const L: bool, const S: usize>(
+     ((state, region, agenda), now): Reached<'_, C::State>,
+-    (at, table): (Instant, Table),
++    at: Instant,
+     stored: &mut F,
+ ) -> bool {
+     let master = &C::MASTERS[S - C::MODELS.len()];
+@@ -250,11 +250,16 @@ fn wake_master<C: Chip, F: FnMut(Hull), const L: bool, const S: usize>(
+         }
+         // Whatever it reaches: a watched range, a callback of a lazy master's target, or a flash's. Not in the leaves, which pay
+         // nothing for it. The master itself was caught up before it woke, and may be in the middle of a unit.
+-        if L && super::watch::fix(7) {
+-            super::by_turn::<C>((&mut *state, &mut *region, &mut *agenda), at, S);
++        if L {
++            agenda.waking = S;
++        }
++        let (Step::Read(t) | Step::Write(t, _)) = step;
++        if L && agenda.table.is_marked(t.addr) {
++            let write = matches!(step, Step::Write(..));
++            super::walk::<C>((&mut *state, &mut *region, &mut *agenda), (t.addr, t.width, write), at, false);
+         }
+         let reach = (&mut *state, &mut *region, &mut *agenda);
+-        let (answer, made) = made::<C>(table, reach, now, (step, at));
++        let (answer, made) = made::<C>(reach, now, (step, at));
+         core |= made.noted(stored);
+         last = Some(answer);
+     }
+@@ -292,11 +297,11 @@ fn called<C: Chip, const S: usize>(
+ /// The transfer of `step`, made at `at` by the chip's `table`: its answer, and what it, its callback, and the reactions
+ /// to it did.
+ fn made<C: Chip>(
+-    table: Table,
+     (state, region, agenda): Reach<'_, C::State>,
+     now: &mut Instant,
+     (step, at): (Step, Instant),
+ ) -> (Result<u32, BusFault>, Woke) {
++    let route = agenda.table.route(step.transfer().addr);
+     let mut changed = 0..0;
+     let parts = Wired {
+         state,
+@@ -306,7 +311,7 @@ fn made<C: Chip>(
+         agenda,
+     };
+     let leaf = StepLeaf::<C> { parts, step, at };
+-    let answered = table::find::<C, _>(table, step.transfer().addr, leaf);
++    let answered = table::find::<C, _>(route, leaf);
+     let woke = Woke {
+         stored: Hull::over(&changed),
+         core: answered.core,
+diff --git a/crates/sim/src/memory/table.rs b/crates/sim/src/memory/table.rs
+index f7f230fcc..87f67344a 100644
+--- a/crates/sim/src/memory/table.rs
++++ b/crates/sim/src/memory/table.rs
+@@ -18,11 +18,9 @@ use std::cell::Cell;
+ use std::collections::BTreeMap;
+ use std::sync::{Mutex, PoisonError};
+ 
+-use memmap2::MmapMut;
+ 
+ use super::{All, Chip, MAX_TARGETS, Target, Width, tree};
+ 
+-mod unmapped;
+ 
+ /// The bits of an address inside its page: a page is 1 KB.
+ const PAGE: u32 = 10;
+@@ -37,24 +35,27 @@ pub const ROUTES: usize = 1 << 10;
+ // compile-time: every route, a target's and SHARED, fits an entry and a table of functions.
+ const _: () = assert!(SHARED < ROUTES && ROUTES <= 1 << 16);
+ 
+-/// An entry: a `u16`, little-endian.
+-type Entry = [u8; 2];
++/// SPIKE: an entry.
++type Entry = u16;
++use std::sync::Arc;
++/// SPIKE: the mark of a page on which an interceptor configured a range.
++pub(super) const MARK: u16 = ROUTES as u16;
+ /// The table: an entry per page.
+ type Top = [Entry; PAGES];
+ 
+ /// The page table of a chip type, in an anonymous mapping that lives to the process's end, zero where no window is.
+-#[derive(Clone, Copy)]
++#[derive(Clone, Debug)]
+ pub(super) struct Table {
+-    top: &'static Top,
++    top: Arc<Top>,
+ }
+ 
+ /// The tables built, by chip type.
+-static TABLES: Mutex<BTreeMap<TypeId, Table>> = Mutex::new(BTreeMap::new());
++static TABLES: Mutex<BTreeMap<TypeId, &'static Table>> = Mutex::new(BTreeMap::new());
+ 
+ thread_local! {
+     /// The table a thread took last, and its chip type: `TargetId::holding` on one chip takes no lock again, so that
+     /// threads that ask it at once don't contend.
+-    static LAST: Cell<Option<(TypeId, Table)>> = const { Cell::new(None) };
++    static LAST: Cell<Option<(TypeId, &'static Table)>> = const { Cell::new(None) };
+ }
+ 
+ impl Table {
+@@ -62,7 +63,7 @@ impl Table {
+     ///
+     /// The thread's last table where it is `C`'s; else the registry's, under its lock. The registry inserts a table only
+     /// once it is built, so a build that panicked left it as it was, and a poisoned lock is taken as it is.
+-    pub(super) fn of<C: Chip>() -> Self {
++    pub(super) fn of<C: Chip>() -> &'static Self {
+         let _ = <All<C> as tree::List>::KEYS;
+         let id = TypeId::of::<C>();
+         if let Some((last, table)) = LAST.get()
+@@ -71,43 +72,48 @@ impl Table {
+             return table;
+         }
+         let mut tables = TABLES.lock().unwrap_or_else(PoisonError::into_inner);
+-        let table = *tables.entry(id).or_insert_with(built::<C>);
++        let table = *tables.entry(id).or_insert_with(|| Box::leak(Box::new(built::<C>())));
+         LAST.set(Some((id, table)));
+         table
+     }
+ 
+     /// The route of `addr`: 0 for no window, `1 + i` for the target `i`, [`SHARED`] for a page a window edge splits.
+     #[inline]
+-    pub(super) fn route(self, addr: u32) -> usize {
+-        usize::from(u16::from_le_bytes(self.top[(addr >> PAGE) as usize]))
++    pub(super) fn route(&self, addr: u32) -> usize {
++        usize::from(self.top[(addr >> PAGE) as usize])
+     }
+-}
+ 
+-/// The mapping of a table, zero; a failed one aborts, as a failed allocation does ([`unmapped::aborted`]).
+-fn mapped() -> &'static mut Top {
+-    MmapMut::map_anon(size_of::<Top>())
+-        .ok()
+-        .map(leaked)
+-        .and_then(|bytes| bytes.as_chunks_mut::<2>().0.try_into().ok())
+-        .unwrap_or_else(unmapped::aborted)
+-}
++    /// SPIKE: whether `addr`'s page is marked.
++    #[inline(always)]
++    pub(super) fn is_marked(&self, addr: u32) -> bool {
++        self.route(addr) >= ROUTES
++    }
++
++    /// SPIKE: a table of a bus's own.
++    pub(super) fn own<C: Chip>() -> Self {
++        built::<C>()
++    }
+ 
+-/// The bytes of `map`, kept to the process's end.
+-fn leaked(map: MmapMut) -> &'static mut [u8] {
+-    #[expect(
+-        clippy::disallowed_methods,
+-        reason = "one table per chip type, kept to the process's end: every bus of the type and TargetId::holding \
+-                  read it, so it has no owner to drop it (specs/architecture/route.md, \"The page table\")"
+-    )]
+-    let map: &'static mut MmapMut = Box::leak(Box::new(map));
+-    map
++    /// SPIKE: marks the pages of `range`, or clears their marks. Of the bus's own table.
++    #[inline(never)]
++    pub(super) fn mark(&mut self, range: &core::ops::Range<u64>, on: bool) {
++        let (first, past) = (page_index(range.start >> PAGE), page_index((range.end + (1 << PAGE) - 1) >> PAGE));
++        // The bus's own, or a copy of what others hold: the chip type's, a clone's.
++        let top = Arc::make_mut(&mut self.top);
++        for entry in &mut top[first..past] {
++            *entry = if on { *entry | MARK } else { *entry & !MARK };
++        }
++    }
+ }
+ 
+ /// The table of `C`: each window's whole pages its route, each page a window edge splits [`SHARED`]. A window's end is
+ /// clamped to 2^32, as its reach is.
+ fn built<C: Chip>() -> Table {
+-    let top = mapped();
+-    let shared = u16::try_from(SHARED).unwrap_or(u16::MAX).to_le_bytes();
++    #[allow(unsafe_code)]
++    // SAFETY: zeroes are entries.
++    let mut table = unsafe { Arc::<Top>::new_zeroed().assume_init() };
++    let Some(top) = Arc::get_mut(&mut table) else { unreachable!() };
++    let shared = u16::try_from(SHARED).unwrap_or(u16::MAX);
+     let windows = (1_u16..)
+         .zip(C::TARGETS)
+         // #[gamma::skip(literal.int_increment, reason = "a size is a multiple of 4, which the description's checks enforce, so 0 or at least 4")]
+@@ -120,7 +126,7 @@ fn built<C: Chip>() -> Table {
+             .take(page_index(past))
+             .skip(page_index(first))
+         {
+-            *page = route.to_le_bytes();
++            *page = route;
+         }
+         for edge in [start, end]
+             .into_iter()
+@@ -131,7 +137,7 @@ fn built<C: Chip>() -> Table {
+             top[page_index(edge >> PAGE) & (PAGES - 1)] = shared;
+         }
+     }
+-    Table { top }
++    Table { top: table }
+ }
+ 
+ /// The first byte of `target`'s window and the byte past its last, clamped to 2^32, as its reach is.
+@@ -226,8 +232,8 @@ impl<C: Chip, V: Visit<C>> Arms<C, V> {
+ /// route; [`Visit::none`] where no window holds it, the tree on a shared page. A page whose route names a window lies
+ /// wholly in it (`page-in-window`).
+ #[inline]
+-pub(super) fn find<C: Chip, V: Visit<C>>(table: Table, addr: u32, visit: V) -> V::Out {
+-    (Arms::<C, V>::ALL[table.route(addr) & (ROUTES - 1)])(visit)
++pub(super) fn find<C: Chip, V: Visit<C>>(route: usize, visit: V) -> V::Out {
++    (Arms::<C, V>::ALL[route & (ROUTES - 1)])(visit)
+ }
+ 
+ /// The tree's visitor of a shared page: the leaf of the window it finds, where the window holds the access.
+diff --git a/crates/sim/src/memory/view.rs b/crates/sim/src/memory/view.rs
+index af44dd844..41bfae234 100644
+--- a/crates/sim/src/memory/view.rs
++++ b/crates/sim/src/memory/view.rs
+@@ -268,7 +268,7 @@ impl<'a> View<'a> {
+     #[doc(hidden)]
+     pub fn watch(&mut self, output: Range<u64>, inputs: &[Range<u64>]) -> Option<u8> {
+         match &mut self.slot {
+-            Slot::Agenda(slots, model) => slots.watches().set(u16::try_from(*model).ok()?, &output, inputs),
++            Slot::Agenda(slots, model) => { let (watches, table) = slots.watches(); watches.set(table, u16::try_from(*model).ok()?, &output, inputs) },
+             _ => None,
+         }
+     }
+@@ -277,7 +277,8 @@ impl<'a> View<'a> {
+     #[doc(hidden)]
+     pub fn release(&mut self, id: u8) {
+         if let Slot::Agenda(slots, model) = &mut self.slot {
+-            slots.watches().release(u16::try_from(*model).unwrap_or(u16::MAX), Some(id));
++            let (watches, table) = slots.watches();
++            watches.release(table, u16::try_from(*model).unwrap_or(u16::MAX), Some(id));
+         }
+     }
+ 
+diff --git a/crates/sim/src/memory/watch.rs b/crates/sim/src/memory/watch.rs
+index 5985a3f79..b7497aa95 100644
+--- a/crates/sim/src/memory/watch.rs
++++ b/crates/sim/src/memory/watch.rs
+@@ -57,6 +57,9 @@ pub struct Watch {
+ }
+ 
+ impl Watch {
++    fn addresses(&self) -> Range<u64> {
++        u64::from(self.base)..u64::from(self.base) + u64::from(self.len)
++    }
+     fn overlaps(&self, range: &Range<u64>) -> bool {
+         u64::from(self.base) < range.end && range.start < u64::from(self.base) + u64::from(self.len)
+     }
+@@ -73,6 +76,7 @@ struct Plain {
+ }
+ 
+ /// The watches that stand, those of one master beside each other, and what a set is tested against.
++#[allow(dead_code)]
+ #[derive(Clone, Debug, Default)]
+ pub(super) struct Watches {
+     list: Vec<Watch>,
+@@ -92,6 +96,8 @@ pub(super) struct Watches {
+     pub(super) hits: u64,
+     /// The sets refused for their ranges.
+     pub(super) refused: u64,
++    /// SPIKE: builds the bus's own table; none once it is.
++    own: Option<fn() -> super::table::Table>,
+ }
+ 
+ impl Watches {
+@@ -115,11 +121,14 @@ impl Watches {
+             let target = C::TARGETS.iter().find(|target| target.base == lazy.master)?;
+             Some((slot, u64::from(target.base)..u64::from(target.base) + u64::from(target.shape.size)))
+         });
+-        Self { registers: registers.collect(), lazy, plain: plain.collect(), list: Vec::with_capacity(MAX_WATCHES), ..Self::default() }
++        Self { registers: registers.collect(), lazy, plain: plain.collect(), list: Vec::with_capacity(MAX_WATCHES), own: Some(super::table::Table::own::<C>), ..Self::default() }
+     }
+     fn placed(&self, range: &Range<u64>, output: bool) -> Option<Watch> {
+         let plain = self.plain.iter().find(|p| u64::from(p.base) <= range.start && range.end <= u64::from(p.base) + u64::from(p.len))?;
+         let base = u32::try_from(range.start).ok()?;
++        if range.start < range.end && !plain.output && !output {
++            return Some(Watch { base: plain.base, len: plain.len, at: plain.at, output, id: self.next, slot: 0 });
++        }
+         (range.start < range.end && (plain.output || !output)).then_some(Watch {
+             base,
+             len: u32::try_from(range.end - range.start).ok()?,
+@@ -130,7 +139,8 @@ impl Watches {
+         })
+     }
+     /// Sets the watches of a transfer of the master at `slot`, all or none.
+-    pub(super) fn set(&mut self, slot: u16, output: &Range<u64>, inputs: &[Range<u64>]) -> Option<u8> {
++    #[inline(never)]
++    pub(super) fn set(&mut self, table: &mut super::table::Table, slot: u16, output: &Range<u64>, inputs: &[Range<u64>]) -> Option<u8> {
+         if fix(18) && !self.lazy.contains(&usize::from(slot)) || self.list.len() + 1 + inputs.len() > self.list.capacity().min(MAX_WATCHES) {
+             return None;
+         }
+@@ -142,7 +152,11 @@ impl Watches {
+         let place = self.list.iter().position(|w| w.slot > slot).unwrap_or(self.list.len());
+         for (range, out) in ranges() {
+             if let Some(watch) = self.placed(range, out) {
++                if option_env!("COPY").is_none() && let Some(own) = self.own.take() {
++                    *table = own();
++                }
+                 self.list.insert(place, Watch { slot, ..watch });
++                table.mark(&watch.addresses(), true);
+             }
+         }
+         let fresh = self.fresh.unwrap_or((output.start, output.end));
+@@ -155,12 +169,27 @@ impl Watches {
+         self.hulled();
+         Some(id)
+     }
+-    pub(super) fn release(&mut self, slot: u16, id: Option<u8>) {
++    #[inline(never)]
++    pub(super) fn release(&mut self, table: &mut super::table::Table, slot: u16, id: Option<u8>) {
+         let stays = |w: &Watch| w.slot != slot || id.is_some_and(|id| w.id != id);
+         for w in self.list.iter().filter(|w| w.output && !stays(w)) {
+             let (lo, hi) = self.fresh.unwrap_or((u64::MAX, 0));
+             self.fresh = Some((lo.min(w.base.into()), hi.max(u64::from(w.base) + u64::from(w.len))));
+         }
++        // The pages of what goes lose their marks, then what stays marks its own again where it lies on one of them.
++        for w in self.list.iter().filter(|w| !stays(w)) {
++            table.mark(&w.addresses(), false);
++        }
++        for w in self.list.iter().filter(|w| stays(w)) {
++            let own = w.addresses();
++            for gone in self.list.iter().filter(|w| !stays(w)) {
++                let gone = gone.addresses();
++                let (start, end) = (own.start.max(gone.start & !1023), own.end.min(gone.end.next_multiple_of(1024)));
++                if start < end {
++                    table.mark(&(start..end), true);
++                }
++            }
++        }
+         self.list.retain(stays);
+         self.hulled();
+     }
+@@ -195,10 +224,6 @@ impl Watches {
+     /// Whether an access of `range`, a write if `write`, meets the master at `slot`: one of its watches or, both ways and
+     /// while one stands, its own target.
+     pub(super) fn met(&self, slot: usize, range: &Range<u64>, write: bool) -> bool {
+-        let over = |own: &Range<u64>| own.start < range.end && range.start < own.end;
+-        if fix(3) && self.registers.iter().any(|(of, own)| *of == slot && over(own)) {
+-            return self.list.iter().any(|w| usize::from(w.slot) == slot);
+-        }
+         self.list.iter().any(|w| usize::from(w.slot) == slot && (write || w.output) && w.overlaps(range))
+     }
+     /// Whether a fetch meets an output.

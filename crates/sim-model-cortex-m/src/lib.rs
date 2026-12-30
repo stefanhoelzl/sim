@@ -250,7 +250,8 @@ impl<C: CortexMChip> CortexM<C> {
     ///
     /// A master of the chip ([`Master`](sim::memory::Master)) wakes as a model does, after the models due at its
     /// instant, and its transfers run there. One that an access of the core starts at the access's own instant runs
-    /// before the next instruction, which is the new one where the master wrote it.
+    /// before the next instruction, which is the new one where the master wrote it. Before it returns, each
+    /// [`Interceptor`](sim::memory::Interceptor) with a range is caught up through the core's now.
     ///
     /// Before each run and before a call in which the core ran returns, the core takes the lines of
     /// [`CortexMChip::LINES`] that moved since the last time, so an interrupt that they pend is taken at the first
@@ -350,9 +351,11 @@ impl<C: CortexMChip> CortexM<C> {
                 lines.for_each(|lines| lines(state).hand_over(input));
             });
             if self.stop.is_some() {
+                self.bus.settle(now);
                 return t;
             }
             if now >= t {
+                self.bus.settle(now);
                 return now;
             }
             let clock = (C::CLOCK)(self.bus.bus().state()).value();
