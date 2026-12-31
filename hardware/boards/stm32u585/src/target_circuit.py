@@ -16,22 +16,39 @@ CRYSTALS = {"PH0": ("PH1", p.CRYSTAL_FAST), "PC14": ("PC15", p.CRYSTAL_32K)}
 LOADS = {p.CRYSTAL_FAST.mpn: "10p", p.CRYSTAL_32K.mpn: "15p"}
 # The target's capacitors that stand in their pin's circuit in the row, each with its pin: the larger one of a pin
 # that has two, and a line's, whose lane the line takes. A pin's smallest stands in its lane (`place._supply`)
-IN_ROW = {"C_TARGET_NRST": "NRST", "C_TARGET_VREF_1": "VREF+", "C_TARGET_VDDA_1": "VDDA", "C_TARGET_VDD11_2": "VDD11"}
+IN_ROW = {
+    "C_TARGET_NRST": "NRST",
+    "C_TARGET_VREF_1": "VREF+",
+    "C_TARGET_VDD11_2": "VDD11",
+}
 USB_PAIR = {"PA12": "PA11"}  # D+ and D-
 CHANNELS = {"PC14": 3, "PC15": 2, "PH0": 3, "PH1": 2}  # of each crystal's switch; the rest take channel 2
 # The order of some tester pins inside their blocks, rising GPIO by rising GPIO, as the parts in front of the target
 # give the lines out without a crossing (a name: a pin's line, or the pin and one of its controls): USB's switch between
-# D+ and D-, a crystal's two selects between its lines, USB-PD's lines from PA15 outwards
+# D+ and D-, a crystal's two selects between its lines, USB-PD's lines from PA15 and PB15 outwards
 ORDERS = (
     ("PA12 PULL", "PA12", "PA12 CONNECT", "PA11", "PA11 PULL"),
     ("PC15", "PC15 LINE", "PC14 LINE", "PC14"),
     ("PH1", "PH1 LINE", "PH0 LINE", "PH0"),
     ("PA15", "PA15 SEND", "PA15 LOW", "PA15 RECEIVE", "PA15 ROLE"),
+    ("PB15", "PB15 SEND", "PB15 LOW", "PB15 RECEIVE", "PB15 ROLE"),
 )
 # The nets with a pad to probe them at, each by the name the silkscreen gives it: a rail; or a target pin, whose
 # line is probed at its tester.
 PROBES = {"GND": GND, "3V3": V3, "5V": V5, "VDD": "VDD", "SWDIO": "PA13", "SWCLK": "PA14"}
-RAILS = {GND, V3, "+5V", "+2V3", "VDD", "VBAT", "VDDIO2", "VDDUSB", "VDD11", "VBUS"}  # where a pin's circuit ends
+RAILS = {
+    GND,
+    V3,
+    "+5V",
+    "+2V3",
+    "VDD",
+    "VBAT",
+    "VDDA",
+    "VDDIO2",
+    "VDDUSB",
+    "VDD11",
+    "VBUS",
+}  # where a pin's circuit ends
 # What needs no run of the simulation: the reset line, with its capacitor, is far slower than its track; VREF+ stands
 # still. The regulator's output jumps from a source of some 0.1 Ohm, so its track starts with a resistor far over its
 # impedance.
@@ -41,7 +58,7 @@ LISTEN_ONLY = {"VREF+", "VLXSMPS"}  # the chip's own supplies' outputs: no teste
 # What each supply's switch does, by the levels of its tester pins (TPS2116 SLVSFG1A §7.3.1, TPS22917 SLVSDW8B); the
 # switch on a pin's line is one of the pin's controls, by a name of its own
 SWITCH_STATES = {"VDD": switches.VDD_STATES} | {
-    s.name: switches.rail_states(s) for s in (Supply.VBAT, Supply.VDDIO2, Supply.VDDUSB)
+    s.name: switches.rail_states(s) for s in (Supply.VBAT, Supply.VDDA, Supply.VDDIO2, Supply.VDDUSB)
 }
 PIN_SWITCHES = {Supply.VBUS: "vbus_5v"}
 
@@ -53,7 +70,7 @@ def target(c: Circuit) -> None:
     (`target_supply`).
     """
     c.block = "target"
-    supplies = dict.fromkeys(("VDD", "VDDA", "VDDSMPS"), "VDD") | {n: n for n in ("VBAT", "VDDIO2", "VDDUSB", "VDD11")}
+    supplies = dict.fromkeys(("VDD", "VDDSMPS"), "VDD") | {n: n for n in ("VBAT", "VDDA", "VDDIO2", "VDDUSB", "VDD11")}
     lines = {n: n for n in TARGET.pins if n.startswith("P") or n in {"NRST", "VREF+", "VLXSMPS"}}
     c.add("U_TARGET", TARGET, **supplies, **lines, **dict.fromkeys(("VSS", "VSSA", "VSSSMPS"), GND))
     c.add("L_TARGET", p.SMPS_COIL, **{"1": "VLXSMPS", "2": "VDD11"})
@@ -61,7 +78,7 @@ def target(c: Circuit) -> None:
     c.c("TARGET_VDD", "VDD", *["100n"] * len(TARGET.pins["VDD"]), at="U_TARGET.VDD")
     c.c("TARGET_VDD_BULK", "VDD", "10u")  # at VDD's switch, whose island takes it to every VDD pin
     c.c("TARGET_SMPS", "VDD", "10u", at="U_TARGET.VDDSMPS")
-    c.c("TARGET_VDDA", "VDD", "1u", "100n", at="U_TARGET.VDDA")
+    c.c("TARGET_VDDA", "VDDA", "1u", "100n")
     c.c("TARGET_VDDIO2", "VDDIO2", "4.7u", "100n", "100n")
     c.c("TARGET_VDDUSB", "VDDUSB", "1u", "100n")
     c.c("TARGET_VBAT", "VBAT", "100n")
@@ -78,6 +95,8 @@ def target_supply(c: Circuit) -> None:
     c.block = "target"
     switches.vdd(c)
     switches.rail(c, Supply.VBAT, V3)
+    switches.rail(c, Supply.VDDA, "VDD")
+    switches.second(c, Supply.VDDA, "C_TARGET_VDDA_2")
     switches.rail(c, Supply.VDDIO2, "VDD")
     switches.rail(c, Supply.VDDUSB, "VDD")
     switches.on_pins(c)

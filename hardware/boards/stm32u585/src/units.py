@@ -15,6 +15,9 @@ LEVELS = Needs()
 
 # The delays are the steps the old board's units resolve: a cycle of the peripheral's clock at the rate the test picks.
 
+DEBUGGER = (r.SWDIO, r.SWCLK)
+BUS_CLOCK = (r.CDSTOP, r.SRDSTOP)  # show when a peripheral asks for its bus clock during sleep
+
 UART = {
     "send": (r.UART_TX, r.MARK),
     "receive": (r.UART_RX, r.MARK),
@@ -45,6 +48,7 @@ USARTS = [
         Needs(0.5 * US),
         {
             "during sleep": (r.UART_RX, r.UART_TX, r.CLOCK_32K, r.UART_TRIGGER),
+            "status during sleep": (r.UART_RX, r.UART_TX, *BUS_CLOCK),
             "start by comparator": (r.COMPARATOR_IN, r.UART_TX),
         },
     ),
@@ -54,7 +58,11 @@ USARTS = [
         LPUART,
         Needs(125 * NS),
         {name: (*roles, r.CLOCK_32K) for name, roles in UART.items()}
-        | {"during sleep": (r.UART_RX, r.UART_TX, r.CLOCK_32K, r.LPUART_TRIGGER), "clock output": (r.UART_RX, r.MCO)},
+        | {
+            "during sleep": (r.UART_RX, r.UART_TX, r.CLOCK_32K, r.LPUART_TRIGGER, *BUS_CLOCK),
+            "start by comparator": (r.COMPARATOR_IN, r.UART_TX, r.CLOCK_32K),
+            "clock output": (r.UART_RX, r.MCO),
+        },
     ),
 ]
 
@@ -92,17 +100,27 @@ ANALOG = [
     *units(
         "comparator",
         COMPS,
-        Needs(voltage=0.1),
-        {"input select": (r.COMP_INP_MEASURED, r.COMP_INP, r.COMP_INM, r.COMP_OUT)},
+        LEVELS,
+        {"input select": (r.COMP_INP, r.COMP_INP, r.COMP_INM, r.COMP_OUT)},
     ),
     *units(
         "comparator",
         COMPS,
         Needs(1 * US),
-        {
-            "stops a timer": (r.CLOCK_FAST, r.COMP_INP, r.TIM_PWM),
-            "blanked by a timer": (r.CLOCK_FAST, r.COMP_INP, r.COMP_OUT, r.TIM15_CH1),
-        },
+        {"stops a timer": (r.CLOCK_FAST, r.COMP_INP, r.TIM_PWM)},
+    ),
+    # Each has timers of its own that blank it (RM0456 Tables 358 and 359)
+    *units(
+        "comparator",
+        ("COMP1",),
+        Needs(1 * US),
+        {"COMP1 blanked by a timer": (r.CLOCK_FAST, r.COMP_INP, r.COMP_OUT, r.TIM2_3_CH3)},
+    ),
+    *units(
+        "comparator",
+        ("COMP2",),
+        Needs(1 * US),
+        {"COMP2 blanked by a timer": (r.CLOCK_FAST, r.COMP_INP, r.COMP_OUT, r.TIM15_CH1)},
     ),
     *units("comparator window", ANY, LEVELS, {"mode": r.COMP_WINDOW}),
     *units(
@@ -144,10 +162,19 @@ SUPPLY = [
         Supply.VDD,
         Supply.VBAT,
     ),
+    *units(
+        "supply",
+        ANY,
+        Needs(1 * US),
+        {"low-speed clock output on VBAT": (r.LSCO, r.CLOCK_32K, r.NRST)},
+        Supply.VDD,
+        Supply.VBAT,
+    ),
     *units("supply", ANY, LEVELS, {"VDDIO2": (r.ANY_VDDIO2,)}, Supply.VDDIO2),
     *units("supply", ANY, LEVELS, {"VDDUSB": (r.USB_DP,)}, Supply.VDDUSB),
+    *units("supply", ANY, LEVELS, {"VDDA": (r.MARK,)}, Supply.VDDA),  # its two monitors
     *units("supply", ANY, LEVELS, {"monitor levels": (r.NRST, r.MARK)}, Supply.VDD_LOWER),
-    *units("supply", ANY, LEVELS, {"read-out protection": (r.SWDIO, r.SWCLK, r.NRST, r.BOOT0)}, Supply.VDD),
+    *units("supply", ANY, LEVELS, {"read-out protection": (*DEBUGGER, r.NRST, r.BOOT0, r.MARK)}, Supply.VDD),
     *units("regulator", ANY, Needs(voltage=0.2), {"mode": (r.REGULATOR,)}),
     *units(
         "sleep",
@@ -176,6 +203,9 @@ SUPPLY = [
 CLOCKS = [
     *units("clock", ANY, Needs(30 * US), {"32 kHz crystal": (*r.CRYSTAL_32K, r.MCO)}, Supply.VDD_LOWER),
     *units("clock", ANY, Needs(125 * NS), {"fast crystal": (*r.CRYSTAL_FAST, r.MCO)}),
+    # The inner oscillators of 16 and 48 MHz, divided by up to 16
+    *units("clock", ANY, Needs(125 * NS), {"output": (r.MCO, r.MARK), "trim by pin": (r.CRS_SYNC, r.MCO)}),
+    *units("clock", ANY, Needs(21 * NS), {"trim input filter": (r.CRS_SYNC,)}),
     *units(
         "clock",
         ANY,
@@ -183,11 +213,9 @@ CLOCKS = [
         {
             "fast, from the tester": (r.CLOCK_FAST, r.CLOCK_FAST_OUT, r.MCO, r.MARK),
             "32 kHz, from the tester": (r.CLOCK_32K, r.CLOCK_32K_OUT, r.MARK),
-            "output": (r.MCO, r.MARK),
             "32 kHz on the output": (r.CLOCK_32K, r.MCO),
             "low-speed output": (r.CLOCK_32K, r.LSCO, r.NRST),
             "audio input": (r.AUDIOCLK, r.MARK),
-            "trim by pin": (r.CRS_SYNC, r.MCO),
             "failure stops a timer": (r.CLOCK_FAST, r.TIM_PWM),
         },
     ),
@@ -204,6 +232,8 @@ RTC = [
             "calibration output": (r.RTC_OUT, r.CLOCK_32K, r.MARK),
             "alarm output": (r.RTC_OUT1_OPEN, r.CLOCK_32K),
             "both outputs": (r.RTC_OUT1, r.RTC_OUT2),
+            "stop by debugger": (r.RTC_OUT, r.CLOCK_32K, *DEBUGGER),
+            "output during reset": (r.NRST, r.RTC_OUT, r.CLOCK_32K),
             "reference clock": (r.RTC_REFIN, r.CLOCK_32K, r.RTC_OUT2),
         },
     ),
@@ -213,6 +243,10 @@ RTC = [
         Needs(1 * US),
         {
             "active, shared": (r.TAMP_OUT3, r.TAMP_IN3, r.TAMP_IN2, r.CLOCK_32K),
+            "active, several outputs": (
+                *(r.TAMP_OUT3, r.TAMP_IN3, r.TAMP_OUT8, r.TAMP_IN8),
+                *(r.TAMP_OUT1, r.TAMP_IN5, r.CLOCK_32K),
+            ),
             "passive": (r.TAMP_IN, r.CLOCK_32K),
             "in deep sleep": (r.TAMP_IN_LOW_POWER, r.CLOCK_32K),
             "with time stamp": (r.TAMP_IN, r.CLOCK_32K, r.CLOCK_FAST, r.MARK),
@@ -236,19 +270,6 @@ DEBUG = [
 ]
 
 PINS = [
-    *units(
-        "pin speed",
-        ANY,
-        Needs(fast_edges=True),
-        {"settings": (r.MCO,), "fast I2C mode": (r.TIM_CH_FAST_I2C,)},
-    ),
-    *units(
-        "pin speed at low voltage",
-        ANY,
-        Needs(fast_edges=True),
-        {"VDD": (r.MCO,), "VDDIO2": (r.TIM15_CH,)},
-        Supply.VDD_LOWER,
-    ),
     *units(
         "pin",
         ANY,
@@ -292,7 +313,11 @@ FDCAN = units(
     "CAN",
     ("FDCAN1",),
     Needs(125 * NS),
-    {"node": (r.FDCAN_TX, r.FDCAN_RX, r.MARK), "receive": (r.FDCAN_RX, r.MARK)},
+    {
+        "node": (r.FDCAN_TX, r.FDCAN_RX, r.MARK),
+        "receive": (r.FDCAN_RX, r.MARK),
+        "clock from the tester": (r.CLOCK_FAST, r.FDCAN_TX, r.FDCAN_RX, r.MARK),
+    },
 )
 
 I2CS = ("I2C1", "I2C2", "I2C3", "I2C4")
@@ -301,9 +326,23 @@ I2C = [
         "I2C",
         I2CS,
         Needs(1 * US),
-        {"bus": (r.I2C_SCL, r.I2C_SDA, r.MARK)},
+        {
+            "bus": (r.I2C_SCL, r.I2C_SDA, r.MARK),
+            "stop by debugger": (r.I2C_SCL, r.I2C_SDA, *DEBUGGER),  # the timeout
+            "start by comparator": (r.COMPARATOR_IN, r.I2C_SCL, r.I2C_SDA),
+        },
     ),
-    *units("I2C", I2CS, Needs(1 * US), {"alert": (r.I2C_SMBA, r.MARK)}),
+    *units("I2C", I2CS, Needs(1 * US), {"alert": (r.I2C_SMBA, r.I2C_SCL, r.I2C_SDA, r.MARK)}),  # and its answer
+    # I2C3 has triggers of its own and runs in deeper sleep than the others
+    *units(
+        "I2C",
+        ("I2C1", "I2C2", "I2C4"),
+        Needs(1 * US),
+        {
+            "trigger, CPU domain": (r.EXTI_I2C, r.I2C_SCL, r.I2C_SDA),
+            "during sleep, CPU domain": (r.I2C_SCL, r.I2C_SDA, *BUS_CLOCK),
+        },
+    ),
     *units("I2C", ("I2C3",), Needs(1 * US), {"trigger": (r.EXTI5, r.I2C_SCL, r.I2C_SDA)}),
     *units(
         "I2C",
@@ -314,6 +353,7 @@ I2C = [
 ]
 
 SPI_BUS = (r.SPI_SCK, r.SPI_NSS, r.SPI_MOSI, r.SPI_MISO)
+SPI_BY_COMPARATOR = (r.COMPARATOR_IN, r.SPI_SCK, r.SPI_MOSI)
 SPI = [
     *units(
         "SPI",
@@ -321,8 +361,16 @@ SPI = [
         Needs(125 * NS),
         {"bus": (*SPI_BUS, r.MARK), "ready": (r.SPI_SCK, r.SPI_RDY, r.MARK), "select": (r.SPI_SCK, r.SPI_NSS, r.MARK)},
     ),
-    *units("SPI", ("SPI1", "SPI2"), Needs(2 * US), {"trigger": (r.EXTI_SPI, r.SPI_SCK, r.SPI_MOSI)}),
-    *units("SPI3", ("SPI3",), Needs(125 * NS), {"bus": SPI_BUS, "ready": (r.SPI_SCK, r.SPI_RDY)}),
+    *units(
+        "SPI",
+        ("SPI1", "SPI2"),
+        Needs(2 * US),
+        {"trigger": (r.EXTI_SPI, r.SPI_SCK, r.SPI_MOSI), "start by comparator": SPI_BY_COMPARATOR},
+    ),
+    *units("SPI", ("SPI1", "SPI2"), Needs(1 * US), {"during sleep": (*SPI_BUS, *BUS_CLOCK)}),
+    *units("SPI3", ("SPI3",), Needs(125 * NS), {"bus": SPI_BUS, "ready": (r.SPI_SCK, r.SPI_RDY, r.MARK)}),
+    *units("SPI3", ("SPI3",), Needs(2 * US), {"start by comparator": SPI_BY_COMPARATOR}),
+    *units("SPI3", ("SPI3",), Needs(1 * US), {"during sleep": (r.EXTI_SPI3, *SPI_BUS, *BUS_CLOCK)}),  # and its trigger
 ]
 
 SAI = [
@@ -332,10 +380,26 @@ SAI = [
         Needs(125 * NS),
         {
             "one block": (r.SAI_SCK_A, r.SAI_FS_A, r.SAI_SD_A, r.MARK),
-            "two blocks": (r.SAI_SCK_A, r.SAI_FS_A, r.SAI_SD_B, r.SAI_SCK_B, r.SAI_MCLK_B, r.MARK),
+            "two blocks": (
+                *(r.SAI_SCK_A, r.SAI_FS_A, r.SAI_SD_A),
+                *(r.SAI_SD_B, r.SAI_SCK_B, r.SAI_MCLK_B, r.MARK),
+            ),
+            "independent blocks": (
+                *(r.SAI_SCK_A, r.SAI_FS_A, r.SAI_SD_A, r.SAI_MCLK_A),
+                *(r.SAI_SCK_B, r.SAI_FS_B, r.SAI_SD_B_OWN, r.SAI_MCLK_B, r.MARK),
+            ),
             "clocks": (r.SAI_MCLK_A, r.SAI_SCK_A, r.SAI_FS_A, r.MARK),
             "S/PDIF": (r.SAI_SD_A,),
             "audio clock": (r.AUDIOCLK, r.SAI_MCLK_A),
+        },
+    ),
+    *units(
+        "SAI",
+        ANY,
+        Needs(125 * NS),
+        {
+            "SAI1 on SAI2's clocks": (*r.SAI2_CLOCKS, r.SAI1_SD_A, r.SAI1_SD_B, r.MARK),
+            "SAI2 on SAI1's clocks": (*r.SAI1_CLOCKS, r.SAI2_SD_B, r.MARK),
         },
     ),
     *units("SAI", ("SAI1",), Needs(125 * NS), {"microphones": (*r.SAI_PDM, r.SAI_FS_A, r.MARK)}),
@@ -349,11 +413,11 @@ MDF = [
         {
             "clock output": (r.MDF_CCK, r.MDF_SDI, r.MARK),
             "with ADF": (r.MDF_CCK, r.ADF_CCK, r.MDF_SDI, r.ADF_SDI, r.MARK),
-            "clock input": (r.MDF_CKI, r.MDF_SDI, r.MARK),
+            "clock input": (r.MDF_CKI0, r.MDF_SDI0, r.MARK),
             "common clock": (r.MDF_CCK, r.MDF_SDI0, r.MDF_SDI_OTHER, r.MARK),
             "both clocks": (r.MDF_CCK0, r.MDF_CCK1, r.MARK),
-            "trigger": (r.EXTI11, r.MDF_CKI, r.MDF_SDI),
-            "stops a timer": (r.MDF_CKI, r.MDF_SDI, r.TIM_PWM),
+            "trigger": (r.EXTI11, r.MDF_CCK, r.MDF_SDI),
+            "stops a timer": (r.MDF_CKI0, r.MDF_SDI0, r.TIM_PWM),
             "audio clock": (r.AUDIOCLK, r.MDF_CCK, r.MARK),
         },
     ),
@@ -365,8 +429,10 @@ MDF = [
             "clock and data": (r.ADF_CCK, r.ADF_SDI, r.MARK),
             "trigger": (r.EXTI15, r.ADF_CCK, r.ADF_SDI),
             "audio clock": (r.AUDIOCLK, r.ADF_CCK, r.MARK),
+            "both clocks": (r.ADF_CCK0, r.ADF_CCK1, r.MARK),
         },
     ),
+    *units("filter ADF", ANY, Needs(1 * US), {"during sleep": (r.ADF_CCK, r.ADF_SDI, *BUS_CLOCK)}),
 ]
 
 SD = (r.SDMMC_CK, r.SDMMC_CMD)
@@ -389,13 +455,19 @@ SDMMC = [
             "command direction": (*SD, r.SDMMC_CDIR, r.MARK),
             "D0 direction": (*SD, r.SDMMC_D[0], r.SDMMC_D0DIR, r.MARK),
             "D1 to D3 direction": (*SD, *r.SDMMC_D[:3], r.SDMMC_D123DIR, r.MARK),
-            "clock input": (*SD, r.SDMMC_CKIN, r.SDMMC_D[0]),
+            "clock input": (*SD, r.SDMMC_CKIN, *r.SDMMC_D[:4]),  # double data rate takes four lines
         },
     ),
 ]
 
 OSPI = (r.OSPI_CLK, r.OSPI_NCS)
 OCTOSPI = [
+    *units(
+        "OCTOSPI",
+        ("OCTOSPIM_P1", "OCTOSPIM_P2"),
+        Needs(fast_edges=True),
+        {"delay block": (*OSPI, *r.OSPI_IO[:2], r.OSPI_DQS)},
+    ),
     *units(
         "OCTOSPI",
         ("OCTOSPIM_P1", "OCTOSPIM_P2"),
@@ -438,8 +510,8 @@ FMC = units(
         "banks": (r.FMC_NE1, r.FMC_NE2, r.FMC_NE3, r.FMC_NE4),
         "free clock": (r.FMC_CLK, r.FMC_NE1, r.FMC_NE2, r.MARK),
         "write buffer": (r.FMC_NE1, r.FMC_NE2, r.FMC_NWE, r.FMC_NOE, r.MARK),
-        "NAND": (r.FMC_NCE, *FMC_NAND, r.FMC_CLE, r.FMC_ALE, r.FMC_D_RELEASED, r.FMC_D_HIGH),
-        "NAND ready": (r.FMC_NCE, *FMC_NAND, r.FMC_NWAIT, r.FMC_INT, r.MARK),
+        "NAND": (*FMC_NAND, r.FMC_CLE, r.FMC_ALE, r.FMC_D_RELEASED, r.FMC_D_HIGH),
+        "NAND ready": (*FMC_NAND, r.FMC_NWAIT, r.FMC_INT, r.MARK),
         "idle in sleep": (*FMC_BUS, r.FMC_NL, r.FMC_CLK, r.FMC_D_LOW, r.WKUP, r.MARK),
     },
 )
@@ -468,6 +540,12 @@ CAMERA = [
             "upper bits": (r.PSSI_CLOCK, r.PSSI_D[0], *r.PSSI_D[8:]),
         },
     ),
+    *units(
+        "parallel port",
+        ("PSSI",),
+        Needs(1 * US),
+        {"shared flow control": (r.PSSI_CLOCK, r.PSSI_D_ANY, r.PSSI_RDY_SHARED, r.MARK)},
+    ),
 ]
 
 CH12 = (r.TIM_CH1, r.TIM_CH2)
@@ -484,10 +562,11 @@ TIMERS = [
             "break": (r.TIM_BKIN, r.TIM_CH1, r.TIM_CH1N, r.MARK),
             "two breaks": (r.TIM_BKIN, r.TIM_BKIN2, r.TIM_CH1, r.TIM_CH1N),
             "shared break": (r.TIM_BKIN_SHARED, r.MARK),
+            "shared break 2": (r.TIM_BKIN2_SHARED, r.MARK),
             "two channels": CH12,
             "external trigger": (r.TIM_ETR, r.TIM_CH1),
             "three channels": (*CH12, r.TIM_CH3),
-            "encoder index": (*CH12, r.TIM_ETR, r.TIM_CH3),
+            "encoder index": (*CH12, r.TIM_ETR, r.TIM_CH3, r.TIM_CH4),
             "encoder pulse": (*CH12, r.TIM_CH4),
             "pulse on compare": (r.TIM_CH3, r.TIM_CH4),
             "direction output": (r.TIM_CH4, r.TIM_CH3, r.TIM_CH3N),
@@ -495,7 +574,7 @@ TIMERS = [
             "stop by supply monitor": (r.PVD_IN, r.TIM_CH1),
         },
     ),
-    *units("timer", ("TIM8",), Needs(1 * US), {"hall sensor": (r.TIM_CH1, r.TIM1_CH1)}),
+    *units("timer", ("TIM8",), Needs(1 * US), {"hall sensor": (r.TIM_CH1, r.TIM_CH2, r.TIM1_CH1)}),
     *units(
         "timer",
         ("TIM2", "TIM3", "TIM4", "TIM5"),
@@ -506,7 +585,7 @@ TIMERS = [
             "general: two channels": CH12,
             "general: external trigger": (r.TIM_ETR, r.TIM_CH1),
             "general: three channels": (*CH12, r.TIM_CH3),
-            "general: encoder index": (*CH12, r.TIM_ETR, r.TIM_CH3),
+            "general: encoder index": (*CH12, r.TIM_ETR, r.TIM_CH3, r.TIM_CH4),
             "general: upper channels": (r.TIM_CH3, r.TIM_CH4),
             "general: stop by debugger": (r.TIM_CH1, r.SWDIO, r.SWCLK),
             "general: output in sleep": (r.TIM_CH1, r.WKUP2),
@@ -523,7 +602,9 @@ TIMERS = [
             "small: complementary": (r.TIM_CH1, r.TIM_CH1N, r.MARK),
             "small: break": (r.TIM_BKIN, r.TIM_CH1, r.TIM_CH1N, r.MARK),
             "small: shared break": (r.TIM_BKIN_SHARED, r.MARK),
-            "small: clock failure": (r.CLOCK_FAST, r.TIM_BKIN, r.TIM_CH1),
+            "small: clock failure": (r.CLOCK_FAST, r.TIM_BKIN_SHARED, r.TIM_CH1),
+            "small: stop by debugger": (r.TIM_CH1, r.TIM_CH1N, *DEBUGGER),
+            "small: stop by supply monitor": (r.PVD_IN, r.TIM_CH1),
         },
     ),
     *units(
@@ -550,11 +631,28 @@ LPTIM = [
             "output": (r.LPTIM_CH1, r.CLOCK_32K, r.MARK),
             "external clock": (r.LPTIM_IN1, r.LPTIM_CH1, r.CLOCK_32K, r.MARK),
             "external trigger": (r.LPTIM_ETR, r.LPTIM_CH1, r.CLOCK_32K),
+            "external clock and trigger": (r.LPTIM_IN1, r.LPTIM_ETR, r.LPTIM_CH1, r.CLOCK_32K, r.MARK),
+            "comparator": (r.COMPARATOR_IN, r.LPTIM_CH1, r.CLOCK_32K),
             "capture": (r.LPTIM_CH1, r.LPTIM_CH2, r.CLOCK_32K),
         },
     ),
+    *units("low-power timer", LPTIM123, Needs(1 * US), {"stop by debugger": (r.LPTIM_CH1, r.CLOCK_32K, *DEBUGGER)}),
     *units("low-power timer", ("LPTIM1", "LPTIM2"), LEVELS, {"encoder": (r.LPTIM_IN1, r.LPTIM_IN2)}),
-    *units("low-power timer", ("LPTIM4",), Needs(30 * US), {"LPTIM4 output": (r.LPTIM_OUT, r.CLOCK_32K, r.MARK)}),
+    *units(
+        "low-power timer",
+        ("LPTIM4",),
+        Needs(30 * US),
+        {
+            "LPTIM4 output": (r.LPTIM_OUT, r.CLOCK_32K, r.MARK),
+            "LPTIM4 stop by debugger": (r.LPTIM_OUT, r.CLOCK_32K, *DEBUGGER),
+        },
+    ),
+    *units(
+        "low-power timer",
+        ("LPTIM4",),
+        Needs(125 * NS),
+        {"LPTIM4 external clock and trigger": (r.LPTIM_IN1, r.LPTIM_ETR, r.LPTIM_OUT, r.CLOCK_32K, r.MARK)},
+    ),
 ]
 
 TOUCH = [
@@ -584,8 +682,8 @@ USB = [
         {
             "device": (r.CLOCK_FAST, r.USB_DP, r.USB_DM, r.MARK),
             "host": (r.CLOCK_FAST, r.USB_DP_DEVICE, r.USB_DM_DEVICE, r.MARK),
-            "frame output": (r.USB_SOF, r.USB_DP_DEVICE, r.USB_DM),
-            "drive output": (r.USB_NOE, r.USB_DP, r.USB_DM),
+            "frame output": (r.USB_SOF, r.USB_DP_DEVICE, r.USB_DM_DEVICE),
+            "drive output": (r.USB_NOE, r.USB_DP_DEVICE, r.USB_DM_DEVICE),
             "during sleep": (r.CLOCK_32K, r.USB_DP_DEVICE, r.USB_DM, r.MARK),
         },
     ),
@@ -597,14 +695,22 @@ USB = [
         {"role change": (r.USB_DP_DEVICE, r.USB_DM, r.USB_VBUS, r.USB_ID, r.MARK, r.MARK)},
         Supply.VBUS,
     ),
-    *units("USB-PD", ANY, Needs(62 * NS), {"frames": (r.PD_CC1, r.MARK)}),
+    *units(
+        "USB-PD",
+        ANY,
+        Needs(62 * NS),
+        {
+            "frames on CC1": (r.PD_CC1, r.PD_CC2_IGNORED, r.MARK),
+            "frames on CC2": (r.PD_CC2, r.PD_CC1_IGNORED, r.MARK),
+        },
+    ),
     *units(
         "USB-PD",
         ANY,
         LEVELS,
         {
             "fast role swap": (r.FRSTX1, r.FRSTX2, r.MCO, r.MARK),
-            "cable detection": (r.CC1, r.CC2, r.MARK),
+            "cable detection": (r.PD_CC1, r.PD_CC2, r.MARK),
             "wake-up": (r.CLOCK_32K, r.CC1, r.MARK),
             "dead battery": (r.CC2, r.DBCC2, r.MARK),
         },

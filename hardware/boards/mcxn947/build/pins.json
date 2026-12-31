@@ -724,7 +724,9 @@
  },
  "units": {
   "supply reset at power-on": [
-   "RESET_B"
+   "RESET_B",
+   "P0_6",
+   null
   ],
   "supply monitor levels": [
    "RESET_B",
@@ -768,6 +770,10 @@
    null,
    "RESET_B"
   ],
+  "supply loss of VDD_BAT": [
+   null,
+   "RESET_B"
+  ],
   "VBAT mode low VDD_BAT": [
    "P5_2"
   ],
@@ -803,6 +809,12 @@
    "RESET_B",
    "P5_4"
   ],
+  "sleep wake-up filter": [
+   "P4_12",
+   "P5_0",
+   "P5_4",
+   null
+  ],
   "sleep two wake-up pins": [
    "P1_11",
    "P1_0"
@@ -816,15 +828,15 @@
    "P5_1",
    "P3_6"
   ],
-  "clock fast crystal": [
-   "P1_31",
-   "P1_30",
-   "P2_2"
-  ],
   "clock fast, from the tester": [
    "P1_31",
    "P3_6",
    null
+  ],
+  "clock fast crystal": [
+   "P1_31",
+   "P1_30",
+   "P2_2"
   ],
   "clock 32 kHz, from the tester": [
    "P5_0",
@@ -846,6 +858,13 @@
    "P1_4",
    "P1_5",
    null
+  ],
+  "clock during sleep": [
+   "P1_31",
+   "P5_0",
+   "P3_6",
+   "P5_4",
+   "RESET_B"
   ],
   "clock RTC output": [
    "P5_3",
@@ -874,6 +893,14 @@
    "RESET_B",
    "P0_6",
    null
+  ],
+  "debug ISP by the debugger": [
+   "P0_0",
+   "P0_1",
+   "RESET_B",
+   "P0_6",
+   "P1_8",
+   "P1_9"
   ],
   "debug trace on one wire": [
    "P0_2",
@@ -916,6 +943,20 @@
    "P1_3",
    null
   ],
+  "boot ROM interface detection": [
+   "RESET_B",
+   "P0_6",
+   "P1_8",
+   "P1_9",
+   "P0_16",
+   "P0_17",
+   "P1_0",
+   "P1_1",
+   "P1_2",
+   "P1_3",
+   "P1_10",
+   "P1_11"
+  ],
   "boot ROM CAN": [
    "RESET_B",
    "P0_6",
@@ -935,7 +976,8 @@
    "USB1_DP",
    "USB1_DM",
    "USB1_VBUS",
-   "P1_31"
+   "P1_31",
+   "P1_30"
   ],
   "boot ROM outer flash": [
    "RESET_B",
@@ -958,12 +1000,34 @@
    "P0_6",
    "P1_8",
    "P1_9",
+   "P2_3",
+   "P2_2",
+   "P2_4",
+   "P2_5",
+   "P2_6",
+   "P2_7",
+   "P2_8",
+   "P2_9",
+   "P2_10",
+   "P2_11",
+   "P2_1"
+  ],
+  "boot ROM outer flash after power-on": [
+   "RESET_B",
+   "P0_6",
+   "P2_3",
+   "P2_2",
+   "P2_4",
+   "P2_5"
+  ],
+  "boot ROM outer flash, inverted clock": [
+   "RESET_B",
+   "P0_6",
    "P3_7",
    "P3_0",
    "P3_8",
    "P3_9",
-   "P3_10",
-   "P3_11"
+   "P2_3"
   ],
   "boot ROM recovery flash": [
    "RESET_B",
@@ -992,10 +1056,6 @@
    "P3_6",
    null
   ],
-  "pin port 4": [
-   "P4_17",
-   null
-  ],
   "pin port 5": [
    "P5_1",
    null
@@ -1015,11 +1075,6 @@
    "RESET_B",
    null
   ],
-  "DMA trigger": [
-   "P0_10",
-   null,
-   null
-  ],
   "DMA stop by debugger": [
    "P0_10",
    null,
@@ -1029,6 +1084,14 @@
   "DMA pin read": [
    null,
    "P0_10",
+   null
+  ],
+  "DMA SmartDMA started by pins": [
+   "P0_4",
+   "P0_5",
+   "P0_8",
+   "P0_9",
+   "P3_6",
    null
   ],
   "DMA SmartDMA": [
@@ -1093,11 +1156,6 @@
    "P2_3",
    "P2_4"
   ],
-  "UART trigger output": [
-   "P0_25",
-   "P0_20",
-   "P1_3"
-  ],
   "UART receive from a comparator": [
    "P1_4",
    "P0_25",
@@ -1108,11 +1166,21 @@
    "USB0_DM",
    null
   ],
+  "UART trigger output": [
+   "P0_25",
+   "P0_20",
+   "P1_3"
+  ],
   "UART in power down": [
    "P0_0",
    "P0_25",
    "P5_0",
    "P5_4"
+  ],
+  "UART started by a wake-up pin": [
+   "P4_15",
+   "P0_25",
+   "P5_2"
   ],
   "SPI bus": [
    "P2_3",
@@ -1151,9 +1219,16 @@
   ],
   "SPI stop by debugger": [
    "P2_3",
+   "P2_2",
    "P2_4",
    "P0_0",
    "P0_1"
+  ],
+  "SPI trigger output": [
+   "P4_13",
+   "P4_17",
+   "P4_12",
+   "P5_4"
   ],
   "SPI in power down": [
    "P0_17",
@@ -1173,6 +1248,12 @@
    "P0_18",
    "P0_19"
   ],
+  "I2C four wires": [
+   "P2_3",
+   "P2_4",
+   "P2_5",
+   "P2_2"
+  ],
   "I2C host request": [
    "P0_17",
    "P0_16",
@@ -1182,11 +1263,6 @@
    "P1_1",
    "P0_17",
    "P0_16"
-  ],
-  "I2C trigger output": [
-   "P0_17",
-   "P0_16",
-   "P1_3"
   ],
   "I2C stop by debugger": [
    "P0_17",
@@ -1203,6 +1279,13 @@
    "P0_9",
    "P0_10"
   ],
+  "I2C trigger output": [
+   "P0_17",
+   "P0_16",
+   "P0_18",
+   "P0_19",
+   "P1_3"
+  ],
   "I2C in power down": [
    "P0_17",
    "P0_16",
@@ -1217,6 +1300,12 @@
    "P0_17",
    "P0_20",
    "P0_22"
+  ],
+  "I3C stop by debugger": [
+   "P0_17",
+   "P0_20",
+   "P0_0",
+   "P0_1"
   ],
   "I3C in power down": [
    "P0_17",
@@ -1252,6 +1341,15 @@
    "P3_20",
    "P5_0",
    null
+  ],
+  "smart card during sleep": [
+   "P3_10",
+   "P3_9",
+   "P3_7",
+   "P3_11",
+   "P3_8",
+   "P5_0",
+   "P5_4"
   ],
   "SAI send": [
    "P2_6",
@@ -1289,6 +1387,7 @@
    null
   ],
   "SAI during sleep": [
+   "P1_30",
    "P3_8",
    "P3_9",
    "P3_10",
@@ -1309,8 +1408,16 @@
    "P2_8",
    "P2_9"
   ],
+  "SAI one on the other's receive clocks": [
+   "P2_0",
+   "P3_15",
+   "P2_3",
+   "P2_8",
+   "P2_9"
+  ],
   "SAI one on the other's master clock": [
    "P3_7",
+   "P3_6",
    "P3_16",
    "P3_17"
   ],
@@ -1409,10 +1516,6 @@
    "P4_2",
    null
   ],
-  "DAC outer reference": [
-   "ANA_7",
-   "P4_2"
-  ],
   "DAC during sleep": [
    "P4_2",
    "P5_4",
@@ -1426,10 +1529,6 @@
    "ANA_6",
    null
   ],
-  "DAC of 14 bits outer reference": [
-   "ANA_7",
-   "ANA_6"
-  ],
   "DAC of 14 bits during sleep": [
    "ANA_6",
    "P5_2",
@@ -1438,6 +1537,10 @@
   "DAC of 14 bits trigger": [
    "P0_10",
    "ANA_6"
+  ],
+  "DAC outer reference": [
+   "ANA_7",
+   "P4_2"
   ],
   "CMP0 output": [
    "P1_0",
@@ -1455,8 +1558,8 @@
    "P0_18"
   ],
   "CMP0 analog supply": [
-   "P4_3",
    "P4_15",
+   "P4_3",
    "P0_18"
   ],
   "CMP0 window": [
@@ -1514,16 +1617,76 @@
    "P0_5",
    "P0_6"
   ],
+  "CMP0 output during sleep": [
+   "P1_0",
+   "P0_18",
+   "P5_4"
+  ],
+  "CMP0 round robin during sleep": [
+   "P1_0",
+   "P1_5",
+   "P5_4",
+   null
+  ],
+  "CMP0 on 32 kHz": [
+   "P5_0",
+   "P1_0",
+   "P0_18",
+   null
+  ],
+  "CMP0 window by the PWM": [
+   "P3_0",
+   "P1_0",
+   "P0_18"
+  ],
+  "CMP1 output during sleep": [
+   "P1_1",
+   "P0_19",
+   "P5_4"
+  ],
+  "CMP1 round robin during sleep": [
+   "P0_22",
+   "P1_1",
+   "P5_4",
+   null
+  ],
+  "CMP1 on 32 kHz": [
+   "P5_0",
+   "P1_1",
+   "P0_19",
+   null
+  ],
+  "CMP1 window by the PWM": [
+   "P3_0",
+   "P1_1",
+   "P0_19"
+  ],
+  "CMP2 output during sleep": [
+   "P1_2",
+   "P0_11",
+   "P5_4"
+  ],
+  "CMP2 round robin during sleep": [
+   "P0_23",
+   "P1_2",
+   "P5_4",
+   null
+  ],
+  "CMP2 on 32 kHz": [
+   "P5_0",
+   "P1_2",
+   "P0_11",
+   null
+  ],
+  "CMP2 window by the PWM": [
+   "P3_0",
+   "P1_2",
+   "P0_11"
+  ],
   "comparator round robin": [
    "P1_0",
    "P1_4",
    "P1_3",
-   null
-  ],
-  "comparator round robin during sleep": [
-   "P1_4",
-   "P1_5",
-   "P5_2",
    null
   ],
   "comparator to a timer": [
@@ -1613,6 +1776,11 @@
    "P2_1",
    "P2_3"
   ],
+  "SINC filter during sleep": [
+   "P4_19",
+   "P4_13",
+   "P5_4"
+  ],
   "timer matches": [
    "P0_10",
    "P0_17",
@@ -1643,7 +1811,7 @@
    "P0_1"
   ],
   "timer in power down": [
-   "P1_7",
+   "P0_14",
    "P0_2",
    "P5_4"
   ],
@@ -1660,6 +1828,9 @@
    "P2_10",
    "P2_11",
    "P1_18",
+   "P2_2"
+  ],
+  "state timer input pin 7": [
    "P1_19",
    "P2_2"
   ],
@@ -1781,11 +1952,6 @@
    "P2_3",
    null
   ],
-  "PWM window of a comparator": [
-   "P3_0",
-   "P0_7",
-   "P0_4"
-  ],
   "PWM on 32 kHz": [
    "P5_0",
    "P3_0"
@@ -1799,6 +1965,7 @@
   "PWM stop by debugger": [
    "P3_0",
    "P3_1",
+   "P3_2",
    "P0_0",
    "P0_1"
   ],
@@ -1850,6 +2017,11 @@
    "P5_1",
    "P5_4"
   ],
+  "low-power timer glitch filter": [
+   "P5_1",
+   "P5_0",
+   null
+  ],
   "low-power timer on 32 kHz": [
    "P5_0",
    "P4_19",
@@ -1869,6 +2041,11 @@
   "outer watchdog output at reset": [
    "P0_19",
    "RESET_B"
+  ],
+  "outer watchdog during debug halt": [
+   "P0_23",
+   "P0_0",
+   "P0_1"
   ],
   "logic inputs": [
    "P4_0",
@@ -1897,6 +2074,7 @@
    "P1_9"
   ],
   "logic during sleep": [
+   "P4_6",
    "P4_0",
    "P4_12",
    "P5_4"
@@ -1909,10 +2087,10 @@
    "P1_3"
   ],
   "FlexIO pins": [
-   "P1_15",
-   "P1_5",
    "P0_22",
+   "P1_15",
    "P1_2",
+   "P1_5",
    null
   ],
   "FlexIO 8 bits": [
@@ -1948,7 +2126,31 @@
    "P0_8",
    "P0_9"
   ],
-  "FlexIO upper pins": [
+  "FlexIO 32 bits": [
+   "P0_8",
+   "P0_9",
+   "P0_18",
+   "P0_19",
+   "P0_20",
+   "P0_21",
+   "P0_22",
+   "P0_23",
+   "P3_0",
+   "P2_1",
+   "P2_2",
+   "P2_3",
+   "P2_4",
+   "P2_5",
+   "P3_6",
+   "P2_7",
+   "P3_8",
+   "P3_9",
+   "P2_10",
+   "P2_11",
+   "P4_12",
+   "P4_13",
+   "P1_14",
+   "P1_15",
    "P4_16",
    "P4_17",
    "P4_18",
@@ -1956,7 +2158,7 @@
    "P4_20",
    "P4_21",
    "P4_22",
-   "P3_23",
+   "P4_23",
    null
   ],
   "FlexIO trigger": [
@@ -1965,8 +2167,8 @@
    null
   ],
   "FlexIO open drain": [
-   "P3_1",
    "P1_8",
+   "P3_1",
    null
   ],
   "FlexIO during sleep": [
@@ -2034,6 +2236,13 @@
    "P2_5",
    null
   ],
+  "serial memory during sleep": [
+   "P2_3",
+   "P2_2",
+   "P2_4",
+   "P2_5",
+   "P5_2"
+  ],
   "serial memory two selects": [
    "P2_3",
    "P2_2",
@@ -2055,13 +2264,22 @@
    "P3_9",
    "P3_10",
    "P3_11",
+   "P3_12",
+   "P3_13",
+   "P3_14",
+   "P3_15",
    "P3_6",
    "P2_3",
    "P2_2",
    "P2_4",
    "P2_5",
    "P2_6",
-   "P2_7"
+   "P2_7",
+   "P2_8",
+   "P2_9",
+   "P2_10",
+   "P2_11",
+   "P2_1"
   ],
   "serial memory inverted clock": [
    "P3_7",
@@ -2138,6 +2356,7 @@
    "P1_7",
    "P1_8",
    "P1_9",
+   "P1_11",
    null
   ],
   "Ethernet receive": [
@@ -2148,6 +2367,7 @@
    "P1_15",
    "P1_16",
    "P1_17",
+   "P1_4",
    null
   ],
   "Ethernet both, half duplex": [
@@ -2181,6 +2401,7 @@
    "P1_15",
    "P1_16",
    "P1_17",
+   "P1_4",
    "P2_5"
   ],
   "Ethernet time stamps, sending": [
@@ -2191,6 +2412,7 @@
    "P1_7",
    "P1_8",
    "P1_9",
+   "P1_11",
    "P5_4"
   ],
   "Ethernet wake-up": [
@@ -2201,6 +2423,7 @@
    "P1_15",
    "P1_16",
    "P1_17",
+   "P1_4",
    "P5_4"
   ],
   "Ethernet RMII": [
@@ -2245,6 +2468,12 @@
    "USB0_DM",
    "P5_4"
   ],
+  "USB0 start of frame to a timer": [
+   "P1_31",
+   "USB0_DP",
+   "USB0_DM",
+   "P3_6"
+  ],
   "USB0 oscillator trimmed by the host": [
    "USB0_DP",
    "USB0_DM",
@@ -2262,15 +2491,24 @@
    "USB1_DM",
    null
   ],
+  "USB1 start of frame to a timer": [
+   "P1_31",
+   "USB1_DP",
+   "USB1_DM",
+   "P3_6"
+  ],
   "USB1 during sleep": [
    "P1_31",
    "P5_0",
    "USB1_DP",
    "USB1_DM",
+   "USB1_VBUS",
+   "P4_13",
    "P4_17",
    "P5_4"
   ],
   "USB1 wake by VBUS": [
+   "P1_31",
    "USB1_VBUS",
    "P5_0",
    "P5_2"
@@ -2288,11 +2526,13 @@
    "P4_15"
   ],
   "USB host's supply": [
+   "P1_31",
    "P4_16",
    "P4_17",
    null
   ],
   "USB role change": [
+   "P1_31",
    "USB1_DP",
    "USB1_DM",
    "USB1_VBUS",

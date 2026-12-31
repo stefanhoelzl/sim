@@ -758,9 +758,9 @@ def _between(
 def rows(board: Board) -> list[Stand]:
     """What stands in front of each side of the target, the whole side at once (`_stand`): its circuits and its plain
     lines in the order of their pins, as near to them as they fit, beyond the supply pins' capacitors (`_supply`). A
-    capacitor that its pin's lane has no room for is such a circuit. Worked out with each tester where it stands, before
-    any is laid: a plain line runs out as far as its way to its tester asks (`_turn`). So it is worked out twice, with
-    each tester in front of the middle of its stretch, and again once they have made way.
+    capacitor that its pin's lane has no room for is such a circuit. Worked out before the
+    testers have their places, with each in front of the middle of its stretch: a plain line runs out as far as its way
+    there asks (`_turn`).
 
     Raises:
         ValueError: more stands in front of a side than fits there, or a circuit at the target stands in no row.
@@ -1617,11 +1617,11 @@ def _come_up(board: Board, stands: list[Stand]) -> None:
                 lines = [(seen_at(q), seen_at(to[n]), off(number[n], own)) for n, q in begins.items()]
                 lines = [line for line in lines if line[0][1] > 0]  # those in front of this side
                 more = (river.VIA_SIZE - river.WIDTH) / 2 + UPS_APART
-                x, out = room.come_up(seen, lines, (wish[net], least), seen_at(to[net]), more)
+                (x, out), missing = room.come_up(seen, lines, ((wish[net], least), seen_at(to[net])), more)
                 foot = bus.ahead((0.0, 0.0), along, x)
                 ways[net] = [bus.ahead(foot, side, out + more) for more in (0.0, LEAVE_PIN)]
                 things += [(_seen_from(box, side, along), own, own) for box in _up(net, ways[net])]
-                far += out + abs(x - wish[net])
+                far += out + abs(x - wish[net]) + room.ASTRAY * missing
             found.append((far, ways))
         _, ways = min(found, key=lambda f: f[0])
         stand.ups = [(net, ways[net]) for net in mine]
@@ -2402,7 +2402,10 @@ def beside_master(board: Board, front_of: list[Stand]) -> str:
 
 
 def place(circuit: Circuit) -> Board:
-    """The whole placement."""
+    """The whole placement: the target; what stands in front of its sides, with the places where the lines out of order
+    come up, each line on its way to the middle of its tester's stretch; then the testers, clear of all of it; and what
+    is left.
+    """
     board = Board(circuit)
     testers(board)
     try:
@@ -2410,8 +2413,6 @@ def place(circuit: Circuit) -> Board:
     except ValueError as fault:
         stands, board.open = [], str(fault)
     make_way(board, stands)
-    if not board.open:
-        stands = rows(board)
     for ref in _testers(board):
         board.put(ref, board.places[ref])
         _own_layout(board, ref)

@@ -59,6 +59,14 @@ def rail(c: Circuit, s: Supply, source: str, at: str = "", rise: str = "") -> No
     lay(c, "supply_switch_slow" if rise else "supply_switch", at or name, roles)
 
 
+def second(c: Circuit, s: Supply, capacitor: str) -> None:
+    """Another capacitor of a rail at its switch (`rail`), beside the largest: for a pin with no ground pin beside it,
+    whose lane the capacitor could take.
+    """
+    roles = {i.ref: i.layout.split(":")[1] for i in c.items if i.at == f"U_TARGET.{s.name}" and i.layout}
+    lay(c, "supply_switch_two", s.name, roles | {capacitor: "CO2"})
+
+
 def on_pins(c: Circuit) -> None:
     """The 5 V switched onto signal pins (`ON_PIN`): a load switch in the pin's circuit, behind a resistor onto the
     line; its 5 V comes from the socket round the board (`around.py`). QOD stays open: joined to VOUT it would hold the

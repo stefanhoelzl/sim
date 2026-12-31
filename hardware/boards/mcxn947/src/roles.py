@@ -12,11 +12,12 @@ MARK = Role("[0-9]+", (DIGITAL,), TARGET, "GPIO")
 ANY = Role("[0-9]+", (DIGITAL,), BOTH, "GPIO")
 ANY_PULL_UP = Role("[0-9]+", (DIGITAL, PULL_UP), BOTH, "GPIO")
 PORT2 = Role("P2_[0-9]+", (DIGITAL,), BOTH, "PIN")  # on VDD_P2
-PORT4 = Role("P4_[0-9]+", (DIGITAL,), BOTH, "PIN")
 PORT5 = Role("P5_[0-9]", (DIGITAL,), BOTH, "PIN")  # on VDD_BAT, on in every power mode
 # The pins that the pin interrupt and the pattern match see (RM 26.5.1.6); through them a pin triggers the converters
 PIN_EVENT = Role("P[23]_[0-9]+", (DIGITAL,), TESTER, "PIN")  # the other pins that trigger the converters
 PIN_INT = Role("P[01]_[0-9]+", (DIGITAL,), TESTER, "PIN")
+# The pins that start the SmartDMA without the pin interrupt (RM Table 284), those of the debug port left out
+SMARTDMA_IN = Role("P0_([3-9]|1[0-5])", (DIGITAL,), TESTER, "PIN")
 # The trigger pins, by what they reach (RM 26.5.1)
 TRIGGER = Role("IN[0-3]", (DIGITAL,), TESTER, "TRIG")  # EVTG, the amplifiers, FlexIO
 TRIGGER_SERIAL = Role("IN([0-4]|1[01])", (DIGITAL,), TESTER, "TRIG")  # every LP_FLEXCOMM
@@ -28,7 +29,7 @@ TRIGGER_OUT = Role("OUT[0-7]", (DIGITAL,), TARGET, "TRIG")
 CLOCK_32K = Role("EXTAL32K", (DIGITAL,), TESTER, "CHIP")
 CLOCK_FAST = Role("EXTAL48M", (DIGITAL,), TESTER, "CHIP")
 CRYSTAL_32K = tuple(Role(f, (CRYSTAL,), BOTH, "CHIP") for f in ("EXTAL32K", "XTAL32K"))
-CRYSTAL_FAST = tuple(Role(f, (CRYSTAL,), BOTH, "CHIP") for f in ("EXTAL48M", "XTAL48M"))
+CRYSTAL_FAST = tuple(Role(f, (CRYSTAL,), BOTH, "CHIP", apart=True) for f in ("EXTAL48M", "XTAL48M"))
 CLKOUT = Role("CLKOUT", (DIGITAL,), TARGET, "CHIP")
 FREQME_IN0, FREQME_IN1 = (Role(f"CLK_IN{i}", (DIGITAL,), TESTER, "FREQME") for i in range(2))
 AUDIOCLK = Role("MCLK", (DIGITAL,), TESTER, "SAI[01]")
@@ -42,14 +43,16 @@ SWO = Role("SWO", (DIGITAL,), TARGET, "CHIP")  # also TDO
 TDI = Role("TDI", (DIGITAL,), TESTER, "CHIP")
 TRACE = tuple(Role(f, (DIGITAL,), TARGET, "TRACE") for f in ("CLK", "DATA0", "DATA1", "DATA2", "DATA3"))
 # The pins the boot ROM talks on (RM Table 198 and after): its serial ports, CAN, and USB
-ISP_UART = (Role("P1_8", (DIGITAL,), TESTER, "PIN"), Role("P1_9", (DIGITAL,), TARGET, "PIN"))
+ISP_UART = (Role("P1_8", (DIGITAL,), TESTER, "PIN", apart=True), Role("P1_9", (DIGITAL,), TARGET, "PIN", apart=True))
 ISP_I2C = tuple(Role(p, (DIGITAL, PULL_UP), BOTH, "PIN") for p in ("P0_16", "P0_17"))
 ISP_SPI = tuple(Role(p, (DIGITAL,), BOTH, "PIN") for p in ("P1_0", "P1_1", "P1_2", "P1_3"))
 FLASH_1BIT = tuple(Role(p, (DIGITAL,), BOTH, "PIN") for p in ("P3_0", "P3_7", "P3_8", "P3_9"))  # RM Table 227
-ISP_CAN = (Role("P1_10", (DIGITAL,), TARGET, "PIN"), Role("P1_11", (DIGITAL,), TESTER, "PIN"))
+ISP_CAN_TX = Role("P1_10", (DIGITAL,), TARGET, "PIN")
+ISP_CAN = (ISP_CAN_TX, Role("P1_11", (DIGITAL,), TESTER, "PIN", follows=(ISP_CAN_TX,)))
 
 # Power, wake-up, and tamper (RM 24.4, 36.4, 37.4, 57.4)
 WAKEUP = Role("IN[0-9]+", (DIGITAL,), TESTER, "WUU0")
+WAKEUP_NOT_P2 = Role("IN([0-9]|1[0-5]|1[89]|2[0-7])", (DIGITAL,), TESTER, "WUU0")  # not on port 2 (RM Table 302)
 WAKEUP_VBAT = Role("VBAT_WAKEUP_b", (DIGITAL, PULL_UP), BOTH, "CHIP")
 # The same pin without a pull-up, which would lift it above a lowered VDD_BAT
 WAKEUP_VBAT_LOW = Role("VBAT_WAKEUP_b", (DIGITAL,), TARGET, "CHIP")
@@ -82,9 +85,13 @@ SPI_HREQ = Role("P6", (DIGITAL,), BOTH)
 # I2C (RM 66.3.3)
 I2C_SCL = Role("P1", (DIGITAL, PULL_UP), BOTH)
 I2C_SDA = Role("P0", (DIGITAL, PULL_UP), BOTH, follows=(I2C_SCL,))
-# The second pair: a target's bus of its own, or the outputs of the four-wire scheme
+# The second pair: a target's bus of its own
 I2C_SCLS = Role("P2", (DIGITAL, PULL_UP), BOTH)
 I2C_SDAS = Role("P3", (DIGITAL, PULL_UP), BOTH, follows=(I2C_SCLS,))
+# The four-wire scheme: the chip gives the levels on the second pair and reads the first
+I2C_SCL_OUT, I2C_SDA_OUT = (Role(f, (DIGITAL,), TARGET) for f in ("P2", "P3"))
+I2C_SCL_IN = Role("P1", (DIGITAL,), TESTER, follows=(I2C_SCL_OUT,))
+I2C_SDA_IN = Role("P0", (DIGITAL,), TESTER, follows=(I2C_SCL_OUT, I2C_SDA_OUT))
 I2C_HREQ = Role("P4", (DIGITAL,), BOTH)
 
 # UART and I2C in one LP_FLEXCOMM (RM 66.2.3): I2C keeps its two lines, the others move
@@ -112,10 +119,14 @@ SAI_TXD0, SAI_TXD1 = (Role(f"TXD{i}", (DIGITAL,), TARGET, follows=(SAI_TX_BCLK, 
 SAI_RXD0, SAI_RXD1 = (Role(f"RXD{i}", (DIGITAL,), TESTER, follows=(SAI_RX_BCLK, SAI_RX_FS)) for i in range(2))
 # One SAI on the clocks of the other (RM 67.1.2)
 SAI0_CLOCKS = tuple(Role(f, (DIGITAL,), BOTH, "SAI0") for f in ("TX_BCLK", "TX_FS"))
-SAI0_TXD, SAI1_TXD = (Role("TXD0", (DIGITAL,), TARGET, s, follows=SAI0_CLOCKS) for s in ("SAI0", "SAI1"))
-SAI1_RXD = Role("RXD0", (DIGITAL,), TESTER, "SAI1", follows=SAI0_CLOCKS)
+SAI0_RX_CLOCKS = tuple(Role(f, (DIGITAL,), BOTH, "SAI0") for f in ("RX_BCLK", "RX_FS"))
+SAI0_TXD = Role("TXD0", (DIGITAL,), TARGET, "SAI0", follows=SAI0_CLOCKS)
+SAI0_RXD = Role("RXD0", (DIGITAL,), TESTER, "SAI0", follows=SAI0_RX_CLOCKS)
+SAI1_TXD = Role("TXD0", (DIGITAL,), TARGET, "SAI1", follows=(*SAI0_CLOCKS, *SAI0_RX_CLOCKS))
+SAI1_RXD = Role("RXD0", (DIGITAL,), TESTER, "SAI1", follows=(*SAI0_CLOCKS, *SAI0_RX_CLOCKS))
 SAI1_CLOCKS = tuple(Role(f, (DIGITAL,), TARGET, "SAI1") for f in ("TX_BCLK", "TX_FS"))
 SAI0_MCLK = Role("MCLK", (DIGITAL,), TESTER, "SAI0")
+SAI1_MCLK = Role("MCLK", (DIGITAL,), TARGET, "SAI1")
 PDM_CLK = Role("CLK", (DIGITAL,), TARGET)
 PDM_DATA0, PDM_DATA1 = (Role(f"DATA{i}", (DIGITAL,), TESTER, follows=(PDM_CLK,)) for i in range(2))
 
@@ -127,9 +138,8 @@ DAC_OUT = Role("OUT", (DIGITAL,), TARGET, measured=True)
 VREF_IN = Role("IN", (DIGITAL,), TESTER, "VREF")
 VREF_OUT = Role("OUT", (DIGITAL,), TARGET, "VREF", measured=True)
 CMP_IN = Role("IN[0-3]", (DIGITAL,), TESTER)
-CMP_IN_ANALOG = Role("IN[45][NP]", (DIGITAL,), TESTER)  # the inputs on VDD_ANA
+CMP_INP_ANALOG, CMP_INN_ANALOG = (Role(f, (DIGITAL,), TESTER) for f in ("IN4P", "IN[45]N"))  # on VDD_ANA
 CMP_IN_ANY = Role("IN[0-3]", (DIGITAL,), TESTER, "CMP[0-2]")
-CMP_OUT_ANY = Role("OUT", (DIGITAL,), TARGET, "HSCMP[0-2]")
 CMP_OUT = {f"CMP{i}": Role("OUT", (DIGITAL,), TARGET, f"HSCMP{i}") for i in range(3)}
 OPAMP_INP0, OPAMP_INP1, OPAMP_INN = (Role(f, (DIGITAL,), TESTER) for f in ("INP0", "INP1", "INN"))
 OPAMP_OUT = Role("OUT", (DIGITAL,), TARGET, measured=True)
@@ -141,13 +151,16 @@ SINC_BITS = tuple(Role(f"MBIT{i}", (DIGITAL,), TESTER, "SINC0", follows=(SINC_CL
 # Timers (RM 48.4, 49.4, 52.4, 54.4, 55.4, 59.4, 60.4)
 CT_MAT0, CT_MAT1, CT_MAT2, CT_MAT3 = (Role(f"MAT{i}", (DIGITAL,), TARGET) for i in range(4))
 CT0_MAT, CT1_MAT = (Role("MAT0", (DIGITAL,), TARGET, f"CT{i}") for i in range(2))
+CT_MAT_ANY = Role("MAT[0-3]", (DIGITAL,), TARGET, "CT[0-4]")
 CT_IN = Role("INP[0-9]+", (DIGITAL,), TESTER, "CT")
+CT_IN_POWER_DOWN = Role("INP[0-3]", (DIGITAL,), TESTER, "CT")  # on port 0, the only port on there (RM Table 335)
 SCT_IN = tuple(Role(f"IN{i}", (DIGITAL,), TESTER, "SCT0") for i in range(8))
 SCT_OUT = tuple(Role(f"OUT{i}", (DIGITAL,), TARGET, "SCT0") for i in range(10))
 UTICK_CAP = tuple(Role(f"CAP{i}", (DIGITAL,), TESTER, "UTICK") for i in range(4))
 LPTMR_IN = Role("ALT[23]", (DIGITAL,), TESTER)
+LPTMR_IN_SLEEP = Role("ALT2", (DIGITAL,), TESTER)  # on port 5, on in every power mode (RM Table 335)
 EWM_IN = Role("IN", (DIGITAL,), TESTER, "EWM0")
-EWM_OUT = Role("OUT_b", (DIGITAL, PULL_UP), TARGET, "EWM0")
+EWM_OUT = Role("OUT_b", (DIGITAL,), TARGET, "EWM0")
 PWM_A = tuple(Role(f"A{i}", (DIGITAL,), BOTH) for i in range(4))
 PWM_B = tuple(Role(f"B{i}", (DIGITAL,), BOTH) for i in range(4))
 PWM_BOTH = tuple(Role(f, (DIGITAL,), TARGET, f"PWM{i}") for i in range(2) for f in ("A0", "B0"))
@@ -160,6 +173,11 @@ PLU_OUT = tuple(Role(f"OUT{i}", (DIGITAL,), TARGET, "PLU") for i in range(8))
 FLEXIO = tuple(Role(f"D{i}", (DIGITAL,), BOTH, "FLEXIO0") for i in range(32))
 FLEXIO_PULL_UP = Role("D[0-9]+", (DIGITAL, PULL_UP), BOTH, "FLEXIO0")
 FLEXIO_ANY = Role("D[0-9]+", (DIGITAL,), BOTH, "FLEXIO0")
+# The data lines beside a clock, a select, or a strobe that FlexIO gives itself
+FLEXIO_DATA = Role("D[0-9]+", (DIGITAL,), BOTH, "FLEXIO0", follows=(FLEXIO_ANY,))
+FLEXIO_SDA = Role("D[0-9]+", (DIGITAL, PULL_UP), BOTH, "FLEXIO0", follows=(FLEXIO_PULL_UP,))
+FLEXIO_BUS_8 = tuple(Role(f"D{i}", (DIGITAL,), BOTH, "FLEXIO0", follows=(FLEXIO[8],)) for i in range(8))
+FLEXIO_BUS_16 = tuple(Role(f"D{i}", (DIGITAL,), BOTH, "FLEXIO0", follows=(FLEXIO[1],)) for i in range(8, 24))
 SMARTDMA = Role("PIO[0-9]+", (DIGITAL,), BOTH, "SMARTDMA")
 
 # Touch (RM 77.4): the low channels send in the mutual mode, the others receive
@@ -175,12 +193,18 @@ FLEXSPI_DATA = tuple(Role(f"DATA{i}", (DIGITAL,), BOTH, follows=(FLEXSPI_SCLK, F
 FLEXSPI_BOTH = tuple(
     Role(f, (DIGITAL,), TARGET, f"FLEXSPI0_{port}") for port in "AB" for f in ("SCLK", "SS0_b", "SS1_b")
 )
-# Two memories as one: each port's clock, select, and four lines, and the strobe of the first (RM 10.3.1)
-FLEXSPI_BOTH_DATA = tuple(
-    Role(f, (DIGITAL,), BOTH, f"FLEXSPI0_{port}")
-    for port in "AB"
-    for f in ("SCLK", "SS0_b", "DATA0", "DATA1", "DATA2", "DATA3", *(("DQS",) if port == "A" else ()))
-)
+# Port B's clock as the inverse of port A's, which is only watched
+FLEXSPI_SCLK_INVERTED = Role("SCLK", (DIGITAL,), TARGET, "FLEXSPI0_B", apart=True)
+
+
+def _flexspi_port(port: str) -> tuple[Role, ...]:
+    """One port of two memories used as one: its clock and select, its eight lines, and its strobe (RM 10.3.1)."""
+    clock, select = (Role(f, (DIGITAL,), TARGET, port) for f in ("SCLK", "SS0_b"))
+    data = (Role(f, (DIGITAL,), BOTH, port, follows=(clock,)) for f in (*(f"DATA{i}" for i in range(8)), "DQS"))
+    return (clock, select, *data)
+
+
+FLEXSPI_BOTH_DATA = (*_flexspi_port("FLEXSPI0_A"), *_flexspi_port("FLEXSPI0_B"))
 FLEXSPI_INVERTED = (*FLEXSPI_BOTH_DATA[:6], FLEXSPI_BOTH[3])  # port B's clock as the inverse of port A's
 SD_CLK = Role("CLK", (DIGITAL,), TARGET)
 SD_CMD = Role("CMD", (DIGITAL, PULL_UP), BOTH, follows=(SD_CLK,))
@@ -192,8 +216,11 @@ ENET_TX_CLK, ENET_RX_CLK = (Role(f, (DIGITAL,), TESTER) for f in ("TX_CLK", "RX_
 ENET_TX_CLK_OUT = Role("TX_CLK", (DIGITAL,), TARGET)  # RMII's, given by the chip (data sheet 5.6.13.2)
 ENET_TXD = tuple(Role(f"TXD{i}", (DIGITAL,), TARGET) for i in range(4))
 ENET_TXEN, ENET_TXER = (Role(f, (DIGITAL,), TARGET) for f in ("TXEN", "TXER"))
-ENET_RXD = tuple(Role(f"RXD{i}", (DIGITAL,), TESTER) for i in range(4))
-ENET_RXDV, ENET_RXER, ENET_COL, ENET_CRS = (Role(f, (DIGITAL,), TESTER) for f in ("RXDV", "RXER", "COL", "CRS"))
+# The tester sends in time with the clock that the chip gives, and answers a frame that the chip sends
+ENET_LEADS = (ENET_TX_CLK_OUT, ENET_TXEN)
+ENET_RXD = tuple(Role(f"RXD{i}", (DIGITAL,), TESTER, follows=ENET_LEADS) for i in range(4))
+ENET_RXDV, ENET_RXER = (Role(f, (DIGITAL,), TESTER, follows=ENET_LEADS) for f in ("RXDV", "RXER"))
+ENET_COL, ENET_CRS = (Role(f, (DIGITAL,), TESTER, follows=(ENET_TXEN,)) for f in ("COL", "CRS"))
 ENET_MDC = Role("MDC", (DIGITAL,), TARGET)
 ENET_MDIO = Role("MDIO", (DIGITAL, PULL_UP), BOTH, follows=(ENET_MDC,))
 

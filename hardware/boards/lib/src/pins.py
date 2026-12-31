@@ -249,7 +249,7 @@ class Model:
             self.m.add_exactly_one(testers)
         self._together(u, at, ends)
         single = self.m.new_bool_var(f"{u.name} on one")
-        for a, b in itertools.pairwise(t for i, t in at.items() if u.roles[i] not in SHARED):
+        for a, b in itertools.pairwise(t for i, t in at.items() if u.roles[i] not in SHARED and not u.roles[i].apart):
             self._same(a, b, single)
         if fast(u):
             self.m.add(single == 1)
