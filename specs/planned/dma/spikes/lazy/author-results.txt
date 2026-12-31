@@ -1,0 +1,76 @@
+The author's evidence for feature 11 (../../lazy-transfers.md). Base 63e32f270; valgrind 3.22.0, Ryzen 7 7840U. Instructions are the windows of
+`./x bench` under callgrind, deterministic under any load. The tools: ../interceptors/engine-author-windows.py, -build.sh, -coverage.sh.
+
+author-profile.md         where the prototype's eager kernels spent their instructions on this base, before the code
+author-leave-outs.patch   each rule left out by the environment's LEFT_OUT; author-leave-outs.sh runs the tests for each
+
+## Windows
+L0: the base with BenchDma listed (../interceptors/engine-author-listed.patch), its interceptor setting no range. final: this tree, bench/numbers.toml.
+benchmark                            L0         final   change
+dmabench-copy                1177023154       8455616  -99.28
+dmabench-2d-poll             2070190180     529828304  -74.41
+dmabench-2d-irq              1231967603      48907110  -96.03
+dmabench-message-irq          186661007     189014031   +1.26
+dmabench-message-poll         473313778     478611095   +1.12
+dmabench-ring-in                6880140       6957411   +1.12
+dmabench-ring-out              75940916      76311996   +0.49
+dmabench-periph               122467828     124454530   +1.62
+dmabench-list                  64037435      64864772   +1.29
+dmabench-head                  13339508      13588443   +1.87
+dmabench                     3383804212    3281498539   -3.02
+membench-registers            104038471     104060046   +0.02
+membench-code                 127492418     127636355   +0.11
+coremark                       17470206      17508321   +0.22
+irqbench-systick-wfi            4213691       4250521   +0.87
+sigbench-sampling              39948001      39956079   +0.02
+
+None listed: this tree with its list emptied against the base, which lists none. The generated code takes as many instructions on all 80 benchmarks. Of the 69
+beside dmabench's the worst are sigbench-periodic +0.20, irqbench-systick-wfi +0.19, sigbench +0.15.
+dmabench's own rise with BenchDma's changes, whose blocks are described to a framework that has nothing to move them by: copy +1.71, message-irq +0.98, message-poll +0.70, ring-in +0.75, ring-out +0.28, periph +1.32, list +0.93, 2d-poll +0.61, 2d-irq +0.49, head +1.58, the mix +0.89.
+
+The none-listed numbers and the leave-outs below are from before the diff read's fixes.
+
+## Each rule left out: the tests that fail, of about 1 100
+ 0 a conflict makes the new one eager                           35
+ 1 a conflict makes the standing one eager                      11
+ 2 an eager start is compared with the lazy ones                 4
+ 3 a lazy start is compared with the eager ones                  4
+ 4 a flash's input is all of the flash                          14
+ 5 another interceptor's range makes it eager                  167
+ 6 a target with a model or a connection isn't plain             9
+ 7 the bytes lie in one target                                   7
+ 8 a copy's ranges fit it                                        1
+ 9 a copy doesn't start inside its first unit                    1
+10 the first unit at its edge                                  302
+11 an overlapping copy goes in pieces                            7
+12 a catch-up stops before the master's own wake-up              2
+13 what was translated from an output goes at its set           57
+14 a fetch from an output is noted                             104
+15 the run ends before the block runs                           48
+16 a run in an output is one instruction long                   51
+17 the units due move before such a run                         57
+18 what they store is tested against the code                   98
+19 a fault past an output waits                                  4
+20 a run in an output ends with the last range                   1
+21 a list's next descriptor is described                         1
+22 a list's status word is described                             1
+23 the model picks up what a start made eager                   42
+24 a flag once                                                  41
+25 a lap is a transfer of its own                                1
+26 a register read adds what moved                              43
+27 a stop ends the transfer where it is taken                   41
+28 2D: an input that shares bytes is the output's own            4
+29 2D: aligned                                                  36
+30 a block is aligned                                           35
+31 a block's addresses advance                                   4
+32 a transform's units in order, none twice                    361
+33 the transfers of the loop end with their ranges released     97
+Two rules of the first draft failed no test and are gone, not kept: a descriptor to load at a start described with the start (the write that
+starts it comes after every unit of its instant, and so does the load), and a test for lines that go backwards (such a skip lies near 2^32,
+so the surface's range ends past every memory).
+
+## Wider seeds than the gate's, in release, no difference
+BenchDma lazy against the machine that lists none     20 000 seeds
+channels that contend, by rounds against slot by slot 20 000 seeds
+two copiers; channels with writes into a flash        20 000 seeds each
+programs that call code in an output                   3 000 programs, each whole, in cycles, and in slices of 33 333 ps

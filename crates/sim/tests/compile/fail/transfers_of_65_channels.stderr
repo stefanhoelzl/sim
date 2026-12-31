@@ -1,0 +1,25 @@
+error[E0080]: evaluation panicked: a master describes at most 64 channels
+ --> $RUST/core/src/panic.rs
+  |
+  |         $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `<sim::memory::Transfers<65> as std::default::Default>::default::{constant#0}` failed here
+  |
+ ::: src/memory/transfers.rs
+  |
+  |             assert!(N <= 64, "a master describes at most 64 channels");
+  |             ---------------------------------------------------------- in this macro invocation
+
+note: erroneous constant encountered
+ --> src/memory/transfers.rs
+  |
+  | /         const {
+  | |             // compile-time: the channels are the bits of a word (specs/architecture/memory.md, "Lazy transfers").
+  | |             assert!(N <= 64, "a master describes at most 64 channels");
+  | |         }
+  | |_________^
+
+note: the above error was encountered while instantiating `fn <sim::memory::Transfers<65> as Default>::default`
+ --> tests/compile/fail/transfers_of_65_channels.rs:7:13
+  |
+7 |     let _ = Transfers::<65>::default();
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^

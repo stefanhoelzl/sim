@@ -207,8 +207,21 @@ access](signals.md#a-count-at-an-access)). The models' design is in the rustdoc 
           ▲          Pulses
           └── listens: Level ── BenchDma: a channel that is on has this counter as its request
 ```
-- **Every transfer is eager,** the 2D unit's too: each beat and each pixel moves at its own instant, so memory is
-  exact at every access of the core, without [the rules of the competitors](#what-a-core-sees-of-memory).
+- **Lazy between plain bytes** ([lazy transfers](memory.md#lazy-transfers)): the framework moves these units where something
+  looks, and the wake-ups are those of the flags. The rest is eager, each beat and each pixel at its own instant. Either
+  way memory is exact at every access of the core, without [the rules of the competitors](#what-a-core-sees-of-memory).
+
+  | Transfer | Kind |
+  |---|---|
+  | a block by software whose two addresses advance, each a multiple of `SIZE`, a circle's lap too | lazy, a copy |
+  | a block at a request, one with an address that stands still, or one of a list | eager |
+  | an operation of the 2D unit whose lines go forwards, each address a multiple of a pixel, and whose inputs share no byte with the output or are the output's own pixels in its format | lazy, by the unit's transform |
+  | any other operation | eager |
+
+  Each is eager where its bytes aren't plain, such as a register, a write into flash, or a beat past a memory's end, and
+  where it conflicts with another.
+- **The plan of a list's block** names its status word and the next descriptor too, since a plan must name what a wake-up
+  reaches before the wake-up's instant.
 - **A request judged after the last access of its cycle** needs no wake-up of its own: the last change of the line in
   that cycle decides, whoever made it. A request that a fall takes back leaves the master one wake-up that finds nothing
   due.

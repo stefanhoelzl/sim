@@ -130,10 +130,11 @@ impl Copier {
     }
 
     /// Whether its transfer can be lazy: neither end lies in the mail, whose model sees the bytes, and no range of the
-    /// other copier's stands in its own.
-    fn can_be_lazy(&self, view: &View<'_>) -> bool {
+    /// other copier's, `other`, stands in its own.
+    fn can_be_lazy(&self, other: &Self) -> bool {
         let sees = |addr: u32| (MAIL..MAIL + 16).contains(&addr);
-        let free = |range| !view.is_intercepted(range);
+        let meets = |a: AddressRange, b: AddressRange| a.start < b.end && b.start < a.end;
+        let free = |range| !(other.lazy && other.ranges().into_iter().any(|b| meets(range, b)));
         !sees(self.from) && !sees(self.to) && self.ranges().into_iter().all(free)
     }
 
@@ -159,7 +160,13 @@ impl Copier {
         self.then.map(|task| Step::Write(word(OTHER), task))
     }
 
-    fn wake(&mut self, lazy: bool, view: &mut View<'_>, now: Instant) -> Option<Step> {
+    /// Its wake-up beside the copier `other`.
+    fn wake(
+        &mut self,
+        (lazy, other): (bool, &Self),
+        view: &mut View<'_>,
+        now: Instant,
+    ) -> Option<Step> {
         if core::mem::take(&mut self.stop) {
             self.on = false;
             view.wake_at(None);
@@ -168,7 +175,7 @@ impl Copier {
         }
         if core::mem::take(&mut self.start) {
             self.started = now.as_ps();
-            self.lazy = lazy && self.can_be_lazy(view);
+            self.lazy = lazy && self.can_be_lazy(other);
             if self.lazy {
                 self.ranges()
                     .into_iter()
@@ -371,7 +378,8 @@ const fn master<const C: usize>() -> Master<Toy> {
         target: COPIERS[C],
         wake: |toy, view, now| {
             let stood = toy.copiers[C].lazy;
-            let step = toy.copiers[C].wake(toy.lazy, view, now);
+            let other = toy.copiers[1 - C];
+            let step = toy.copiers[C].wake((toy.lazy, &other), view, now);
             toy.sets += u32::from(!stood && toy.copiers[C].lazy);
             step
         },

@@ -1,13 +1,16 @@
 //! `BenchDma`'s 2D unit (specs/architecture/bench-dma.md, "`BenchDma`'s 2D unit"; `dma_2d.c`): a fill, a copy, a blend,
 //! and a blend of a constant color, over memory alone.
 //!
-//! It is eager: each pixel is made at its own cycle, by one to three transfers of the master, so a read of the output
-//! or of `START` sees exactly the pixels up to it.
+//! An eager operation makes each pixel at its own cycle, by one to three transfers of the master; the framework makes the
+//! pixels of a lazy one by [`Unit::make`] where something looks ([`lazy`]). A read of the output or of `START` sees
+//! exactly the pixels up to it.
 
 use sim::memory::{Step, Transfer, Width};
 
 use super::BenchCycle;
 use super::dma::memory;
+
+mod lazy;
 
 // The registers, offsets from `CTRL2D`; the surfaces' lie between `AREA` and `COLOR`, an address and an offset each.
 const CTRL2D: u32 = 0x00;
@@ -143,8 +146,10 @@ pub(super) struct Unit {
     places: [Place; 3],
     color: u32,
     alpha: u32,
-    /// The next pixel's cycle; [`BenchCycle::NEVER`] while `START` is 0.
+    /// The next pixel's cycle; [`BenchCycle::NEVER`] while `START` is 0, and while the operation runs lazily.
     at: BenchCycle,
+    /// The first pixel's cycle of a lazy operation.
+    lazy: Option<BenchCycle>,
     /// The next pixel's column and line.
     pixel: (u32, u32),
     stage: Stage,
@@ -160,6 +165,7 @@ impl Default for Unit {
             color: 0,
             alpha: 0xFF,
             at: BenchCycle::NEVER,
+            lazy: None,
             pixel: (0, 0),
             stage: Stage::Output,
         }
@@ -167,9 +173,14 @@ impl Default for Unit {
 }
 
 impl Unit {
-    /// The next pixel's cycle; [`BenchCycle::NEVER`] while no operation runs.
+    /// The cycle of the next pixel that a wake-up makes; [`BenchCycle::NEVER`] while no operation runs eagerly.
     pub(super) const fn at(&self) -> BenchCycle {
         self.at
+    }
+
+    /// Whether an operation runs: `START`.
+    pub(super) fn is_on(&self) -> bool {
+        self.at != BenchCycle::NEVER || self.lazy.is_some()
     }
 
     /// The bytes of a pixel of the output.
@@ -220,17 +231,22 @@ impl Unit {
         (self.area >> 16, self.area & 0xFFFF)
     }
 
-    /// The transfer of the next pixel on `surface`, where a memory holds it; its address is modulo 2^32, so a skip near
-    /// 2^32 leads backwards.
-    fn transfer(&self, surface: Surface) -> Option<Transfer> {
-        let (place, width) = (self.places[surface as usize], self.format(surface).width());
-        let ((x, y), (line, _)) = (self.pixel, self.size());
+    /// The address on `surface` of the pixel in the column `x` of the line `y`, modulo 2^32, so a skip near 2^32 leads
+    /// backwards.
+    const fn address(&self, surface: Surface, (x, y): (u32, u32)) -> u32 {
+        let place = self.places[surface as usize];
         let pixels = y
-            .wrapping_mul(line.wrapping_add(place.skip))
+            .wrapping_mul(self.size().0.wrapping_add(place.skip))
             .wrapping_add(x);
+        let bytes = self.format(surface).width().bytes();
+        place.first.wrapping_add(pixels.wrapping_mul(bytes))
+    }
+
+    /// The transfer of the next pixel on `surface`, where a memory holds it.
+    fn transfer(&self, surface: Surface) -> Option<Transfer> {
         memory(
-            place.first.wrapping_add(pixels.wrapping_mul(width.bytes())),
-            width,
+            self.address(surface, self.pixel),
+            self.format(surface).width(),
         )
     }
 
@@ -238,6 +254,7 @@ impl Unit {
     const fn end(&mut self, flag: u32) {
         self.status |= flag;
         self.at = BenchCycle::NEVER;
+        self.lazy = None;
     }
 
     /// The operation ends with an error; the pixels before it stay.
@@ -278,13 +295,7 @@ impl Unit {
                 self.stage = Stage::Foreground;
                 self.transfer(Surface::Foreground).map(Step::Read)
             }
-            Mode::Constant => {
-                let constant = Format::Argb8888.color(self.color);
-                self.read_background(Color {
-                    a: 0xFF,
-                    ..constant
-                })
-            }
+            Mode::Constant => self.read_background(self.constant()),
         }
     }
 
@@ -339,7 +350,7 @@ impl Unit {
     /// The register at `register`; an offset that names none reads 0.
     pub(super) fn read(&self, register: u32) -> u32 {
         match register {
-            CTRL2D => self.ctrl | u32::from(self.at != BenchCycle::NEVER),
+            CTRL2D => self.ctrl | u32::from(self.is_on()),
             STATUS2D => self.status,
             AREA => self.area,
             r if SURFACES.contains(&r) => {
@@ -357,7 +368,7 @@ impl Unit {
     pub(super) fn write(&mut self, register: u32, value: u32, t: BenchCycle) {
         match register {
             STATUS2D => self.status &= !value,
-            _ if self.at != BenchCycle::NEVER => {}
+            _ if self.is_on() => {}
             CTRL2D => {
                 self.ctrl = value & CTRL_BITS;
                 if value & START != 0 {

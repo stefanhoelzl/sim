@@ -11,14 +11,15 @@
 
 use sim::memory::{
     Access, AddressRange, Bus, BusFault, Bytes, CallbackRange, Chip, Connect, Connection,
-    Interceptor, Master, MemoryView, Model, Shape, Step, Target, View, WakeUntil,
+    Interceptor, Master, MemoryView, Model, Shape, Step, Target, TransferPlan, Transfers, View,
+    WakeUntil,
 };
 use sim::signal::{Change, Input, Level, Output};
 use sim::time::{Instant, SimDuration};
 
 use super::toy::{
-    self, Regs, STORES_TWO, access, at, flash, flip, general, input, low, memory, output, parts,
-    plain, ps, word,
+    self, Regs, STORES_TWO, access, at, every, flash, flip, general, input, low, memory, output,
+    parts, plain, ps, word,
 };
 
 /// The memories: the source and the sink, a flash whose write stores a second word too, and the model's bytes; then the
@@ -94,7 +95,16 @@ impl Copier {
     }
 
     /// A write of the register at `offset`: the state alone, and the slot at the write's instant.
-    fn write(&mut self, offset: u32, view: &mut View<'_>, at: Instant) {
+    fn write(
+        &mut self,
+        offset: u32,
+        view: &mut View<'_>,
+        at: Instant,
+        transfers: &mut Transfers<1>,
+    ) {
+        if offset == STATUS || offset == STOP && self.on {
+            self.moved += transfers.end(view, 0);
+        }
         match offset {
             STATUS => self.start = true,
             STOP if self.on => self.stop = true,
@@ -103,10 +113,10 @@ impl Copier {
         view.wake_at(Some(at));
     }
 
-    /// A read of the register at `offset`, from the state alone.
-    fn read(&self, offset: u32) -> u32 {
+    /// A read of the register at `offset`, from the state alone and the units that the framework moved.
+    fn read(&self, offset: u32, moved: u32) -> u32 {
         if offset == COUNT {
-            self.moved
+            self.moved + moved
         } else {
             u32::from(self.on)
         }
@@ -183,6 +193,9 @@ struct Toy {
     /// Whether the first copier's ranges hold the switch too, which it has no need of.
     guards: bool,
     copiers: [Copier; 2],
+    /// The copiers' transfers as the framework has them, but for the first copier's that guards the switch: a register
+    /// isn't plain, so that copier chooses, sets its ranges, and moves its units by itself.
+    transfers: [Transfers<1>; 2],
     own: Option<Own>,
     signal: Option<Signal>,
     other: Step,
@@ -207,6 +220,11 @@ struct Toy {
 }
 
 impl Toy {
+    /// The units that copier `c` moved, and the framework for it.
+    fn moved(&self, c: usize) -> u32 {
+        self.copiers[c].moved + self.transfers[c].moved(0)
+    }
+
     /// Adds an entry at `at` to the log.
     fn note(&mut self, at: Instant, what: What, value: u32) {
         self.log.push((at.as_ps(), what, value));
@@ -239,24 +257,53 @@ impl Toy {
         [output(to, UNITS), read].into_iter().chain(switch)
     }
 
-    /// The start of copier `c` at `now`: lazy, its ranges set, but where its second channel conflicts, its output lies
-    /// in the mail, whose model sees the bytes, or another's ranges stand in its own.
+    /// Whether the second copier's transfer runs lazily and a range of it shares a byte with one of the first's, which
+    /// either writes.
+    fn is_met_by_the_second(&self) -> bool {
+        let meet = |a: AddressRange| {
+            self.ranges(1)
+                .any(|b| (a.read || b.read) && a.start < b.end && b.start < a.end)
+        };
+        self.copiers[1].lazy && self.ranges(0).any(meet)
+    }
+
+    /// The start of copier `c` at `now`: lazy where the framework says so, but where its second channel conflicts.
     fn start(&mut self, c: usize, view: &mut View<'_>, now: Instant) {
         let copier = &mut self.copiers[c];
         (copier.on, copier.started, copier.moved) = (true, now.as_ps(), 0);
-        let sees = within(copier.to, MAIL, 64) || c == 0 && self.conflicts();
-        let free = |view: &View<'_>| !self.ranges(c).any(|range| view.is_intercepted(range));
-        if self.lazy && !sees && free(view) {
-            self.ranges(c).for_each(|range| view.intercept(range));
-            self.copiers[c].lazy = true;
-            self.lazies += 1;
-        }
+        let Copier { from, to, .. } = *copier;
+        let pace = every(copier.at(1), UNIT);
+        let timed = self.lazy && !(c == 0 && self.conflicts());
+        let guards = self.guards && c == 0;
+        let lazy = if guards {
+            let lazy = timed && !within(to, MAIL, 64) && !self.is_met_by_the_second();
+            if lazy {
+                self.ranges(c).for_each(|range| view.intercept(range));
+            }
+            lazy
+        } else {
+            // Where the last unit is eager, inside the ranges, the framework moves the others, by the transform.
+            let units = if self.lazy_last { UNITS } else { UNITS - 1 };
+            let plan = TransferPlan {
+                inputs: &[toy::words(from, UNITS)],
+                outputs: &[toy::words(to, UNITS)],
+                units,
+                pace: timed.then_some(pace),
+                copies: self.lazy_last,
+            };
+            self.transfers[c].start(view, 0, &plan)
+        };
+        self.copiers[c].lazy = lazy;
+        self.lazies += u32::from(lazy);
     }
 
     /// The lazy transfer of copier `c` is over: its ranges go.
     fn release(&mut self, c: usize, view: &mut View<'_>) {
         if self.copiers[c].lazy {
-            self.ranges(c).for_each(|range| view.release(range));
+            if self.guards && c == 0 {
+                self.ranges(c).for_each(|range| view.release(range));
+            }
+            self.copiers[c].moved += self.transfers[c].end(view, 0);
             (self.copiers[c].lazy, self.copiers[c].finishing) = (false, false);
         }
     }
@@ -287,11 +334,15 @@ impl Toy {
         match self.doing {
             Doing::Read => {
                 self.doing = Doing::Write;
-                return Some(Step::Write(word(self.copiers[c].next().1), value));
+                let copier = Copier {
+                    moved: self.moved(c),
+                    ..self.copiers[c]
+                };
+                return Some(Step::Write(word(copier.next().1), value));
             }
             Doing::Write => {
                 self.copiers[c].moved += 1;
-                if self.copiers[c].moved == UNITS {
+                if self.moved(c) == UNITS {
                     self.end(c, view);
                 }
             }
@@ -343,6 +394,10 @@ impl Toy {
             return None;
         }
         self.copiers[c].finishing = copier.lazy;
+        let copier = Copier {
+            moved: self.moved(c),
+            ..copier
+        };
         match self.signal {
             Some(Signal::Line) if c == 0 && next == UNITS => flip(&mut self.nudge),
             Some(Signal::Model) if c == 0 && next == UNITS => flip(&mut self.ring),
@@ -379,6 +434,14 @@ impl Toy {
     /// start anew. A last unit that is eager is the wake-up's, where the copier counts it as under way: a catch-up in
     /// the middle of that wake-up would move it a second time.
     fn catch_up(&mut self, c: usize, bytes: &mut Bytes<'_>, through: Instant) {
+        if !(self.guards && c == 0) {
+            let Copier { from, to, .. } = self.copiers[c];
+            let transform = |_, units: core::ops::Range<u32>, bytes: &mut Bytes<'_>| {
+                units.for_each(|k| toy::copy(bytes, (from + 4 * k, to + 4 * k)));
+                Ok(())
+            };
+            return self.transfers[c].catch_up(bytes, through, transform);
+        }
         let copier = &mut self.copiers[c];
         let units = if self.lazy_last || copier.finishing {
             UNITS
@@ -431,13 +494,13 @@ const fn copier<const C: usize>(base: u32) -> Target<Toy> {
         base,
         shape: Shape::of::<Regs<16>>(),
         read: |toy, _, access| {
-            let value = toy.copiers[C].read(access.offset());
+            let value = toy.copiers[C].read(access.offset(), toy.transfers[C].moved(0));
             toy.note(at(&access), What::Read(C, access.offset()), value);
             Ok(value)
         },
         write: |toy, view, access, _| {
             toy.note(at(&access), What::Written(C, access.offset()), 0);
-            toy.copiers[C].write(access.offset(), view, at(&access));
+            toy.copiers[C].write(access.offset(), view, at(&access), &mut toy.transfers[C]);
             Ok(())
         },
     }
@@ -487,10 +550,10 @@ const TARGETS: &[Target<Toy>] = &[
 
 /// The first copier's reaction to a line.
 fn react(toy: &mut Toy, view: &mut View<'_>, change: Change<Level>) {
-    let moved = toy.copiers[0].moved;
+    let moved = toy.moved(0);
     match toy.reaction {
-        Reaction::Stop => toy.copiers[0].write(STOP, view, change.at),
-        Reaction::Restart => toy.copiers[0].write(STATUS, view, change.at),
+        Reaction::Stop => toy.copiers[0].write(STOP, view, change.at, &mut toy.transfers[0]),
+        Reaction::Restart => toy.copiers[0].write(STATUS, view, change.at, &mut toy.transfers[0]),
         Reaction::Count => {}
     }
     let read = if toy.reaction == Reaction::Count {
@@ -825,6 +888,7 @@ impl Cell {
             lazy_last: !self.form.last,
             guards: self.form.guards,
             copiers: [copier(self.transfer()), copier(self.second())],
+            transfers: core::array::from_fn(|_| Transfers::default()),
             own,
             signal: self.form.signal,
             other: self.step(),
@@ -954,7 +1018,7 @@ fn begun<C: Chip<State = Toy>>(cell: &Cell, lazy: bool) -> Bus<C> {
 /// Host code's touch of a cell at the bus's instant by a view or the state: what it reads.
 fn by_view<C: Chip<State = Toy>>(bus: &mut Bus<C>, cell: &Cell) -> u32 {
     match cell.touch {
-        Count => return bus.state_mut().copiers[0].moved,
+        Count => return bus.state_mut().moved(0),
         Status => return u32::from(bus.state().copiers[0].on),
         _ => {}
     }
@@ -1059,7 +1123,7 @@ fn play<C: Chip<State = Toy>>(cell: &Cell, lazy: bool, often: bool) -> Played {
     Played {
         log: state.log.clone(),
         looks,
-        end: (state.core.value(), state.copiers.map(|copier| copier.moved)),
+        end: (state.core.value(), [state.moved(0), state.moved(1)]),
     }
 }
 
@@ -1246,25 +1310,42 @@ mod a_transfer_that_a_reaction_starts {
     ]);
 }
 
+/// The tests of each place in [`check_overdue`].
+const OVERDUE_PARTS: usize = 4;
+
 /// A run that goes on after an access moved the other master's slot, to an access of the core, up to 30 ps after the
 /// slot's instant, of a target with a connection, which lies in a range: the other master wakes first, at its instant,
 /// and finds no unit moved after it.
-fn check_overdue(place: Place) {
+///
+/// The touches go in four parts, a test each, so that none comes near the watchdog's limit under coverage.
+fn check_overdue(place: Place, part: usize) {
     let form = Form {
         guards: true,
         ..Form::default()
     };
     let lines = [LineStop, LineRestart, LineCount];
     let touches = TOUCHES.into_iter().filter(|touch| !lines.contains(touch));
+    let touches = touches.skip(part).step_by(OVERDUE_PARTS);
     check_cells(touches.flat_map(|touch| cells(Actor::Overdue(place), touch, form)));
 }
 
 mod a_master_due_before_an_access_in_a_range {
     use super::{Place, check_overdue};
-    sim_test_support::test_each!(check_overdue; [
-        listed_before = Place::Before,
-        listed_after = Place::After,
-    ]);
+    fn listed_before(part: usize) {
+        check_overdue(Place::Before, part);
+    }
+    fn listed_after(part: usize) {
+        check_overdue(Place::After, part);
+    }
+
+    mod before {
+        use super::listed_before;
+        sim_test_support::test_each!(listed_before; [touches_1 = 0, touches_2 = 1, touches_3 = 2, touches_4 = 3]);
+    }
+    mod after {
+        use super::listed_after;
+        sim_test_support::test_each!(listed_after; [touches_1 = 0, touches_2 = 1, touches_3 = 2, touches_4 = 3]);
+    }
 }
 
 /// The act of `actor` at `unit`, `off` picoseconds from its instant, with nothing beside it, lazily: the value that the

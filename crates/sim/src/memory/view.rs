@@ -331,8 +331,8 @@ impl View<'_> {
     pub fn intercept(&mut self, range: AddressRange) {
         let listed = match &mut self.slot {
             Slot::Agenda(slots, slot) => {
-                // The generated code keeps below a range from the next run on.
-                slots.end_run();
+                // The generated code keeps below a range from the next run on, and nothing translated from an output runs.
+                slots.note(range);
                 let (ranges, table) = slots.ranges_mut();
                 ranges.add(table, (*slot, range))
             }
@@ -360,14 +360,26 @@ impl View<'_> {
         }
     }
 
-    /// Whether an access of the kinds of `range` to one of its bytes would call an interceptor, its own included. It
-    /// answers no for the master's own registers, and for a view of a target with neither a model nor a master.
-    #[must_use]
-    pub fn is_intercepted(&self, range: AddressRange) -> bool {
+    /// `range` as the view's master configures it where its units may reach the bytes late ([`Place::plain`]): none where
+    /// they may not, and where the view's master has no interceptor to move them.
+    ///
+    /// [`Place::plain`]: super::intercept::Place::plain
+    pub(super) fn plain(&self, range: AddressRange) -> Option<AddressRange> {
         match &self.slot {
-            Slot::Agenda(slots, _) => slots.ranges().touch(range),
-            Slot::None | Slot::Test(_) => false,
+            Slot::Agenda(slots, slot) => slots.plain(*slot, range),
+            Slot::None | Slot::Test(_) => None,
         }
+    }
+
+    /// Whether the accesses of a transfer's units to its range `range`, reads of an input and writes of an output, would
+    /// call an interceptor.
+    pub(super) fn meets_own(&self, range: AddressRange) -> bool {
+        let access = AddressRange {
+            read: !range.read,
+            write: range.read,
+            ..range
+        };
+        matches!(&self.slot, Slot::Agenda(slots, _) if slots.ranges().touch(access))
     }
 }
 

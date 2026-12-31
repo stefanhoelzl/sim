@@ -495,6 +495,8 @@ impl Edges {
     }
 
     /// The count at the instant `t`.
+    // Measured: built into `count_by_value`, its registers cost each count by the constants too, sigbench-periodic +0.2 %.
+    #[inline(never)]
     fn count_at(&self, t: Instant) -> u64 {
         self.counted + (first_after(self.clock, t) - self.first).get()
     }

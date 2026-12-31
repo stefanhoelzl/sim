@@ -112,6 +112,7 @@ mod packed;
 #[cfg(test)]
 mod plain_counted;
 mod table;
+mod transfers;
 mod tree;
 mod view;
 #[cfg(test)]
@@ -121,6 +122,7 @@ mod wired;
 
 pub use intercept::{AddressRange, Bytes, Interceptor};
 pub use master::{Master, Step};
+pub use transfers::{TransferPlan, Transfers};
 pub use view::{CallbackRange, MemoryView, View, read, write};
 
 use agenda::{Agenda, due};
@@ -309,6 +311,10 @@ pub trait Code: sealed::Sealed {
     /// # Errors
     /// As [`Bus::fetch`].
     fn fetch_held(&self, addr: u32, width: Width) -> Result<(u32, TargetId), BusFault>;
+
+    /// Whether a value of `width` at `addr` shares a byte with a range of an interceptor whose reads call: the output of
+    /// a transfer, whose bytes may change with no access, and may be those from before a unit that is due.
+    fn meets_output(&self, addr: u32, width: Width) -> bool;
 
     /// As [`Bus::take_end`].
     fn take_end(&mut self) -> bool;
@@ -1436,6 +1442,7 @@ impl<C: Chip> All<C> {
             at: 0,
             len: 0,
             ranges: &[],
+            seen: true,
         };
         let mut places = Places {
             targets: [none; MAX_TARGETS],
@@ -1443,15 +1450,26 @@ impl<C: Chip> All<C> {
         };
         let mut k = 0;
         while k < targets.len() {
+            let (first, past) = Self::WIRING.from[k];
+            let connected = first < past || Self::WIRING.consumed[k];
             places.targets[k] = Place {
                 base: targets[k].base,
                 at: layout.at[k],
                 len: layout.len[k],
                 ranges: targets[k].shape.ranges,
+                seen: connected || Self::MODELS.of_target[k] != NO_MODEL,
             };
             k += 1;
         }
         places
+    };
+
+    /// [`All::PLACES`] on a chip that lists an interceptor, as the views of its masters ask it. On every other it names no
+    /// other constant of the description.
+    const INTERCEPTED: Option<&'static Places> = if Self::INTERCEPTS {
+        Some(places::<C>())
+    } else {
+        None
     };
 
     /// The route of `addr` in `table` ([`All::ROUTE`]), [`ROUTES`] or more where its page is marked.
@@ -1495,6 +1513,12 @@ impl<C: Chip> All<C> {
         }
         to_core
     };
+}
+
+/// [`All::PLACES`]. A function, so that the description's checks are part of [`All::INTERCEPTED`] on a chip that lists an
+/// interceptor alone.
+const fn places<C: Chip>() -> &'static Places {
+    All::<C>::PLACES
 }
 
 /// The interceptors of `C`. A function, so that the masters' checks are part of it on a chip that lists one alone.
@@ -1988,7 +2012,9 @@ fn intercepting<C: Chip>(agenda: &Agenda) -> Option<&'static Intercepting<C>> {
 
 /// The catch-up of the interceptor `interceptor`, by its place in the list, through `through`, where it has a range: the
 /// one call of it. None while its master's wake-up runs, before which it was caught up: the master may be in the middle
-/// of a unit.
+/// of a unit. It goes no further than just before a wake-up of its master that is still to come, which an access may
+/// have passed in a run that goes on: what the master does there, such as a flag, comes before every later unit. The
+/// wake-up empties the slot first, so its own catch-up has no such bound. What it stored is noted for the engine.
 fn catch_up<C: Chip>(
     (state, region, agenda): Reach<'_, C::State>,
     interceptor: usize,
@@ -1996,8 +2022,13 @@ fn catch_up<C: Chip>(
 ) {
     let slot = All::<C>::INTERCEPTORS.slot[interceptor];
     if !agenda.is_waking(slot) && agenda.ranges.of_slot(slot) {
+        let own = agenda.slots().get(slot);
+        let before = own.map_or(Instant::MAX, |own| {
+            Instant::from_ps(own.as_ps().saturating_sub(1))
+        });
         let mut bytes = Bytes::new(region, &agenda.table, All::<C>::PLACES);
-        (C::INTERCEPTORS[interceptor].catch_up)(state, &mut bytes, through);
+        (C::INTERCEPTORS[interceptor].catch_up)(state, &mut bytes, through.min(before));
+        agenda.late = agenda.late.join(bytes.stored());
     }
 }
 
@@ -3570,6 +3601,30 @@ impl<C: Chip> Bus<C> {
         self.agenda.ranges.changes()
     }
 
+    /// Whether a range is set whose reads call since the last [`Bus::take_outputs`]: code translated from it is to be
+    /// discarded before the next run. A crate interface.
+    #[doc(hidden)]
+    #[inline]
+    #[must_use]
+    pub const fn has_outputs(&self) -> bool {
+        !self.agenda.outputs.is_empty()
+    }
+
+    /// Since the last call: the hull of the ranges set whose reads call, and that of the bytes that the catch-ups stored.
+    /// A crate interface.
+    #[doc(hidden)]
+    pub fn take_outputs(&mut self) -> [Range<u64>; 2] {
+        [&mut self.agenda.outputs, &mut self.agenda.late]
+            .map(|hull| core::mem::replace(hull, Hull::EMPTY).range())
+    }
+
+    /// Whether an interceptor has a range. A crate interface.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn has_ranges(&self) -> bool {
+        self.agenda.ranges.stand()
+    }
+
     /// The bytes from `base` on, of the `len` of a memory, below the lowest range that an interceptor configured there for
     /// writes, where `write`, else for reads: all where none touches the memory. A crate interface.
     #[doc(hidden)]
@@ -3941,6 +3996,16 @@ impl<C: Chip> Code for Bus<C> {
 
     fn fetch_held(&self, addr: u32, width: Width) -> Result<(u32, TargetId), BusFault> {
         Self::fetch_held(self, addr, width)
+    }
+
+    fn meets_output(&self, addr: u32, width: Width) -> bool {
+        let start = u64::from(addr);
+        self.agenda.ranges.touch(AddressRange {
+            start,
+            end: start + u64::from(width.bytes()),
+            read: true,
+            write: false,
+        })
     }
 
     fn take_end(&mut self) -> bool {

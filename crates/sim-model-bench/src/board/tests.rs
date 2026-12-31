@@ -15,6 +15,7 @@ mod counter;
 mod dma;
 mod dma_2d;
 mod dma_core;
+mod dma_lazy;
 mod dma_traces;
 mod fifo;
 mod flag;

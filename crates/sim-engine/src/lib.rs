@@ -217,7 +217,7 @@ impl<C: Chip> TrackedBus<C> {
     pub fn new(bus: Bus<C>) -> Self {
         Self {
             tracked: Tracked {
-                code: Code::new(),
+                code: Code::of(Bus::<C>::INTERCEPTS),
                 bus,
             },
         }
@@ -238,8 +238,9 @@ impl<C: Chip> TrackedBus<C> {
 
     /// Wakes the models and the masters of the chip due at or before `through` ([`Bus::wake`]) and sets the end of the
     /// next run to the earlier of the agenda's head after it and `t` ([`Bus::end_run_at`]), which it returns. Where a
-    /// wake-up stored into translated code, that code is discarded, as after a core's store; it is kept otherwise. A
-    /// crate interface.
+    /// wake-up stored into translated code, that code is discarded, as after a core's store; it is kept otherwise. While
+    /// code that was fetched from the output of a transfer moved late is translated, the run that follows is one
+    /// instruction long. A crate interface.
     // Measured: in the line of the core's loop, its registers cost each turn up to 10 host instructions.
     #[inline(never)]
     pub fn wake(
@@ -248,10 +249,37 @@ impl<C: Chip> TrackedBus<C> {
         t: sim::time::Instant,
     ) -> sim::time::Instant {
         self.woken(through, WakeUntil::Due);
-        let bus = &mut self.tracked.bus;
-        let end = bus.head().map_or(t, |head| head.min(t));
-        bus.end_run_at(end);
+        let Tracked { code, bus } = &mut self.tracked;
+        let mut end = bus.head().map_or(t, |head| head.min(t));
+        if Bus::<C>::INTERCEPTS && (code.in_output() | bus.has_outputs()) {
+            end = end.min(self.follow_outputs(through));
+        }
+        self.tracked.bus.end_run_at(end);
         end
+    }
+
+    /// The code that a transfer moved late writes, before a run from `through` on: what was translated from an output
+    /// that was set since is discarded; where code was fetched from one that stands, the units due move first, and it is
+    /// discarded where a catch-up stored into it, since those stores pass no other test. The latest end of the run: one
+    /// instruction on while such code is translated, else none.
+    #[cold]
+    #[inline(never)]
+    fn follow_outputs(&mut self, through: sim::time::Instant) -> sim::time::Instant {
+        let Tracked { code, bus } = &mut self.tracked;
+        let inside = code.in_output();
+        if inside {
+            bus.settle(through);
+        }
+        let [outputs, late] = bus.take_outputs();
+        if code.stored(&outputs) || inside && code.stored(&late) {
+            code.changed();
+        }
+        code.settled(bus.has_ranges());
+        if code.in_output() {
+            through + sim::time::SimDuration::from_ps(1)
+        } else {
+            sim::time::Instant::MAX
+        }
     }
 
     /// [`TrackedBus::wake`] for a core that sleeps: wakes the models and the masters due at or before `through`, up
@@ -271,7 +299,11 @@ impl<C: Chip> TrackedBus<C> {
 
     /// The wake-ups due at or before `through`, up to where `until` ends them: the instant they reached
     /// ([`Bus::wake_each`]). Where one stored into translated code, a change of the code.
-    #[inline]
+    #[expect(
+        clippy::inline_always,
+        reason = "measured: called, on a chip that lists an interceptor, its call costs irqbench-systick-wfi 0.7 % more"
+    )]
+    #[inline(always)]
     fn woken(&mut self, through: sim::time::Instant, until: WakeUntil) -> sim::time::Instant {
         let Tracked { code, bus } = &mut self.tracked;
         let mut touched = false;
@@ -863,7 +895,8 @@ impl<I: Translate> Engine<I> {
     }
 
     /// The code at `key` in `form`, written into `out` and placed, the boundaries of a stepping version in the table: its
-    /// host address, where a version's first boundary is.
+    /// host address, where a version's first boundary is. Where the translation met the output of a transfer moved late, the
+    /// run has no time left ([`Code::met`]).
     fn compile(
         &mut self,
         core: &mut Running<'_, I>,
@@ -874,6 +907,9 @@ impl<I: Translate> Engine<I> {
         self.translate(core, out, key, form)?;
         let start = self.place(out);
         self.boundaries.push(start, out);
+        if core.tracked.code.met() {
+            self.spend.cut();
+        }
         Ok(self.arena.base() + start)
     }
 
@@ -895,7 +931,7 @@ impl<I: Translate> Engine<I> {
                 None
             }
             Ok(_) => None,
-            Err(fault) => self.faulted(core.arch, fault),
+            Err(fault) => self.unfetched(core, fault),
         }
     }
 
@@ -977,10 +1013,10 @@ impl<I: Translate> Engine<I> {
             if !self.spend.has_time() {
                 return CoreState::Running;
             }
-            let end = self
-                .code_of(core, out, entry)
-                .map(|at| self.enter(core, out, at));
-            let end = end.unwrap_or_else(|fault| self.faulted(core.arch, fault));
+            let end = match self.code_of(core, entry) {
+                Some(at) => self.enter(core, out, at),
+                None => self.first(core, out, entry),
+            };
             if let Some(end) = end {
                 return end;
             }
@@ -988,23 +1024,30 @@ impl<I: Translate> Engine<I> {
     }
 
     /// Where the run goes on from the state of `core`, through the stub at `entry`: the block that starts there, else the
-    /// boundary of a stepping version there, with the rest of its block's charge, else the block compiled there.
-    fn code_of(
+    /// boundary of a stepping version there, with the rest of its block's charge; none where neither is compiled.
+    fn code_of(&self, core: &Running<'_, I>, entry: *const u8) -> Option<At> {
+        let key = core.arch.key();
+        if let Some(block) = self.cache.get(key) {
+            return Some(At::new(entry, block, 0));
+        }
+        let inside = self.boundaries.at(key)?;
+        let host = self.arena.base() + inside.code;
+        Some(At::new(entry, host, inside.charge))
+    }
+
+    /// Compiles the block at the state of `core` and runs it, where its translation left time ([`Engine::compile`]).
+    fn first(
         &mut self,
         core: &mut Running<'_, I>,
         out: &mut BlockOut,
         entry: *const u8,
-    ) -> Result<At, Fault> {
+    ) -> Option<End<I>> {
         let key = core.arch.key();
-        if let Some(block) = self.cache.get(key) {
-            return Ok(At::new(entry, block, 0));
+        match self.block(core, out, key) {
+            Ok(block) if self.spend.has_time() => self.enter(core, out, At::new(entry, block, 0)),
+            Ok(_) => None,
+            Err(fault) => self.unfetched(core, fault),
         }
-        if let Some(inside) = self.boundaries.at(key) {
-            let host = self.arena.base() + inside.code;
-            return Ok(At::new(entry, host, inside.charge));
-        }
-        self.block(core, out, key)
-            .map(|block| At::new(entry, block, 0))
     }
 
     /// Runs the code `at` from Rust until it returns; the end of the run, or `None` to go on.
@@ -1125,10 +1168,15 @@ impl<I: Translate> Engine<I> {
     }
 
     /// How the run goes on after the fetch of a block faulted while translating: the architecture writes the fault, and
-    /// answers.
-    fn faulted(&mut self, arch: &mut I, fault: Fault) -> Option<End<I>> {
-        arch.fault(fault);
-        self.settled(arch)
+    /// answers. A translation that met an output raises nothing, since its bytes may be from before a unit that is due:
+    /// the run ends, and the next one fetches again ([`Code::met`]).
+    fn unfetched(&mut self, core: &mut Running<'_, I>, fault: Fault) -> Option<End<I>> {
+        if core.tracked.code.met() {
+            self.spend.cut();
+            return None;
+        }
+        core.arch.fault(fault);
+        self.settled(core.arch)
     }
 
     /// How the run goes on by what the architecture answers that the core does: on, for a running core; at the budget's
@@ -1177,7 +1225,7 @@ impl<I: Translate> Engine<I> {
             None => match self.copy(core, out, key) {
                 Ok(entries) => entries.get(resume.access()).copied(),
                 // #[gamma::skip(return_value.default, reason = "the run goes on at the instruction's pc, where the fetch of its block faults alike")]
-                Err(fault) => return self.faulted(core.arch, fault),
+                Err(fault) => return self.unfetched(core, fault),
             },
         };
         #[expect(
@@ -1222,7 +1270,7 @@ impl<I: Translate> Engine<I> {
                 self.stack.context_mut().table[slot] = Entry::new(pc, target);
                 None
             }
-            Err(fault) => self.faulted(core.arch, fault),
+            Err(fault) => self.unfetched(core, fault),
         }
     }
 }
@@ -1393,6 +1441,11 @@ impl Spend {
     /// Adds `cycles` to those spent, fewer than none where a copy gives back what its block charged.
     const fn charge(&mut self, cycles: i64) {
         self.spent = self.spent.saturating_add_signed(cycles);
+    }
+
+    /// Leaves no time, whatever event bounds the budget later: no more code runs before the next wake-ups.
+    const fn cut(&mut self) {
+        (self.given, self.budget) = (self.spent, self.spent);
     }
 
     /// Spends the rest of the budget: a sleeping core's.

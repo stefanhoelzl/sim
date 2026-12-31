@@ -183,7 +183,8 @@ an interceptor has a range, the agenda keeps **the turn**: the latest instant at
 and the last slot that woke at it, or that all have. A catch-up for something that acts at `s` goes:
 - **through `s`** where the lazy master has had its turn at `s`: a slot at or past its own woke at `s`, or an access
   of the core or of host code came at `s`;
-- **up to 1 ps before `s`** else.
+- **up to 1 ps before `s`** else;
+- **no further than 1 ps before the master's own slot,** in either case ([interceptors](memory.md#interceptors)).
 
 Each wake-up marks its slot, before it runs. An access of the core or of host code marks its instant complete before
 anything that may look: before its walk, on the general path after the wake-ups, before a delivery, and where it ends

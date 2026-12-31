@@ -137,6 +137,8 @@ mod port;
 mod tests;
 mod timer;
 
+use core::num::NonZeroU64;
+
 use sim::memory::{Access, BusFault, CallbackRange, Width};
 use sim::signal::{Level, Output};
 use sim::time::{Clock, CycleAt, Freq, Instant};
@@ -223,6 +225,11 @@ impl BenchCycle {
     /// The slot of an event at the cycle: none for [`Self::NEVER`].
     pub(crate) fn slot(self) -> Option<Instant> {
         (self != Self::NEVER).then(|| self.instant())
+    }
+
+    /// The clock whose edge k lies k times `n` cycles after this one.
+    fn every(self, n: NonZeroU64) -> Clock {
+        BENCH.divided(n, CycleAt::new(self.0))
     }
 
     /// The cycles since reset.

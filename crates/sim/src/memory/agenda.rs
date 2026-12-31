@@ -4,7 +4,8 @@
 //! end of the core's run, whether a slot lies before it, and whether an operation ended the run; and what the
 //! interceptors' catch-ups need: their ranges, the route's table with the marks, and the turn.
 
-use super::intercept::Ranges;
+use super::Hull;
+use super::intercept::{AddressRange, Ranges};
 use super::table::Table;
 use crate::time::{AccessInstant, Instant};
 
@@ -54,10 +55,25 @@ impl Slots<'_> {
         (&mut self.agenda.ranges, &mut self.agenda.table)
     }
 
-    /// The core's run ends at the boundary after its instruction, as where a slot moved before its end
-    /// ([`Agenda::moved`]): a range was set, which the next run's limits keep the generated code below.
-    pub(super) const fn end_run(&mut self) {
+    /// The range `range` was set: the core's run ends at the boundary after its instruction, as where a slot moved before
+    /// its end ([`Agenda::moved`]), since the next run's limits keep the generated code below it; and where its reads
+    /// call, it is one of the [`Agenda::outputs`].
+    pub(super) fn note(&mut self, range: AddressRange) {
         self.agenda.moved = true;
+        if range.read {
+            let (lo, hi) = (range.start, range.end);
+            self.agenda.outputs = self.agenda.outputs.join(Hull { lo, hi });
+        }
+    }
+
+    /// [`Place::plain`](super::intercept::Place::plain) of `range` for the master whose slot is `slot`, in the target of
+    /// its first address: none where the master has no interceptor.
+    pub(super) fn plain(&self, slot: usize, range: AddressRange) -> Option<AddressRange> {
+        let table = &self.agenda.table;
+        let places = table.places()?;
+        let first = u32::try_from(range.start).ok();
+        let first = first.filter(|_| table.intercepts(slot))?;
+        places.at(table, first)?.plain(range)
     }
 
     /// The slot of model `model`.
@@ -76,7 +92,7 @@ impl Slots<'_> {
     }
 
     /// Sets the slot of model `model` to `at`, and walks its leaf to the root; a slot set before the end of the run
-    /// lies before it from then on ([`Agenda::moved`], which [`Slots::end_run`] sets too).
+    /// lies before it from then on ([`Agenda::moved`], which [`Slots::note`] sets too).
     #[inline]
     pub(super) fn set(&mut self, model: usize, at: Option<Instant>) {
         let agenda = &mut *self.agenda;
@@ -107,7 +123,7 @@ pub(super) struct Agenda {
     /// run.
     end: Instant,
     /// Whether the run ends at the boundary after the access that runs: a slot may lie before the end, or an interceptor
-    /// set a range ([`Slots::end_run`]). Set where either happened since the end was set, so that an access tests it, one
+    /// set a range ([`Slots::note`]). Set where either happened since the end was set, so that an access tests it, one
     /// load, before it compares the head with its instant ([`Agenda::head`]); a slot set and emptied again leaves it set,
     /// which ends the run early at worst.
     pub(super) moved: bool,
@@ -123,6 +139,11 @@ pub(super) struct Agenda {
     /// The slot of the master whose wake-up runs, on a chip that lists an interceptor: nothing calls its catch-up,
     /// since it was caught up before, and may be in the middle of a unit.
     waking: Option<usize>,
+    /// The hull of the ranges set whose reads call since the engine last took it: what a transfer writes, so that what
+    /// was translated from it goes ([`Bus::take_outputs`](super::Bus::take_outputs)).
+    pub(super) outputs: Hull,
+    /// The hull of what the catch-ups stored since then.
+    pub(super) late: Hull,
 }
 
 /// A clone builds a table of its own where the original has ranges, from them: no table is copied.
@@ -139,6 +160,8 @@ impl Clone for Agenda {
             ranges: self.ranges.clone(),
             turn: self.turn,
             waking: self.waking,
+            outputs: self.outputs,
+            late: self.late,
         }
     }
 }
@@ -171,6 +194,8 @@ impl Agenda {
             ranges: Ranges::default(),
             turn: (Instant::from_ps(0), 0),
             waking: None,
+            outputs: Hull::EMPTY,
+            late: Hull::EMPTY,
         }
     }
 
