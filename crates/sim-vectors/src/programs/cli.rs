@@ -12,7 +12,7 @@ use super::plan::groups;
 use super::rules::check;
 use crate::cli::{read_file, say, write_file};
 use crate::format::programs::{
-    Expected, ExpectedFile, ResultFile, Run, hash, needs_text, with_accesses,
+    Expected, ExpectedFile, ResultFile, Run, hash, needs_text, with_shared,
 };
 
 /// The usage.
@@ -164,8 +164,8 @@ pub(super) fn expect(root: &Path, group: &str) -> Result<ExpectedFile, String> {
     let line = |p: &Case| {
         let [common, link] = &shared;
         let source = read_file(&input(root, group, &p.name))?.into_bytes();
-        let accesses = || read_file(&root.join("accesses.inc")).map(String::into_bytes);
-        let source = with_accesses(source, accesses)?;
+        let shared = |name: &str| read_file(&root.join(name)).map(String::into_bytes);
+        let source = with_shared(source, shared)?;
         let hash = hash(&source, common.as_bytes(), link.as_bytes());
         let current = |r: &&Run| r.name == p.name && r.hash == hash;
         let run = results.results.iter().map(|r| &r.run).find(current);

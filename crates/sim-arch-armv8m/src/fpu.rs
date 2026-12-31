@@ -16,7 +16,7 @@ use dynasmrt::DynamicLabel;
 use sim::desc::Decoded;
 
 use crate::descriptions::fp;
-use crate::exceptions::{Frame, could_take, record};
+use crate::exceptions::{Frame, could_take};
 use crate::scs::privileged;
 use crate::state::{BUS_FAULT, Exception, HARD_FAULT, MEM_MANAGE, SAVING, USAGE_FAULT};
 use crate::translate::{self, Emitter, FpEntry, Instance};
@@ -123,7 +123,7 @@ pub(crate) trait Unit: Sync {
     fn frame(&self, exc_return: u32) -> Frame;
     /// Writes the end of the returning handler's FP context: CLRONRET.
     fn clear_on_return(&self, x: &mut Emitter<'_>);
-    /// The word of the FPU's register at `addr`, `None` where it has none.
+    /// The word of the FPU's register at `addr`, a multiple of 4, `None` where it has none.
     fn read(&self, state: &Armv8mState, addr: u32) -> Option<u32>;
     /// Writes the lanes `lanes` of `word` to it; `None` is a bus fault.
     fn write(&self, state: &mut Armv8mState, addr: u32, word: u32, lanes: u32) -> Option<()>;
@@ -140,7 +140,12 @@ impl Unit for NoFpu {
 
     /// The core's NOCP.
     fn decode(&self, hw1: u16, hw2: u16) -> Decoded<Instance> {
-        translate::decode(hw1, hw2)
+        translate::decode(
+            hw1,
+            // #[gamma::skip(expr.increment, reason = "the core's NOCP is the same for every coprocessor")]
+            // #[gamma::skip(expr.decrement, reason = "the core's NOCP is the same for every coprocessor")]
+            hw2,
+        )
     }
 
     /// nPRIV and SPSEL.
@@ -219,7 +224,8 @@ impl Unit for Fpv5Single {
 
     fn read(&self, state: &Armv8mState, addr: u32) -> Option<u32> {
         let fp = &state.fp;
-        Some(match addr & !3 {
+        // #[gamma::skip(return_value.default, reason = "None is the default")]
+        Some(match addr {
             CPACR => fp.cpacr,
             FPCCR => fp.fpccr,
             FPCAR => fp.fpcar,
@@ -234,15 +240,23 @@ impl Unit for Fpv5Single {
         })
     }
 
-    /// A store to MVFR0 to MVFR2, which are read-only, changes nothing.
+    /// A store to MVFR0 to MVFR2, which are read-only, changes nothing. A byte or a halfword is UNPREDICTABLE [DDI0553
+    /// rB.z §D1.2.99 p.1632, §D1.2.100 p.1633]; the board (`sweep-fp` and `fp-choices/narrow-fpccr` of
+    /// tests/vectors/programs) writes its bytes, but any store writes FPCAR whole, 0 outside its bytes, and SPLIMVIOL, in
+    /// FPCCR's second byte, goes with the first.
     fn write(&self, state: &mut Armv8mState, addr: u32, word: u32, lanes: u32) -> Option<()> {
         let old = self.read(state, addr)?;
-        let (fp, value) = (&mut state.fp, old & !lanes | word & lanes);
-        match addr & !3 {
-            CPACR => fp.set_cpacr(value),
-            FPCCR => fp.set_fpccr(value),
-            FPCAR => fp.fpcar = value & FPCAR_BITS,
-            FPDSCR => fp.set_fpdscr(value),
+        let (fp, stored) = (&mut state.fp, word & lanes);
+        let over = |lanes: u32| old & !lanes | stored & lanes;
+        // #[gamma::skip(literal.int_decrement, reason = "an access writes all of a byte's bits or none")]
+        // #[gamma::skip(literal.int_to_one, reason = "an access writes all of a byte's bits or none")]
+        let first = lanes & 0xFF != 0;
+        match addr {
+            CPACR => fp.set_cpacr(over(lanes)),
+            FPCCR if first => fp.set_fpccr(over(lanes | SPLIMVIOL)),
+            FPCCR => fp.set_fpccr(over(lanes & !SPLIMVIOL)),
+            FPCAR => fp.fpcar = stored & FPCAR_BITS,
+            FPDSCR => fp.set_fpdscr(over(lanes)),
             _ => {}
         }
         Some(())
@@ -335,14 +349,16 @@ impl FpState {
     }
 
     /// Whether the code of the context whose words an entry reserved could take `fault`, `HardFault`, `BusFault`, or
-    /// `UsageFault`, those a fault of the save takes: FPCCR's *RDY bit.
+    /// `UsageFault`, those a fault of the save takes: FPCCR's *RDY bit, which counts with HFRDY alone. One without it is
+    /// UNPREDICTABLE [DDI0553 rB.z §E2.1.401 p.2079 lines 15-19], and the board escalates its fault
+    /// (`fp-choices/bfrdy-alone` and `ufrdy-alone` of tests/vectors/programs).
     pub(crate) const fn was_ready(&self, fault: u32) -> bool {
         let bit = match fault {
             HARD_FAULT => HFRDY,
             BUS_FAULT => BFRDY,
             _ => UFRDY,
-        };
-        self.fpccr & bit != 0
+        } | HFRDY;
+        self.fpccr & bit == bit
     }
 
     /// The end of the lazy save, LSPACT 0. The check's word stays 0: the instruction runs the check again.
@@ -453,6 +469,7 @@ pub(crate) extern "C" fn execute_fp_check(state: &mut Armv8mState, _: u32) {
         state.control |= FPCA;
         state.fp.fpscr = state.fp.fpdscr;
     }
+    // #[gamma::skip(literal.int_increment, reason = "the check tests it against 0")]
     state.fp.ready = 1;
 }
 
@@ -462,32 +479,33 @@ pub(crate) extern "C" fn execute_fp_check(state: &mut Armv8mState, _: u32) {
 /// address, LSPACT 1, and what the save needs of the context, over an earlier record, if any; SPLIMVIOL where the words
 /// start below the active stack's limit, so not where the limit lies in the frame at or below their first one, as the
 /// pseudocode has it and rule RVBHY reads otherwise [§B3.19 p.109]; MONRDY 0, since `DEMCR.MON_EN` is 0. With LSPEN 0
-/// nothing is reserved: the block stores the words, but for a frame below the limit, where no store is made and CP10's
-/// check alone is left, whose NOCP goes into UFSR beside the STKOF that the block finds [§E2.1.335 p.2062 lines 55-57,
-/// 95-96]. The exception block's code calls it, with an argument it has no use for.
+/// nothing is reserved: the block checks CP10 and stores the words, but for a frame below the limit, whose STKOF alone it
+/// records. The pseudocode checks CP10 there too [§E2.1.335 p.2062 lines 55-57]; an entry may abandon the rest of its
+/// stacking [§B3.19 RVNSK p.108], as the board does (`fp-entry/refused-below` of tests/vectors/programs). The exception
+/// block's code calls it, with an argument it has no use for.
 pub(crate) extern "C" fn reserve_fp_frame(state: &mut Armv8mState, _: u32) {
-    let frame = state.sp.wrapping_sub(Frame::Fp.size()) & !4;
+    // Bit 2 of the frame's address, which `PushStack` clears, is in no bit of FPCAR, nor in the limit.
+    let frame = state.sp.wrapping_sub(Frame::Fp.size());
     let process = state.ipsr == 0 && state.control & SPSEL != 0;
     let limit = state.limits.of(process);
     state.fp.check_again();
     if state.fp.fpccr & LSPEN == 0 {
-        if frame < limit && !state.fp.cp10_lets(privileged(state)) {
-            record(state, Exception::NoCp);
-        }
         return;
     }
     let words = frame.wrapping_add(Frame::Basic.size());
-    let now = reserved(state) | if words < limit { SPLIMVIOL } else { 0 };
+    // #[gamma::skip(literal.int_increment, reason = "bit 0 is LSPACT, which is set beside it")]
+    let now = LSPACT | reserved(state) | if words < limit { SPLIMVIOL } else { 0 };
     state.fp.fpcar = words & FPCAR_BITS;
     state.fp.fpccr = state.fp.fpccr & !RECORD | now;
 }
 
-/// What `UpdateFPCCR` records of the code that an entry interrupts, with LSPACT.
+/// What `UpdateFPCCR` records of the code that an entry interrupts, beside LSPACT.
 fn reserved(state: &Armv8mState) -> u32 {
+    // #[gamma::skip(literal.int_increment, reason = "bit 0 is LSPACT, which the caller sets")]
     let bit = |set: bool, bit: u32| if set { bit } else { 0 };
     let could_take = could_take(state);
-    LSPACT
-        | bit(!privileged(state), USER)
+    // #[gamma::skip(expr.increment, reason = "bit 0 is LSPACT, which the caller sets")]
+    bit(!privileged(state), USER)
         | bit(state.ipsr == 0, THREAD)
         | bit(could_take(HARD_FAULT), HFRDY)
         | bit(could_take(MEM_MANAGE), MMRDY)

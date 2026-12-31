@@ -26,8 +26,9 @@ None. Crate interface: `CostClass` gains `ExceptionEntryFp` and `ExceptionReturn
   code, which differs in the size and in FType 0. That one first calls `reserve_fp_frame(state, 0)`, the pseudocode's
   `UpdateFPCCR` [DDI0553 rB.z §E2.1.418 p.2086-2087], before any store, since FPCCR changes also where a store faults.
   With LSPEN 0 it instead checks CP10 and stores S0 to S15 and FPSCR behind the basic frame [§E2.1.335 p.2061-2062], a
-  fault as STKERR, a refused CP10 as NOCP. The word at 0x64 isn't written. Below the stack limit nothing is stored,
-  and a refused CP10 records NOCP before STKOF does, both in UFSR [§E2.1.335 p.2062].
+  fault as STKERR, a refused CP10 as NOCP. The word at 0x64 isn't written. Below the stack limit no FP word is stored
+  and no CP10 is checked: STKOF alone, the board's, where the pseudocode has NOCP beside it [§E2.1.335 p.2062] and rule
+  RVNSK lets the entry abandon its stacking [§B3.19 p.108].
 - **`ActivateException`** clears FPCA with SPSEL, in one instruction. As built, it leaves the FP check's word: an entry
   with FPCA 1 clears it in `reserve_fp_frame`, a tail chain in `exception_return`, and an entry with FPCA 0 has no
   need to, since the word is 1 there only with ASPEN 0, and the privilege only rises at an entry. Why: an instruction
@@ -73,7 +74,8 @@ None. Crate interface: `CostClass` gains `ExceptionEntryFp` and `ExceptionReturn
   - CLRONRET clears first where LSPACT is 1 too, so a return that then loads nothing leaves zeros;
   - SPLIMVIOL is 0 where the limit lies inside the frame, below S0's word, and the save stores [§E2.1.418 p.2086], where
     RVBHY reads otherwise [§B3.19 p.109];
-  - a *RDY bit 1 with HFRDY 0, UNPREDICTABLE [§E2.1.401 p.2079], decides as each bit says alone.
+  - a *RDY bit 1 with HFRDY 0, UNPREDICTABLE [§E2.1.401 p.2079], counts as 0: the fault escalates, as on the board
+    ([feature 5](fp-programs-report.md)), where this feature had each bit decide alone.
 - **UNKNOWN registers** keep their values, after a save too.
 
 ## Tests that decide "done"

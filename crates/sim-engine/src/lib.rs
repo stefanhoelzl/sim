@@ -548,6 +548,7 @@ impl<I: Translate> Engine<I> {
                 refreshed: None,
                 table: 0,
                 fp: __private::fp_form(fma, f16c),
+                // #[gamma::skip(literal.int_increment, reason = "the run sets it before the code reads it")]
                 entry: 0,
                 spend: Spend::default(),
                 arch: PhantomData,
@@ -1253,6 +1254,7 @@ impl<I: Translate> Engine<I> {
         self.arena.memory().arm();
         let stubs = self.stubs(&core.arch);
         let mut out = self.out(&core.arch, stubs);
+        // #[gamma::skip(cond.always_false, reason = "the holding stub is right under any MXCSR, only slower")]
         self.entry = if native::has_default_mxcsr() {
             stubs.entry
         } else {

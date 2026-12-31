@@ -1,9 +1,10 @@
 # Feature 5: the FP programs on the board
 
-Status: drafted (2026-12-30); its design read done, the nineteen findings folded in, its
-[decision](#decisions) the human's. Milestone: [floating point](README.md). Builds on features 3
-([fp-context.md](fp-context.md)) and 4 ([fp-vectors.md](fp-vectors.md)), whose FP state of a case it shares. The design
-it extends is [the board's programs](../../architecture/board-programs.md).
+Status: built (2026-12-31), recorded in three rounds ([report](fp-programs-report.md)); its design read done, the
+nineteen findings folded in, its [decision](#decisions) the human's. The deviations are marked "as built". Milestone:
+[floating point](README.md). Builds on features 3 ([fp-context.md](fp-context.md)) and 4
+([fp-vectors.md](fp-vectors.md)), whose FP state of a case it shares. The design it extends is [the board's
+programs](../../architecture/board-programs.md).
 
 Oracle tests: the board's outcomes, recorded by this feature under `tests/vectors/programs/results/`.
 
@@ -37,17 +38,27 @@ None. The programs' files are the project's own.
   frame (`frame/svc`). Not outside the windows: the board's MPU makes that a MemManage fault, which ends a record, and
   sim has no MPU. So no program has an access that faults in its middle, a VLDM's or a frame's whose first part is
   stored. The evidence for those is feature 4's spike and the unit tests.
-- **What no program shows:** SHCSR isn't built, so a fault of a save is never taken as a BusFault or a UsageFault, and
-  an entry never records BFRDY, MMRDY, or UFRDY 1. `rules.txt` names the unit tests. A store to FPCCR shows the
+- **Two items have no program,** as built, since each asks for the execution priority -1 where a program has it only
+  in a handler that nothing but the NMI preempts:
+  - a lockup at an entry with an FP frame. It asks for a fault of the entry at that priority, or for a vector that can't
+    be read: the NMI isn't built, nor is VTOR. `fp_frame::an_entry_that_locks_up_ends_the_context` holds it;
+    `fp-entry/lockup` and `masked-lockup` show the lockups that a program reaches.
+  - FPCA after a return that locks up. It asks for FAULTMASK 1 behind the return, which clears it but at a return from
+    HardFault, where MSR can't have set it. `fp_frame::a_return_that_locks_up_leaves_fpca_by_the_frame` holds it.
+- **What else no program shows:** SHCSR isn't built, so a fault of a save is never taken as a BusFault or a UsageFault,
+  and an entry never records BFRDY, MMRDY, or UFRDY 1. `rules.txt` names the unit tests. A store to FPCCR shows the
   escalated, the pended, and the locked-up outcomes.
 - **The start state** gains S0 to S31, FPSCR, FPCAR, FPDSCR, and CPACR 0 and FPCCR 0xC0000000. The debugger's scrub
   writes them in this order: FPCCR, which ends a pending save; FPCAR and FPDSCR; S0 to S31 and FPSCR by `DCRSR`;
   CONTROL, which ends FPCA; CPACR last. By the manual `DCRSR` needs neither CP10 nor a finished save [DDI0553 rB.z
-  §D1.2.34 p.1515-1516]; no spike tried its writes, so the self-test does, and turns CPACR on around them if a read
-  back fails.
+  §D1.2.34 p.1515-1516]; no spike tried its writes. As built, nothing turns
+  CPACR on around them: the self-test runs its FP program, which ends with CP10 off and a save pending, reads the start
+  state back behind it, and fails where a register differs. None did on the board.
 - **The outcome** gains S0 to S31 and FPSCR beside the registers, and FPCCR, FPCAR, FPDSCR, and CPACR beside the system
   registers; FPCA is bit 2 of CONTROL, as it is there today. A line names only what differs from the start, so the lines
   of today stay.
+- **As built, no program sets a cumulative flag of FPSCR but IXC,** and the rules refuse it: the others pend the U5's
+  interrupt 95, the FPU's, through SYSCFG [RM0456 r7 §15.3.3 p.655], which isn't the core's.
 - **UNKNOWN registers:** S0 to S15 and FPSCR are UNKNOWN after a save and after a refused return [§B3.19 p.110, §B3.22
   p.121]. A program whose end would hold them loads them before `END`, but those of `fp-choices`, which record what
   this board gives.
@@ -90,7 +101,33 @@ None. The programs' files are the project's own.
 ## Mechanisms added, each with what it replaces
 - `fp.inc`, the need `fp`, and the FP state of the start and the outcome: none replaced.
 - The hash over each shared file: replaces the case of `accesses.inc` alone (`with_accesses`).
-- One type of claim: replaces the hand-written programs' own.
+- One type of claim: replaces the hand-written programs' own. As built, for each of the 30 programs of today's table the
+  old and the new type gave the same verdict with the same message on its recorded outcome, and on 8 469 with another
+  end, one bit of a log word changed, a longer or shorter log, or another fault. Of the tests,
+  `every_program_names_a_statement_and_has_its_claim`, `a_claim_has_its_end_and_its_log`,
+  `another_end_is_named_before_its_fault`, the constant of the two tests of a claim, and the helper `log` of
+  `edge_tests.rs` changed their type alone.
+
+## The tests that changed
+Each keeps its rule.
+- **For the new state, need, registers, and shared file:** in `sim-vectors-format`, `a_program_starts_from_one_state`,
+  `the_system_registers_start_at_reset_with_the_processor_clock`, `an_outcome_not_as_written_is_refused`,
+  `an_expected_line_reads_back_as_written`, `a_program_that_includes_the_accesses_has_their_text_in_its_hash`, and the
+  helper `ended`; in `sim-vectors`, `the_selftests_programs_keep_the_rules`,
+  `the_shared_files_registers_are_the_tables`, `the_tables_registers_are_the_outcomes`, the groups of the expected
+  outcomes, and `a_program_of_every_line_keeps_the_rules`; and of `coverage_tests.rs`,
+  `every_register_has_each_access_in_each_mode`, `a_program_has_one_kind_of_fault`, `every_load_shows_its_lane`,
+  `every_field_is_shown`, `every_statement_has_a_disposition`, `the_statements_tests_exist`, and
+  `a_claim_is_open_where_the_manual_is_alone`.
+- **For the scrub and the self-test,** in `vectors-oracle`: the helper `program_writes`,
+  `a_program_sees_nothing_of_the_one_before`, `a_selftest_that_fails_says_which_program`,
+  `the_selftest_names_the_programs_that_differ`, `the_selftest_runs_each_program_twice`, and the fake core, where
+  R13 is the main stack pointer that the debugger writes, and VECTCLRACTIVE clears ICSR's VECTACTIVE and RETTOBASE.
+- **For what the board shows,** in `sim-arch-armv8m`: `fp_frame::an_entry_below_the_limit_records_nocp_beside_stkof`,
+  now `..._records_stkof_alone`; `lazy::a_fault_that_preempts_is_taken_now` and
+  `a_fault_that_no_hard_fault_could_take_locks_up`, which gain a case; and
+  `derived::an_entry_below_the_limit_sets_sp_to_it_and_takes_stkof`. The three tests on
+  `derived::svc_with_a_usage_fault_left_pending` pass as they were; its doc alone changed.
 
 ## What it deletes
 Nothing. `specs/architecture/board-programs.md` ("no FPU", the outcome) and `tests/vectors/README.md` change with it;
@@ -99,4 +136,10 @@ the human agrees the first's new text.
 ## Decisions
 - **The protected files change as this note says** (the human, 2026-12-30): `fp.inc`, the eight groups, a self-test
   program, and lines of `rules.txt`. No existing program, result, or expected line changes.
+- **Sim follows the board for an entry below the stack limit** (the human, 2026-12-31): the return address and the xPSR
+  are stored where they lie at or above the limit, and no other word, of either frame, on either stack, and from either
+  mode. Not "no word", the choice of the [exceptions milestone](../exceptions/derived-exceptions.md#how). Why: done is
+  where sim does what the board does. A store of the two that faults records STKERR beside STKOF, and STKOF's UsageFault
+  stays the one derived exception: the simulator's choice, the simplest, which no program shows.
+- **The text of `specs/architecture/board-programs.md`** (the human, 2026-12-31).
 - **Feature 5 follows feature 4** (the human, 2026-12-30). Why: the two share the FP state of a case.

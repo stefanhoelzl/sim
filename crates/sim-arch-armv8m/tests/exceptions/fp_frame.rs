@@ -197,14 +197,15 @@ fn an_entry_that_stores_lets_privileged_code_have_cp10() {
     assert_eq!(saved(&m, WORDS), frame_words());
 }
 
-/// Below the limit no word is stored; CP10 refused records NOCP beside STKOF, both a `UsageFault`'s (lines 57, 95-96),
-/// but with LSPEN 1, which checks no CP10.
+/// Below the limit no word is stored, and a refused CP10 isn't recorded: STKOF alone, as on the board
+/// (`fp-entry/refused-below` of tests/vectors/programs), where lines 57 and 95-96 have NOCP beside it and rule RVNSK lets
+/// the entry abandon its stacking [§B3.19 p.108].
 #[test]
-fn an_entry_below_the_limit_records_nocp_beside_stkof() {
+fn an_entry_below_the_limit_records_stkof_alone() {
     let limit = MSP - 0x10;
     for (fpccr, cpacr, cfsr) in [
         (AT_ONCE, 0xF << 20, STKOF),
-        (AT_ONCE, 0, NOCP | STKOF),
+        (AT_ONCE, 0, STKOF),
         (ENABLED, 0, STKOF),
     ] {
         let m = svc(&[], handler(HARD_FAULT), |s| {
@@ -217,6 +218,41 @@ fn an_entry_below_the_limit_records_nocp_beside_stkof() {
         assert_eq!((s.sp, s.lr), (limit, FP_MSP), "{fpccr:x} {cpacr:x}");
         assert_eq!(m.frame(MSP - 0x20), [0; 8], "{fpccr:x} {cpacr:x}");
         assert_eq!(m.cycles, 3 + 12 + 3, "{fpccr:x} {cpacr:x}");
+    }
+}
+
+/// The limit inside the FP frame, by both ways of the FP words, with CP10 on and off: the return address and the xPSR are
+/// stored where they lie at or above it, and no other word, of R0 to LR and of the FP words, though these lie above it too
+/// (`fp-choices/limit-fp-8`, `limit-inside`, `limit-inside-at-once`, `limit-words`, and `refused-inside` of
+/// tests/vectors/programs).
+#[test]
+fn an_fp_entry_below_the_limit_stores_the_return_address_and_the_xpsr_alone() {
+    let frame = MSP - 0x68;
+    for (fpccr, cpacr) in [(ENABLED, 0xF << 20), (AT_ONCE, 0xF << 20), (AT_ONCE, 0)] {
+        for (above, stored) in [
+            (8, true),
+            (0x10, true),
+            (0x18, true),
+            (0x20, false),
+            (0x28, false),
+        ] {
+            let m = svc(&[], handler(HARD_FAULT), |s| {
+                with(fpccr)(s);
+                s.fp.set_cpacr(cpacr);
+                s.limits.set_msplim(frame + above);
+            });
+            let what = format!("{fpccr:x} {cpacr:x} {above:x}");
+            let [ret, xpsr] = if stored { [CODE + 2, T] } else { [0, 0] };
+            assert_eq!(m.frame(frame), [0, 0, 0, 0, 0, 0, ret, xpsr], "{what}");
+            assert_eq!(saved(&m, frame + 0x20), [0; 17], "{what}");
+            let s = m.state();
+            assert_eq!(
+                (s.cfsr, s.hfsr, s.sp),
+                (STKOF, FORCED, frame + above),
+                "{what}"
+            );
+            assert_eq!(s.lr, FP_MSP, "{what}");
+        }
     }
 }
 
@@ -236,6 +272,24 @@ fn an_entry_that_locks_up_ends_the_context() {
         let s = m.state();
         assert_eq!((s.ipsr, s.control, s.lr), (HARD_FAULT, 0, FP_MSP));
     }
+}
+
+/// SP as the code before the SVC leaves it, also where the block runs again: three times SUB sp, #0x20; SVC; SUBS r2, #1;
+/// BNE to the SUB, the handler a BX LR.
+#[test]
+fn an_entry_reserves_its_frame_below_the_sp_of_the_same_block() {
+    let m = halts(
+        everywhere(|| {
+            let code = [0xB088, SVC, 0x3A01, 0xD1FB, BKPT];
+            built(&code, &[(SV_CALL, &[BX_LR])], |s| {
+                with(ENABLED)(s);
+                s.r[2] = 3;
+            })
+        }),
+        CODE + 8,
+    );
+    let s = m.state();
+    assert_eq!((s.sp, s.fp.fpcar()), (MSP - 0x60, WORDS - 0x60));
 }
 
 // ---- what an entry reserves ----
@@ -306,6 +360,24 @@ fn an_entry_records_which_faults_the_code_could_take() {
         assert_eq!(m.state().fp.fpccr(), expected, "{priorities:x}");
         assert_eq!(m.state().lr, FP_HANDLER);
     }
+}
+
+/// An entry from Handler mode with CONTROL.SPSEL 1, as a return to it with `EXC_RETURN`.SPSEL 1 leaves it: the main stack
+/// is active, so SPLIMVIOL goes by its limit, not by the process stack's (lines 9-14).
+#[test]
+fn an_entry_from_handler_mode_goes_by_the_main_stack_s_limit() {
+    let m = halts(
+        everywhere(|| {
+            built(&[UDF], &[], |s| {
+                context(s);
+                (s.ipsr, s.active) = (SV_CALL, 1 << SV_CALL);
+                s.control |= SPSEL;
+                s.limits.set_psplim(MSP);
+            })
+        }),
+        handler(HARD_FAULT),
+    );
+    assert_eq!(m.state().fp.fpccr(), ENABLED | LSPACT | HFRDY);
 }
 
 /// An entry with FPCA 1 and LSPACT 1, which only software brings together: with LSPEN 1 it records its own frame over
@@ -639,6 +711,100 @@ fn a_core_without_an_fpu_ignores_ftype() {
     }));
     let s = m.state();
     assert_eq!((s.pc, s.sp, s.control), (LOCKUP, MSP, 0));
+}
+
+/// The bits of an `EXC_RETURN` value that the core ignores, ES, which BX drops, and bit 1, set: a return loads the context of the frame
+/// that `FType` names; a tail chain keeps `FType`, SPSEL, and bit 1, and clears ES [§E2.1.400 p.2079, §E2.1.122 p.1973
+/// lines 29-36]; and a lockup consumes the frame, of a return to Thread and to Handler mode.
+#[test]
+fn a_return_ignores_the_reserved_bits_of_its_value() {
+    let m = returned(FP_PSP | 3, |_| {});
+    let s = m.state();
+    assert_eq!(
+        (first_words(s), s.sp, s.control),
+        (loaded(), PSP, SPSEL | FPCA)
+    );
+    let m = halts(
+        everywhere(|| {
+            returning(FP_PSP | 3, |s| {
+                (s.ipsr, s.active) = (SV_CALL, 1 << SV_CALL);
+                s.pending = 1 << PEND_SV;
+            })
+        }),
+        handler(PEND_SV),
+    );
+    assert_eq!((m.state().lr, m.state().sp), (FP_PSP | 2, MSP - 0x68));
+    for (lr, ipsr) in [
+        (FP_MSP | 3, 0),
+        (FP_MSP | 7, 0),
+        (FP_HANDLER, HARD_FAULT),
+        (FP_HANDLER | 3, HARD_FAULT),
+    ] {
+        let (m, stopped) = everywhere(|| {
+            returning(lr, |s| {
+                (s.ipsr, s.active, s.faultmask) = (SV_CALL, 1 << HARD_FAULT, 1);
+            })
+        });
+        let stop = Stop::Lockup;
+        assert_eq!(stopped, CoreState::Stopped { stop, pc: LOCKUP }, "{lr:x}");
+        let s = m.state();
+        let sp = if lr & 4 == 0 { MSP } else { PSP };
+        assert_eq!((s.cfsr, s.ipsr, s.sp), (INVPC, ipsr, sp), "{lr:x}");
+        assert_eq!(s.control & FPCA, FPCA, "{lr:x}");
+    }
+}
+
+/// S0 to S31 whose every byte has a value of its own, so that a byte left out or at another place shows.
+fn every_byte() -> [u32; 32] {
+    core::array::from_fn(|k| {
+        let first = 1 + 4 * u8::try_from(k).expect("small");
+        u32::from_le_bytes([0, 1, 2, 3].map(|n| first + n))
+    })
+}
+
+/// SVC from a thread whose S registers are [`every_byte`]'s, FPCCR `fpccr`, over words of ones, with the fast path or
+/// without. The handler: VLDMIA r1, {s0-s15}; BX LR.
+fn over_ones(fpccr: u32, fast: bool) -> Machine {
+    let handler_code = [0xEC91, 0x0A10, BX_LR];
+    let mut m = built(&[SVC, BKPT], &[(SV_CALL, &handler_code)], |s| {
+        with(fpccr)(s);
+        s.fp.set_s(every_byte());
+        s.r[1] = RAM;
+    });
+    for k in 0..17 {
+        m.set_word(WORDS + 4 * index(k), u32::MAX);
+    }
+    if fast { m } else { slow(m) }
+}
+
+/// The entry's store or the lazy save, and the return's load, move every byte, in place and by the engine's access. One run
+/// each, since the tests above cut the same programs.
+#[test]
+fn every_byte_of_the_context_moves() {
+    for (fpccr, fast) in [
+        (ENABLED, true),
+        (ENABLED, false),
+        (AT_ONCE, true),
+        (AT_ONCE, false),
+    ] {
+        let mut m = over_ones(fpccr, fast);
+        assert_eq!(m.halt(), CODE + 2);
+        let stored = saved(&m, WORDS);
+        assert_eq!(stored[..16], every_byte()[..16], "{fpccr:x} {fast}");
+        assert_eq!(m.state().fp.s(), every_byte(), "{fpccr:x} {fast}");
+    }
+}
+
+/// CLRONRET clears every byte of S0 to S15, and none of S16.
+#[test]
+fn clronret_clears_every_byte() {
+    let m = returned(super::THREAD_MSP, |s| {
+        s.fp.set_fpccr(ENABLED | CLRONRET);
+        s.control = FPCA;
+        s.fp.set_s([u32::MAX; 32]);
+    });
+    let expected = core::array::from_fn(|k| if k < 16 { 0 } else { u32::MAX });
+    assert_eq!(m.state().fp.s(), expected);
 }
 
 // ---- the System Control Space ----

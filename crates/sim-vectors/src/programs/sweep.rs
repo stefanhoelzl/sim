@@ -34,6 +34,9 @@ const RETTOBASE: u32 = 1 << 11;
 const SVCALL: u32 = 0xB;
 /// `SYST_CSR` with COUNTFLAG and CLKSOURCE [DDI0553 rB.z §D1.2.241 p.1854-1855].
 const WRAPPED: u32 = 1 << 16 | 1 << 2;
+/// `CPACR` with CP10 and CP11 1, and with both 3: they are equal, as the manual asks [DDI0553 rB.z §D1.2.14 p.1483].
+const CP10_PRIVILEGED: u32 = 0b0101 << 20;
+const CP10_FULL: u32 = 0b1111 << 20;
 
 /// A word whose bytes differ, also in the 4 bits that a priority has, and another, which sets bits in each byte that
 /// the first has 0, clears one that it has 1, and has another priority in each.
@@ -195,6 +198,10 @@ impl Target {
             "ICSR" => PENDSVSET | PENDSTSET,
             "SYST_CSR" => WRAPPED,
             "SYST_CVR" => 0,
+            "CPACR" => CP10_PRIVILEGED,
+            // DN and RMode 1.
+            "FPDSCR" => 1 << 25 | 1 << 22,
+            _ if self.writable() == 0 => self.register.bank.start,
             _ => SAMPLE & self.writable(),
         }
     }
@@ -215,6 +222,11 @@ impl Target {
         let word = match self.register.bank.name {
             "ICSR" => PENDSVSET | PENDSTSET,
             "SYST_CSR" => 0b101,
+            "CPACR" => CP10_FULL,
+            // ASPEN and CLRONRET; SPLIMVIOL; and MMRDY, USER, and LSPACT.
+            "FPCCR" => 1 << 31 | 1 << 28 | 1 << 9 | 0b10_0011,
+            // AHP, FZ, and RMode 2.
+            "FPDSCR" => 1 << 26 | 1 << 24 | 1 << 23,
             _ => OTHER,
         };
         if self.writable() & place.lanes() == 0 {
@@ -301,6 +313,8 @@ impl Target {
             "SYST_CVR" if state != 0 => vec!["HOLD_COUNT".into(), "NONZERO SYST_CVR".into()],
             "NVIC_ISER" | "NVIC_ICER" => bits("NVIC_ISER", "NVIC_ICER"),
             "NVIC_ISPR" | "NVIC_ICPR" => bits("NVIC_ISPR", "NVIC_ICPR"),
+            // A constant, which it is in already.
+            _ if self.writable() == 0 => Vec::new(),
             _ => vec![store(&name, state)],
         }
     }
@@ -308,8 +322,9 @@ impl Target {
     /// Word stores that write each field with ones and with zeros, and each set bit and each clear bit alone and
     /// together, over a state that each changes, and over one that it doesn't.
     fn fields(self) -> Vec<Access> {
-        let start = self.register.bank.start;
         let ones = self.writable();
+        // The bits that no store changes; the others start at 0, so that each field changes alone.
+        let start = self.register.bank.start & !ones;
         let mut stores = match self.register.fields[0].kind {
             _ if self.is("ICSR") => vec![(0, self.of(Kind::ReadOnly))],
             Kind::Set => vec![(0, u32::MAX), (ones, 0), (self.sample(), OTHER)],
@@ -512,7 +527,10 @@ impl Sweep {
             shows: self.shows(),
             source: Source::Plan(text(
                 &format!("{}: {}.", self.target.name(), self.about),
-                "accesses.inc",
+                match self.target.register.block {
+                    Need::Fp => "fp.inc",
+                    _ => "accesses.inc",
+                },
                 &lines,
             )),
         }
@@ -566,6 +584,7 @@ pub(super) fn sweeps(block: Need) -> Vec<Sweep> {
     let (register, bytes, offset, stored) = match block {
         Need::Scb => ("SHPR3", 1, 3, None),
         Need::Systick => ("SYST_RVR", 4, 0, None),
+        Need::Fp => ("FPDSCR", 1, 3, None),
         _ => ("NVIC_IPR", 2, 2, Some(0xF0F0)),
     };
     let target = Target::last(register);

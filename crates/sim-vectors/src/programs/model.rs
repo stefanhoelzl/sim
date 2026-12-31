@@ -399,7 +399,7 @@ impl Run {
             log: vec![Is(1)],
         };
         if !self.steps.iter().all(|s| core.step(s)) {
-            return Claimed::Log(End::Sleep, core.log, None);
+            return Claimed::Log(End::Sleep, core.log.into(), None);
         }
         // SVCall's return tail-chains what waited for it.
         core.active.clear();

@@ -115,6 +115,7 @@ struct Skip {
 /// The save block's exit, at [`IT_IN_STATE`], has it in its state word already, from the instruction it goes back to.
 pub(super) fn stopped(state: &mut Armv8mState, word: u32) {
     if word != IT_IN_STATE {
+        // #[gamma::skip(literal.int_decrement, reason = "the word is the ITSTATE after an instruction, whose bit 0 the advance shifted a 0 into")]
         state.itstate = word & 0xFF;
     }
 }
@@ -940,6 +941,7 @@ impl<'o> Emitter<'o> {
             return;
         };
         // The check holds where it held on every path that joins: a path that has left doesn't.
+        // #[gamma::skip(logical.or_remove_left, reason = "a body that has left clears the check only where the code behind it checks again; one check more does nothing")]
         self.fp_ready = fp_ready && (self.ended || self.fp_ready);
         let before = (flags, it_word);
         if self.ended {

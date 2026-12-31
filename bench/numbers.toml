@@ -305,35 +305,35 @@ rust = 40690770
 
 [benchmarks."irqbench-svc-call"]
 generated = 69449508
-rust = 235425
+rust = 239753
 
 [benchmarks."irqbench-svc-number"]
 generated = 68137667
-rust = 211742
+rust = 216070
 
 [benchmarks."irqbench-svc-unprivileged"]
 generated = 64944211
-rust = 343118
+rust = 347446
 
 [benchmarks."irqbench"]
 generated = 61694319
-rust = 709280
+rust = 713608
 
 [benchmarks."irqbench-pendsv-switch"]
 generated = 69234389
-rust = 97422366
+rust = 97426694
 
 [benchmarks."irqbench-systick-poll"]
 generated = 9722293
-rust = 241040
+rust = 245368
 
 [benchmarks."irqbench-systick-wfi"]
 generated = 827927
-rust = 3792602
+rust = 3796930
 
 [benchmarks."irqbench-systick-preempt"]
 generated = 11101192
-rust = 2509800
+rust = 2514128
 
 [benchmarks."sigbench-periodic"]
 generated = 13725249
@@ -361,16 +361,16 @@ rust = 9702842398
 
 [benchmarks."fpbench-filter"]
 generated = 31000123
-rust = 380471
+rust = 380418
 
 [benchmarks."fpbench-control"]
 generated = 34808706
-rust = 548594
+rust = 548481
 
 [benchmarks."fpbench-matrix"]
 generated = 26022461
-rust = 427723
+rust = 427690
 
 [benchmarks."fpbench-switch"]
 generated = 101920705
-rust = 120494591
+rust = 120398238

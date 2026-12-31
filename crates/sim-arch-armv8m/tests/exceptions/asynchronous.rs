@@ -37,6 +37,9 @@ const MOVS_R1_9: u16 = 0x2109;
 const TAKING: u32 = 1 << 16;
 const TAKING_NO_FRAME: u32 = 1 << 17;
 
+/// UFSR's STKOF, CFSR bit 20 [§D1.2.270 p.1897-1899].
+const STKOF: u32 = 1 << 20;
+
 /// The cycle at which a scenario that doesn't halt ends.
 const END: u64 = 1_000;
 
@@ -609,4 +612,23 @@ fn a_return_to_the_first_value_of_the_prefix_is_a_return() {
 fn a_derived_exception_s_fetch_fault_charges_its_entry_once() {
     let (m, pc) = derived_bus_fault(0xFFFF_FFB9);
     assert_eq!((pc, m.cycles), (handler(HARD_FAULT), 3 + 12 + 12 + 3));
+}
+
+/// `PendSV`, pended between two runs, with its frame below the main stack's limit: the return address, that of the next
+/// instruction, and the xPSR are stored above the limit, as of a synchronous exception (`derived`), and STKOF's
+/// `HardFault` comes first, `PendSV` still pending.
+#[test]
+fn an_asynchronous_entry_below_the_limit_stores_its_last_two_words() {
+    let limit = MSP - 0x10;
+    let build = || machine(&[MOVS_R0_9, BKPT], &[]);
+    let (m, pc) = halted(build, 1, |m| {
+        let s = m.state_mut();
+        pend(s, PEND_SV, 0);
+        s.limits.set_msplim(limit);
+    });
+    assert_eq!(pc, handler(HARD_FAULT));
+    let pending = (HARD_FAULT, 1 << HARD_FAULT, 1 << PEND_SV, STKOF, FORCED);
+    assert_eq!(m.taken(), pending);
+    assert_eq!(m.frame(MSP - 0x20), [0, 0, 0, 0, 0, 0, CODE + 2, T]);
+    assert_eq!((m.state().sp, m.state().lr), (limit, THREAD_MSP));
 }

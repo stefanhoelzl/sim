@@ -22,7 +22,7 @@ use crate::format::text::{block, changes, header, header_fields, number, parse_c
 use crate::format::{
     Block, Final, FormatError, ORACLE, State, XPSR_T, changed_runs, from_hex, to_hex,
 };
-use crate::{input_hash, layout};
+use crate::{Fp, FpEnd, input_hash, layout};
 
 /// The System Control Space's base, which R11 holds at a program's start.
 pub const SCS: u32 = 0xE000_E000;
@@ -44,16 +44,19 @@ pub enum Need {
     Line,
     /// `WFI` and `WFE`.
     Sleep,
+    /// The FPU: its registers, its instructions, and CONTROL.FPCA.
+    Fp,
 }
 
 impl Need {
     /// Every block, in the order of a line.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Scb,
         Self::Nvic,
         Self::Systick,
         Self::Line,
         Self::Sleep,
+        Self::Fp,
     ];
 
     /// Its name in the files.
@@ -65,6 +68,7 @@ impl Need {
             Self::Systick => "systick",
             Self::Line => "line",
             Self::Sleep => "sleep",
+            Self::Fp => "fp",
         }
     }
 }
@@ -130,10 +134,17 @@ pub const CFSR: u32 = 0xE000_ED28;
 pub const MMFAR: u32 = 0xE000_ED34;
 /// The address of `BFAR`.
 pub const BFAR: u32 = 0xE000_ED38;
+/// The address of `CPACR`.
+pub const CPACR: u32 = 0xE000_ED88;
+/// The address of `FPCCR`.
+pub const FPCCR: u32 = 0xE000_EF34;
 
 /// The system registers of an outcome, by address, with their values at a program's start: their reset values, but
-/// `SYST_CSR` with `CLKSOURCE` 1. The NVIC's are those of the board's 126 interrupts.
-pub const SYSTEM: [Bank; 15] = [
+/// `SYST_CSR` with `CLKSOURCE` 1.
+///
+/// The NVIC's are those of the board's 126 interrupts. `CPACR` and `FPCAR`, UNKNOWN at a reset, are 0, and `FPCCR` has
+/// ASPEN and LSPEN 1.
+pub const SYSTEM: [Bank; 19] = [
     Bank {
         start: 1 << 2,
         ..Bank::new("SYST_CSR", SYST_CSR, 1)
@@ -152,6 +163,13 @@ pub const SYSTEM: [Bank; 15] = [
     Bank::new("HFSR", 0xE000_ED2C, 1),
     Bank::new("MMFAR", MMFAR, 1),
     Bank::new("BFAR", BFAR, 1),
+    Bank::new("CPACR", CPACR, 1),
+    Bank {
+        start: 0b11 << 30,
+        ..Bank::new("FPCCR", FPCCR, 1)
+    },
+    Bank::new("FPCAR", FPCCR + 4, 1),
+    Bank::new("FPDSCR", FPCCR + 8, 1),
 ];
 
 /// Each register of [`SYSTEM`]: its name, its address, and its value at a program's start.
@@ -170,7 +188,7 @@ fn system_starts() -> impl Iterator<Item = (u32, u32)> {
 /// ([`start`]).
 ///
 /// R10 is the log's pointer at the data window's start, R11 the System Control Space's base, LR all ones, the process
-/// stack pointer the stack window's middle, T 1, and the rest 0. The memory outside the image is 0, VTOR is the code
+/// stack pointer the stack window's middle, T 1, and the rest 0, S0 to S31 and FPSCR among them. The memory outside the image is 0, VTOR is the code
 /// window's start, [`SYSTEM`] has the system registers, and the line ([`LINE`]) is low.
 pub const START: State = State {
     regs: [
@@ -202,7 +220,14 @@ pub const START: State = State {
     psplim: 0,
     mem: Vec::new(),
     exclusive: None,
-    fp: None,
+    // FPDSCR and CP10 are words of [`SYSTEM`], and FPCA is CONTROL's bit 2.
+    fp: Some(Fp {
+        s: [0; 32],
+        fpscr: 0,
+        fpdscr: 0,
+        cp10: 0,
+        fpca: 0,
+    }),
 };
 
 /// The state the program of `image` starts from: [`START`], with the main stack pointer and the entry of the table's
@@ -222,24 +247,30 @@ pub fn start(image: &[u8]) -> Result<State, String> {
     Ok(state)
 }
 
-/// The text of a program for its [`hash`], with that of `accesses.inc` behind it where it includes that file.
+/// The shared files that a program may include in place of `common.inc`, each before those that it includes itself.
+const SHARED: [&str; 2] = ["fp.inc", "accesses.inc"];
+
+/// The text of a program for its [`hash`], with that of each shared file behind it that it includes, but `common.inc`:
+/// that of `fp.inc`, then of `accesses.inc`, which `fp.inc` includes.
 ///
-/// `accesses` reads the file. So a change of it records the programs again that use it, and no other.
+/// `read` reads the file of a name. So a change of one records the programs again that use it, and no other.
 ///
 /// # Errors
-/// Those of `accesses`.
-pub fn with_accesses<E>(
+/// Those of `read`.
+pub fn with_shared<E>(
     program: Vec<u8>,
-    accesses: impl FnOnce() -> Result<Vec<u8>, E>,
+    read: impl Fn(&str) -> Result<Vec<u8>, E>,
 ) -> Result<Vec<u8>, E> {
-    // Its name in quotes, whatever stands between it and the directive.
-    let include = b"\"accesses.inc\"";
-    if program.windows(include.len()).any(|w| w == include) {
-        // No source file holds a 0, as for the hash.
-        accesses().map(|a| [program, a].join(&0))
-    } else {
-        Ok(program)
-    }
+    SHARED.iter().try_fold(program, |text, name| {
+        // Its name in quotes, whatever stands between it and the directive.
+        let include = format!("\"{name}\"");
+        if text.windows(include.len()).any(|w| w == include.as_bytes()) {
+            // No source file holds a 0, as for the hash.
+            read(name).map(|shared| [text, shared].join(&0))
+        } else {
+            Ok(text)
+        }
+    })
 }
 
 /// The hash of an input: of the program's file and of the two shared files, so that a change of any records it again.
@@ -290,7 +321,8 @@ impl End {
 /// It leaves out the stack window, where an asynchronous entry's frame holds a return address that the M33 and sim
 /// stack differently, both legally; `SYST_CVR`; ISRPREEMPT of `ICSR`, which holds a value in Debug state alone, and its
 /// RETTOBASE at an end in Thread mode, UNKNOWN there [DDI0553 rB.z §D1.2.126 p.1678-1679]; and `BFAR` and `MMFAR`, 0
-/// here, where their valid bit is 0.
+/// here, where their valid bit is 0. S0 to S31 and FPSCR are in the state's FP registers, whose FPCA is 0 here:
+/// CONTROL's bit 2 is it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Outcome {
     end: End,
@@ -313,9 +345,14 @@ impl Outcome {
             BFAR if cfsr & 1 << 15 == 0 => 0,
             _ => u32::MAX,
         };
+        let fp = state.fp.map(|fp| FpEnd { fpca: 0, ..fp });
         Self {
             end,
-            state: Final { writes, ..*state },
+            state: Final {
+                writes,
+                fp,
+                ..*state
+            },
             system: system_starts()
                 .map(|(a, _)| (a, system(a) & keep(a)))
                 .collect(),
@@ -671,6 +708,6 @@ impl ExpectedFile {
 }
 
 #[cfg(test)]
-mod accesses_tests;
+mod shared_tests;
 #[cfg(test)]
 mod tests;

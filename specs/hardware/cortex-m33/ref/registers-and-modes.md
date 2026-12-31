@@ -102,7 +102,10 @@ Conventions: README.md.
   [DDI0553 rB.z §E2.1.356 p.2067] [DDI0553 rB.z §E2.1.12 p.1931-1932].
 - On exception entry a violation sets SP to the limit and raises STKOF; pushes below the limit are
   skipped, pushes at/above are IMPLEMENTATION DEFINED [DDI0553 rB.z §B3.21 p.115-116]
-  [DDI0553 rB.z §E2.1.394 p.2077].
+  [DDI0553 rB.z §E2.1.394 p.2077]. The board stores the return address and the xPSR where they lie at or above the
+  limit, and no other word [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, `fp-choices/limit-*` of
+  tests/vectors/programs], seen on the process stack from Thread mode alone; the same on the main stack and from
+  Handler mode is the project's choice.
 - Not checked: unstacking/exception return, MSR to MSP/PSP/limits (MSR writes with skipLimitCheck)
   [DDI0553 rB.z §B3.21 p.116-117] [DDI0553 rB.z §C2.4.126 p.762]. LDR with SP as destination:
   IMPLEMENTATION DEFINED [DDI0553 rB.z §B3.21 p.116]. Frame wrapping around 0: IMPLEMENTATION DEFINED

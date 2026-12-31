@@ -27,6 +27,7 @@ mod lazy;
 mod limits;
 mod native;
 mod nvic;
+mod ram_at_zero;
 mod registers;
 mod systick;
 mod waking;

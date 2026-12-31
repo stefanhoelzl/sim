@@ -503,7 +503,11 @@ impl Emitter<'_> {
         self.edge(operation.native, (soft, accepted, done));
         asm!(self; =>fpscr);
         let bits = operation.fpscr;
-        if bits & FZ != 0 {
+        // #[gamma::skip(bitwise.and_to_or, reason = "of an operation that doesn't read FZ the path isn't taken: the test asks for a bit that its mask drops, and goes to the soft float")]
+        // #[gamma::skip(literal.int_increment, reason = "of an operation that doesn't read FZ the path isn't taken: the test asks for a bit that its mask drops, and goes to the soft float")]
+        let reads_fz = bits & FZ != 0;
+        // #[gamma::skip(cond.always_true, reason = "of an operation that doesn't read FZ the path isn't taken: the test asks for a bit that its mask drops, and goes to the soft float")]
+        if reads_fz {
             self.require_fpscr(bits, bits & IXC | FZ, soft);
             self.refuse_subnormal(operation.native.operands(), soft);
             // What `edge` accepts is right with FZ 1 too: its operands are zeros or equal, and none is subnormal.
@@ -551,6 +555,7 @@ impl Emitter<'_> {
     fn refuse_subnormal(&mut self, operands: [i32; 3], refused: DynamicLabel) {
         let mut tested = None;
         for operand in operands {
+            // #[gamma::skip(cond.always_true, reason = "a shortcut: an operand tested twice gives the same")]
             if tested != Some(operand) {
                 asm!(self
                     ; mov eax, DWORD [r14 + operand]
@@ -559,6 +564,8 @@ impl Emitter<'_> {
                     ; jb =>refused
                 );
             }
+            // #[gamma::skip(stmt.delete_assign, reason = "a shortcut: an operand tested twice gives the same")]
+            // #[gamma::skip(option.some_to_none, reason = "a shortcut: an operand tested twice gives the same")]
             tested = Some(operand);
         }
     }
@@ -635,6 +642,7 @@ impl Emitter<'_> {
 
     /// The fused multiply-add, by the layout's form.
     fn fused(&mut self, accumulate: Accumulate, registers @ [a, n, m]: [i32; 3], refused: Refused) {
+        // #[gamma::skip(cond.always_false, reason = "the double-precision way gives the same on every host, only slower")]
         if self.out.fp() == FpForm::Fma {
             asm!(self; movss xmm0, [r14 + a] ; movss xmm1, [r14 + n]);
             match (accumulate.negated_product, accumulate.negated_addend) {
@@ -762,6 +770,7 @@ impl Emitter<'_> {
 
     /// Multiplies xmm0 by 2 to the power `by`, -32 to 32, exactly.
     fn scale(&mut self, by: i32) {
+        // #[gamma::skip(cond.always_true, reason = "a shortcut: a product by 1")]
         if by != 0 {
             let factor = (127 + by) << 23;
             asm!(self; mov eax, factor ; movd xmm1, eax ; mulss xmm0, xmm1);
@@ -808,6 +817,7 @@ impl Emitter<'_> {
     /// The integer of xmm0 into eax, extended to 32 bits by its sign, or to `soft` where it saturates, or may: the
     /// conversions of x86 give the least integer for a value out of range and a NaN.
     fn convert_to(&mut self, to: Integer, rounding: u32, soft: DynamicLabel) {
+        // #[gamma::skip(match_arm.never_matches, reason = "a shortcut: rounded to an integral value first, the conversion gives the same")]
         match rounding {
             TIES_AWAY => self.away(),
             TIES_EVEN | TOWARDS_ZERO => {}
@@ -860,6 +870,7 @@ impl Emitter<'_> {
                 binary @ (Binary::Multiply | Binary::NegatedMultiply),
                 registers @ [_, n, m],
             ) => {
+                // #[gamma::skip(collection.reverse_array, reason = "either factor may be the zero")]
                 self.zero_product([n, m], soft);
                 self.store_binary(binary, registers);
             }
@@ -878,11 +889,13 @@ impl Emitter<'_> {
             }
             // With a zero product the result is the addend, so it is a zero too.
             Native::Accumulate(Accumulate { fused: true, .. }, [a, n, m]) => {
+                // #[gamma::skip(collection.reverse_array, reason = "either factor may be the zero")]
                 self.zero_product([n, m], soft);
                 asm!(self; movss [r14 + a], xmm0);
             }
             // The sum of a zero product is the addend, or a zero: right with FZ 1 too, whose addend isn't subnormal.
             Native::Accumulate(_, [_, n, m]) => {
+                // #[gamma::skip(collection.reverse_array, reason = "either factor may be the zero")]
                 self.zero_product([n, m], soft);
                 asm!(self; jmp =>accepted);
                 return;

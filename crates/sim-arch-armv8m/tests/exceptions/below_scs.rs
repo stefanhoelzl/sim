@@ -93,8 +93,8 @@ fn halted(frame: u32, fast: bool, step: u64) -> (Armv8mState, u64) {
 }
 
 /// The state and the cycles once `core` halts, by runs of `step` cycles at most.
-pub(super) fn run_to_halt(
-    core: &mut Core<Armv8m, Bus<Memories>>,
+pub(super) fn run_to_halt<C: Chip>(
+    core: &mut Core<Armv8m, Bus<C>>,
     fast: bool,
     step: u64,
 ) -> (Armv8mState, u64) {

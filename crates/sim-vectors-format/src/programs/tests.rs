@@ -29,7 +29,7 @@ fn ended(s: &State) -> Final {
         msplim: s.msplim,
         psplim: s.psplim,
         writes: Vec::new(),
-        fp: None,
+        fp: s.fp.map(FpEnd::from),
     }
 }
 
@@ -132,25 +132,35 @@ fn a_program_starts_from_one_state() {
     assert_eq!((s.primask, s.faultmask, s.basepri), (0, 0, 0));
     assert_eq!((s.control, s.msplim, s.psplim), (0, 0, 0));
     assert!(s.mem.is_empty() && s.exclusive.is_none());
+    let fp = s.fp.expect("the FP registers");
+    assert_eq!((fp.s, fp.fpscr, fp.fpca), ([0; 32], 0, 0));
 }
 
-/// Every system register starts at 0 but `SYST_CSR`, whose CLKSOURCE is 1; the arrays hold the registers of 126
+/// Every system register starts at 0 but `SYST_CSR`, whose CLKSOURCE is 1, and `FPCCR`, whose ASPEN and LSPEN are 1
+/// [DDI0553 rB.z §D1.2.100 p.1633-1634]; the arrays hold the registers of 126
 /// interrupts, by address.
 #[test]
 fn the_system_registers_start_at_reset_with_the_processor_clock() {
     let words: Vec<_> = system_words().collect();
     assert!(words.is_sorted_by(|a, b| a.1 < b.1));
     let started: Vec<_> = words.iter().filter(|w| w.2 != 0).collect();
-    assert_eq!(started, [&("SYST_CSR".to_string(), 0xE000_E010, 4)]);
+    let expected = [
+        ("SYST_CSR".to_string(), 0xE000_E010, 4),
+        ("FPCCR".to_string(), 0xE000_EF34, 0xC000_0000),
+    ];
+    assert_eq!(started, expected.iter().collect::<Vec<_>>());
     for (name, addr) in [
         ("NVIC_ISER3", 0xE000_E10C),
         ("NVIC_IPR31", 0xE000_E47C),
         ("SHPR3", 0xE000_ED20),
         ("BFAR", 0xE000_ED38),
+        ("CPACR", 0xE000_ED88),
+        ("FPCAR", 0xE000_EF38),
+        ("FPDSCR", 0xE000_EF3C),
     ] {
         assert!(words.contains(&(name.to_string(), addr, 0)), "{name}");
     }
-    assert_eq!(words.len(), 11 + 3 * 4 + 32);
+    assert_eq!(words.len(), 15 + 3 * 4 + 32);
 }
 
 /// A bank's registers start at 0, each a word on, an array's with its number.
@@ -222,6 +232,29 @@ fn an_outcome_holds_what_differs() {
     assert_eq!(o.system()[&0xE000_E204], 1 << 17);
 }
 
+/// S0 to S31 and FPSCR stand behind the core registers and the bytes, in decimal and in hex, and the FPU's registers
+/// behind the other system registers; FPCA is CONTROL's bit 2, and no name of its own.
+#[test]
+fn an_outcome_holds_the_fp_registers() {
+    let mut end = ended(&state());
+    end.control = 1 << 2;
+    let mut fp = end.fp.expect("the FP registers");
+    (fp.s[0], fp.s[31], fp.fpscr, fp.fpca) = (0x3F80_0000, 0x1F, 0x10, 1);
+    end.fp = Some(fp);
+    let system = |a| match a {
+        0xE000_ED88 => 0xF0_0000,
+        0xE000_EF34 => 0xC000_0019,
+        0xE000_EF38 => 0x2001_CFB8,
+        0xE000_EF3C => 1 << 24,
+        _ => at_start(a),
+    };
+    let o = Outcome::new(End::Lockup, &end, &window(&[1]), &system);
+    let text = "lockup|control=4 w=20018000:01 s0=3f800000 s31=1f fpscr=10|\
+        CPACR=f00000 FPCCR=c0000019 FPCAR=2001cfb8 FPDSCR=1000000";
+    assert_eq!(o.to_fields(&state()), text);
+    assert_eq!(Outcome::parse(text, &state()), Ok(o));
+}
+
 /// The system registers of an outcome with every one all ones, but CFSR `cfsr`, that ended with the IPSR `ipsr`.
 fn all_ones(ipsr: u32, cfsr: u32) -> BTreeMap<u32, u32> {
     let mut end = ended(&state());
@@ -269,6 +302,11 @@ fn an_outcome_not_as_written_is_refused() {
         ("bkpt 0||SHPR3=1 SHPR3=2", "not as written"),
         ("bkpt 0||SYST_CSR=4", "not as written"),
         ("bkpt 0||ICSR=800", "not as written"),
+        ("bkpt 0|fpca=1|", "not as written"),
+        ("bkpt 0|s32=1|", "no such register"),
+        ("bkpt 0|s1=0|", "not as written"),
+        ("bkpt 0||FPCCR=c0000000", "not as written"),
+        ("bkpt 0||MVFR0=1", "no such register"),
     ] {
         let e = Outcome::parse(text, &state()).expect_err("the text is refused");
         assert!(e.contains(why), "{text}: {e}");
@@ -306,7 +344,7 @@ fn an_expected_line_reads_back_as_written() {
         ],
     };
     let text = format!(
-        "E|line|stm32u575\na|nvic,line|{LINE_TEXT}\nb|scb,nvic,systick,line,sleep|{LINE_TEXT}\n\
+        "E|line|stm32u575\na|nvic,line|{LINE_TEXT}\nb|scb,nvic,systick,line,sleep,fp|{LINE_TEXT}\n\
          c||{LINE_TEXT}\n"
     );
     assert_eq!(file.to_text().as_ref(), Ok(&text));

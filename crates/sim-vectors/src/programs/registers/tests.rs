@@ -41,3 +41,21 @@ fn a_name_is_a_registers_in_one_spelling() {
         assert_eq!(block(name), needs, "{name}");
     }
 }
+
+/// A constant starts with its value, and no store changes a bit of it: MVFR0's, the FPU's sizes and operations
+/// [100230 r1p0-08 §3.2 p.36].
+#[test]
+fn a_constant_starts_with_its_value() {
+    const FIELDS: &[Field] = &[field("X", 7, 4, Kind::ReadOnly)];
+    let one = constant("X", 0x10, 0x40, FIELDS);
+    assert_eq!(
+        (one.bank.start, one.bank.addr, one.block),
+        (0x40, 0x10, Need::Fp)
+    );
+    assert_eq!(
+        (one.of_kind(Kind::ReadOnly, 0), one.of_kind(Kind::Held, 0)),
+        (0xF0, 0)
+    );
+    let mvfr0 = REGISTERS.iter().find(|r| r.bank.name == "MVFR0");
+    assert_eq!(mvfr0.map(|r| r.bank.start), Some(0x1011_0021));
+}

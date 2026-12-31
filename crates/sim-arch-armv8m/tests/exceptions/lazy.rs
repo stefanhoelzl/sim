@@ -390,7 +390,8 @@ fn causes() -> [(u32, u32, u32, u32, u32, u32, u32); 2] {
     ]
 }
 
-/// Taken now, escalated or not: the VMOV is the return address, LSPACT stays 1, no S register changes, the frame is
+/// Taken now, escalated or not, a *RDY bit without HFRDY counting as 0, which is UNPREDICTABLE and the board's
+/// (`fp-choices/bfrdy-alone` and `ufrdy-alone` of tests/vectors/programs): the VMOV is the return address, LSPACT stays 1, no S register changes, the frame is
 /// basic, the flags of the CMP and nothing else in it.
 #[test]
 fn a_fault_that_preempts_is_taken_now() {
@@ -400,6 +401,7 @@ fn a_fault_that_preempts_is_taken_now() {
             (HFRDY | ready, 0, fault),
             // HardFault wasn't ready then, but preempts now.
             (0, FORCED, HARD_FAULT),
+            (ready, FORCED, HARD_FAULT),
         ] {
             let m = halts(
                 outcome(pending(at, record | user, |s| {
@@ -421,11 +423,15 @@ fn a_fault_that_preempts_is_taken_now() {
     }
 }
 
-/// Lockup: `HardFault` wasn't ready and can't preempt FAULTMASK: the syndrome bit alone, no FORCED, nothing pends.
+/// Lockup: `HardFault` wasn't ready and can't preempt FAULTMASK: the syndrome bit alone, no FORCED, nothing pends. The
+/// fault's own *RDY bit changes nothing without HFRDY (`fp-choices/bfrdy-masked` of tests/vectors/programs).
 #[test]
 fn a_fault_that_no_hard_fault_could_take_locks_up() {
-    for (at, cpacr, user, bit, _, _, _) in causes() {
-        let (m, end) = outcome(pending(at, user, |s| {
+    let each = causes()
+        .into_iter()
+        .flat_map(|cause| [(0, cause), (cause.5, cause)]);
+    for (record, (at, cpacr, user, bit, ..)) in each {
+        let (m, end) = outcome(pending(at, record | user, |s| {
             s.fp.set_cpacr(cpacr);
             s.faultmask = 1;
         }));
@@ -434,7 +440,7 @@ fn a_fault_that_no_hard_fault_could_take_locks_up() {
         let s = m.state();
         assert_eq!((s.cfsr, s.hfsr, s.pending, s.ipsr), (bit, 0, 0, SV_CALL));
         assert_eq!((s.pc, s.exception, s.derived), (LOCKUP, 0, 0));
-        assert_eq!(s.fp.fpccr(), ENABLED | LSPACT | user);
+        assert_eq!(s.fp.fpccr(), ENABLED | LSPACT | record | user);
         assert_eq!(s.fp.s(), words());
         assert_eq!(m.cycles, 1 + 17);
     }
@@ -466,6 +472,18 @@ fn a_fault_that_does_not_preempt_pends_and_the_instruction_runs() {
             assert_eq!(m.cycles, 1 + 17 + 1 + 3);
         }
     }
+}
+
+/// The save checks CP10 for the privilege of the context's code, FPCCR.USER: with CP10 on for privileged code alone, a
+/// privileged context is saved.
+#[test]
+fn a_privileged_context_is_saved_with_cp10_for_privileged_code() {
+    let m = halts(
+        outcome(pending(RAM, HFRDY, |s| s.fp.set_cpacr(PRIVILEGED))),
+        CODE + 6,
+    );
+    assert_eq!((m.state().cfsr, saved(&m, RAM)), (0, frame_words()));
+    assert_eq!(m.state().fp.fpccr(), ENABLED | HFRDY);
 }
 
 /// CP10 refused for the context, with SPLIMVIOL 1: `CheckCPEnabled` comes first (lines 29-33), so NOCP is taken, or
@@ -649,6 +667,43 @@ fn a_save_inside_an_it_block_after_one_outside() {
     );
     assert_eq!((m.state().z, m.state().itstate), (1, 0));
     assert_eq!(m.cycles, (17 + 4 + 3) + (2 + 17 + 2 + 3 + 3));
+}
+
+/// A save behind an IT block whose load left its ITSTATE in the state's word: CMP r0, r0; ITT EQ; LDR r4, [r1]; CMP r4,
+/// #9, which clears Z; VMOV. The way back finds ITSTATE 0, so the VMOV runs whatever Z is.
+#[test]
+fn a_save_behind_an_it_block_goes_back_outside_it() {
+    let code = [&[CMP_EQUAL, 0xBF04, 0x680C, 0x2C09][..], &VMOV, &[BKPT]].concat();
+    let m = halts(
+        everywhere(|| built(&code, &[], pending(RAM, HFRDY, |s| s.r[1] = RAM + 0x100))),
+        CODE + 12,
+    );
+    let s = m.state();
+    assert_eq!((s.fp.s()[1], s.z, s.itstate), (TWO, 0, 0));
+    assert_eq!(saved(&m, RAM), frame_words());
+}
+
+/// An UNPREDICTABLE word that has no instance, a VLDM past S31, on a core whose table executes the case: it can't, so it
+/// raises UNDEFINSTR behind CP10's check, which saves nothing, as where the table says so.
+#[test]
+fn a_word_that_cannot_execute_raises_where_the_table_executes_it() {
+    for (cpacr, cfsr) in [(0xF << 20, super::UNDEFINSTR), (0, NOCP)] {
+        let m = halts(
+            everywhere(|| {
+                let setup = pending(RAM, HFRDY, |s| s.fp.set_cpacr(cpacr));
+                let mut m = built(&[0xECF1, 0x0A20], &[], setup);
+                let executes = |_| sim_arch_armv8m::Resolution::Execute;
+                let arch = m.core.arch().clone().with_unpredictable(executes);
+                *m.core.arch_mut() = arch;
+                m
+            }),
+            handler(HARD_FAULT),
+        );
+        let s = m.state();
+        assert_eq!((s.cfsr, saved(&m, RAM)), (cfsr, [0; 17]));
+        assert_eq!(s.fp.fpccr(), ENABLED | HFRDY | LSPACT);
+        assert_eq!(m.frame(MSP - 0x20)[6], CODE);
+    }
 }
 
 /// The words that don't execute, UNDEFINED, VMOV.F64 d0, d1, and UNPREDICTABLE, a VLDM past S31, with a save pending: the

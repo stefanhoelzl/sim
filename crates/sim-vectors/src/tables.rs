@@ -86,6 +86,7 @@ impl Set {
     /// The translator's verdict on `insn` at `pc` and `itstate` on its architecture.
     pub(crate) fn verdict(self, insn: Insn, pc: u32, itstate: u8) -> Verdict {
         let halfwords = match insn {
+            // #[gamma::skip(literal.int_increment, reason = "the decoder ignores the second halfword of a 16-bit word")]
             Insn::Narrow(hw) => [hw, 0],
             Insn::Wide(hw1, hw2) => [hw1, hw2],
         };

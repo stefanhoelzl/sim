@@ -184,10 +184,12 @@ pub(crate) const FPSCRS: usize = 10;
 /// FPSCR of the level `l`.
 fn whole(l: usize) -> u32 {
     let bits = Bits::new(FPSCR_BITS);
+    // #[gamma::skip(literal.int_increment, reason = "there are four patterns")]
+    let pattern = |k: usize| patterns(bits.len()).nth(k).unwrap_or(0);
     let value = match l {
         0 => 0,
-        1..=4 => patterns(bits.len()).nth(l - 1).unwrap_or(0),
-        5..=8 => !patterns(bits.len()).nth(l - 5).unwrap_or(0),
+        1..=4 => pattern(l - 1),
+        5..=8 => !pattern(l - 5),
         _ => u32::MAX,
     };
     bits.deposit(value)
@@ -274,6 +276,7 @@ impl Plan {
     /// The list of the S register field `name`.
     pub(super) fn singles_of(&self, name: &str) -> Option<&'static [Listed]> {
         let at = ["Vd", "Vn", "Vm"].iter().position(|&n| n == name)?;
+        // #[gamma::skip(logical.and_remove_left, reason = "an encoding whose fields name S registers has no other field of the FPU")]
         let single = |f: &&super::Field| f.name == name && matches!(f.kind, FieldKind::Single(_));
         self.fields.iter().find(single)?;
         Some(self.hint.singles[at])
@@ -285,6 +288,7 @@ impl Plan {
         let read = |name: &str| {
             self.combos.iter().any(|c| {
                 let f = self.fields_of(c.word);
+                // #[gamma::skip(logical.and_remove_left, reason = "among the combinations is one whose every other field differs too")]
                 let same = self.fields.iter().filter(|o| o.is_fp() && o.name != name);
                 let alone = same.into_iter().all(|o| f.get(o.name) != f.get(name));
                 alone
@@ -351,8 +355,9 @@ impl Plan {
         let modes = mode(modes.unwrap_or(row.number.wrapping_mul(7) % MODES));
         let status = self.level(row, Column::Fpscr).map(whole);
         let status = status.unwrap_or_else(|| modes | status_of(row.number));
+        // #[gamma::skip(literal.int_increment, reason = "every plan of the FPU has the column")]
         let accesses = self.level(row, Column::Cp10).unwrap_or(0);
-        let active = self.level(row, Column::Fpca).unwrap_or(0) == 0;
+        let active = self.level(row, Column::Fpca) == Some(0);
         let mut fp = fp_state_of(status, active);
         fp.cp10 = ACCESSES[accesses];
         let f = self.fields_of(row.word.word());
@@ -360,7 +365,9 @@ impl Plan {
         for (column, &l) in self.columns.iter().zip(&row.levels).rev() {
             if let Column::Single(name) = *column {
                 let list = self.singles_of(name).unwrap_or_default();
-                fp.s[(f.get(name) & 31) as usize] = list.get(l).map_or(0, |v| v.value);
+                // #[gamma::skip(literal.int_increment, reason = "the column's levels are those of the list")]
+                let value = list.get(l).map_or(0, |v| v.value);
+                fp.s[(f.get(name) & 31) as usize] = value;
             }
         }
         Some(fp)
@@ -380,6 +387,8 @@ impl Plan {
                     position: x
                         .executes
                         .map_or(Position::Outside, |_| Position::Left(Left::One)),
+                    // #[gamma::skip(fallback.unwrap_or_to_default, reason = "nothing reads it outside an IT block")]
+                    // #[gamma::skip(literal.bool_flip, reason = "nothing reads it outside an IT block")]
                     executes: x.executes.unwrap_or(true),
                     offset: 0,
                     xpsr: None,
@@ -402,6 +411,7 @@ const fn reads(facts: &Facts, n: u32) -> bool {
 
 /// Whether `reads` has one of FPSCR's modes.
 pub(super) fn reads_a_mode(reads: Reads) -> bool {
+    // #[gamma::skip(collection.reverse_array, reason = "a set")]
     let modes = [Reads::RMODE, Reads::FZ, Reads::DN, Reads::AHP];
     modes.into_iter().any(|m| reads.contains(m))
 }

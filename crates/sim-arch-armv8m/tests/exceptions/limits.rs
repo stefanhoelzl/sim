@@ -35,6 +35,17 @@ const DECREMENTS: [(&[u16], u32); 15] = [
     (&[0xE97D, 0x010A], 0x10),
 ];
 
+/// The flags before a form that raises STKOF are in its frame, though the instruction behind it would write them all:
+/// CMP r0, r0, which sets Z and C; SUB sp, #0x100; CMP r0, #1.
+#[test]
+fn the_flags_before_a_write_of_sp_below_its_limit_are_in_the_frame() {
+    let mut m = machine(&[0x4280, 0xB0C0, 0x2801, BKPT], &[]);
+    m.state_mut().limits.set_msplim(LIMIT);
+    assert_eq!(m.halt(), handler(HARD_FAULT));
+    assert_eq!(m.state().cfsr, STKOF);
+    assert_eq!(m.frame(LIMIT)[6..], [CODE + 2, 0x6000_0000 | T]);
+}
+
 /// Each decrementing form with MSPLIM `LIMIT`: STKOF before any access, SP as it was, so the `HardFault` entry stacks its
 /// frame at MSP less 0x20, its return address the instruction's; R1 to R8 as they were, and nothing below the limit
 /// written, where the test wrote markers.

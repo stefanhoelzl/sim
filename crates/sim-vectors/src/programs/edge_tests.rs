@@ -3,7 +3,7 @@
 //! rule at its place in the module.
 
 use super::case::{Case, Claimed, of};
-use super::claim::{Claim, Word};
+use super::claim::Word;
 use super::cli::{expect, inputs};
 use super::family::{MASKS, MODES, SECONDS, due_rows};
 use super::model::{Exception, Mask, PENDSV, Run, SYSTICK, Step};
@@ -31,10 +31,7 @@ fn another_end_is_named_before_its_fault() {
         .collect();
     let start = start(&image).expect("the image has a table");
     let outcome = Outcome::parse("lockup||CFSR=10000", &start).expect("the fields parse");
-    let claim = Claim {
-        end: End::Bkpt(0),
-        log: &[],
-    };
+    let claim = Claimed::log(Vec::new(), None);
     let e = claim.check(&outcome).expect_err("another end");
     assert_eq!(e, "the end lockup, not bkpt 0");
 }
@@ -149,7 +146,7 @@ fn log(exceptions: Vec<Exception>, steps: Vec<Step>) -> (End, Vec<Word>) {
         frames: false,
     };
     match run.claim() {
-        Claimed::Log(end, log, None) => (end, log),
+        Claimed::Log(end, log, None) => (end, log.into_owned()),
         claim => panic!("{claim:?}"),
     }
 }

@@ -59,7 +59,8 @@ lifted in scratch copies, the test runs 1 240.3 M host instructions before this 
 None of these shows in a board vector; each is the simulator's choice, with its reason.
 - **Push non-violating locations** [DDI0553 rB.z §E2.1.394 p.2077 lines 13-16]: no. An entry whose frame lies below
   the limit stacks no word, at or above the limit either, so that no store's fault merges with STKOF
-  (`MergeExcInfo` [§E2.1.303 p.2046]): the simplest, and the frame is lost either way.
+  (`MergeExcInfo` [§E2.1.303 p.2046]): the simplest, and the frame is lost either way. Since 2026-12-31 it stores the
+  return address and the xPSR there, as the board does ([decision](derived-exceptions.md#how)).
 - **The accesses at or above the limit of a faulting instruction** [§B3.21 p.117]: none. The check comes before the
   instruction's first access, as LDR's and STR's pseudocode does; STMDB's would store the words at or above the limit
   [§C2.4.223 p.909 lines 6-10], which the choice drops, so that a faulting instruction has one behavior.

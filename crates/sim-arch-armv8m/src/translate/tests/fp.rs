@@ -221,6 +221,31 @@ fn a_block_ends_before_the_accesses_it_has_no_room_for() {
     }
 }
 
+/// Behind 20 VLDM of 32 registers a block has room for 12 cold paths: for no LDR, of which each counts 14; for the 28 NOPs
+/// that the cap of 48 instructions lets in, which count none; and for 12 VABS, which count the check's.
+#[test]
+fn a_block_counts_the_cold_paths_of_each_kind() {
+    let [ldr, nop, vabs] = [vec![0x6808], vec![0xBF00], vec![0xEEB0, 0x0AC0]];
+    for (word, held) in [(ldr, 0), (nop, 28), (vabs, 12)] {
+        let code = [VLDM_32.repeat(20), word.repeat(48)].concat();
+        let bytes = code.iter().flat_map(|h| h.to_le_bytes()).collect();
+        let key = BlockKey {
+            pc: CODE,
+            word: 1 << 8,
+        };
+        let mut items = super::super::Items::new();
+        arch()
+            .with_fpu(Fpu::FPV5_SINGLE)
+            .form(
+                &mut Recorder::new(&chip(bytes, Vec::new())),
+                key,
+                &mut items,
+            )
+            .expect("the block forms");
+        assert_eq!(items.len(), 20 + held, "{word:04x?}");
+    }
+}
+
 /// The resolutions of a word write the check before them: a raise CP10's alone, with which the next FP instruction makes
 /// its own, and a NOP the whole check, which holds for the next.
 #[test]
@@ -500,4 +525,27 @@ fn the_verdict_on_an_fp_word_is_the_fpu_s() {
         let given = arch.verdict(word, CODE, ItState::new(0));
         assert_eq!(given, verdict, "{word:04x?}");
     }
+}
+
+/// The facts of VLDR s0, [r1, #4], one word, not exclusive; of VLDMIA r1, {s0, s1}, two; and of VSEL s0, s1, s2, which
+/// reads S1 and S2 alone.
+#[test]
+fn an_fp_word_s_facts_name_its_words_and_registers() {
+    use crate::facts::{Facts, Size, Transfer};
+    let facts = |[hw1, hw2]: [u16; 2]| -> Facts {
+        let (_, encoding) = crate::descriptions::fp::TABLES
+            .lookup32(hw1, hw2)
+            .expect("an encoding");
+        let word = u32::from(hw1) << 16 | u32::from(hw2);
+        encoding.facts(word).expect("facts")
+    };
+    for (word, size) in [
+        ([0xED91, 0x0A01], Size::Bytes(4)),
+        ([0xEC91, 0x0A02], Size::Words(2)),
+    ] {
+        let access = facts(word).access.expect("an access");
+        assert_eq!(access.transfer, Transfer::Load(size), "{word:04x?}");
+        assert!(!access.exclusive, "{word:04x?}");
+    }
+    assert_eq!(facts([0xFE00, 0x0A81]).singles, 0b110);
 }

@@ -2,7 +2,7 @@
 //! run it records, the bytes under SP that a frame with an FP context covers, and the largest batch.
 
 use super::*;
-use crate::board::{Batch, Got, Owned, Step};
+use crate::board::{Batch, Got, Owned, Seen, Step};
 use crate::debug::{AIRCR, DBGMCU_IDCODE, DCRDR, DCRSR, DEMCR, DHCSR, FLASH_OPTR, reg};
 use sim_vectors_format::{Fp, FpEnd, layout};
 use std::collections::BTreeMap;
@@ -413,6 +413,78 @@ fn a_batch_of_fp_cases_is_no_larger_than_its_outcomes_fit() {
     let plain = |g: &Got| matches!(g, Got::Run(Owned::Final { values, .. }, _) if values[0] == 0);
     assert!(got.expect("the batch runs").iter().all(plain));
     assert_eq!(fake.batches, [161]);
+}
+
+/// Behind the largest batch a record keeps its own part and its own step: the last of 161 is the one whose S0 is 160,
+/// and the one on the careful path, on which the host reads the 0x6C bytes under SP, here the stack's top, the highest.
+#[test]
+fn a_record_behind_a_batch_keeps_its_part_and_its_step() {
+    let input = &inputs(&["eeb0 1a40,s0=7"]).inputs[0];
+    let last = vectors_protocol::FP_MAX_INPUTS;
+    let mut record = record_of(input, (0, 0));
+    record.msp = layout::STACK_TOP;
+    let part = |n: usize| {
+        let mut fp = input.state.fp.expect("an FP state");
+        fp.s[0] = u32::try_from(n).expect("small");
+        fp
+    };
+    let step = |n| Step {
+        careful: n == last,
+        ..Step::default()
+    };
+    let low = layout::STACK_TOP - 0x6C;
+    let mut fake = Fake::new(vmov);
+    let bytes: Vec<u8> = (1..=0x6C).collect();
+    fake.mem.extend((low..).zip(bytes.iter().copied()));
+    let mut board = Board::open(&mut fake, image()).expect("the board opens");
+    let got = board.batch_of(&Batch {
+        records: &vec![record; last + 1],
+        parts: &(0..=last).map(part).collect::<Vec<Fp>>(),
+        steps: &(0..=last).map(step).collect::<Vec<Step>>(),
+        mode: Mode::Halting,
+        options: 0,
+    });
+    let got = got.expect("the batches run");
+    assert_eq!(got.len(), last + 1);
+    for (n, g) in got.iter().enumerate() {
+        let Got::Run(Owned::Fp(_, end), seen) = g else {
+            panic!("{g:?}")
+        };
+        assert_eq!(end.s[2], part(n).s[0]);
+        let frame = (n == last).then(|| (low, bytes.clone()));
+        assert_eq!(seen.frame, frame, "record {n}");
+    }
+}
+
+/// A batch's options reach the runner's mode word, beside its mode.
+#[test]
+fn a_batch_s_options_reach_the_runner() {
+    let input = &inputs(&["eeb0 1a40,s0=7"]).inputs[0];
+    let mut fake = Fake::new(|r, _, _| End {
+        changes: Ok(vec![moved_on(r)]),
+        fp: None,
+    });
+    let mut board = Board::open(&mut fake, image()).expect("the board opens");
+    let records = [record_of(input, (0, 0))];
+    board
+        .batch(
+            &records,
+            Mode::Monitor,
+            BKPT_IN_HARDFAULT,
+            &[Step::default()],
+        )
+        .expect("the batch runs");
+    let expected = Mode::Monitor as u32 | BKPT_IN_HARDFAULT;
+    assert_eq!(fake.header(header::MODE), expected);
+}
+
+/// An FP case that locks the core up has its outcome without FP registers, which no handler could record.
+#[test]
+fn a_lockup_of_an_fp_case_is_its_outcome() {
+    let i = inputs(&["eeb0 1a40,s0=7"]);
+    let lockup = Owned::Lockup(Fault::default());
+    let got = crate::board::outcome(&i.inputs[0], (0, 0), &lockup, &Seen::default());
+    assert_eq!(got, Ok(Outcome::Exception(Exception::Lockup)));
 }
 
 /// An FP store near SP goes to the careful path, whose bytes under SP the host reads: those that the basic part of the

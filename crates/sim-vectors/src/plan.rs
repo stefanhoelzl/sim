@@ -302,9 +302,7 @@ impl Plan {
         let hint = hints::of(entry.name(), described.name());
         let mut fields = typed::fields((i, e));
         for field in &mut fields {
-            let mut more: Vec<_> = hint.more_of(field.name).collect();
-            more.retain(|level| !field.levels.contains(level));
-            field.levels.append(&mut more);
+            field.levels.extend(hint.more_of(field.name));
         }
         let pattern = described.pattern();
         let mut plan = Self {
@@ -491,6 +489,9 @@ impl Plan {
         let roles = self.role_registers(f);
         // Decoded once, where a column reads them: the memory, a value where a word writes SP from a register.
         let sp = self.summary.words.sp_register;
+        // #[gamma::skip(logical.and_remove_left, reason = "a shortcut: facts decoded that no column reads")]
+        // #[gamma::skip(logical.and_remove_right, reason = "a shortcut: facts decoded that no column reads")]
+        // #[gamma::skip(logical.and_to_or, reason = "a shortcut: facts decoded that no column reads")]
         let reads = |c: &Column| {
             matches!(c, Column::Memory | Column::Single(_) | Column::FpMode)
                 || sp && matches!(c, Column::Value(_))

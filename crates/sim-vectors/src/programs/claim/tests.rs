@@ -1,7 +1,10 @@
 //! A claim against outcomes that hold it and that don't.
 
+use std::borrow::Cow;
+
 use super::*;
 use crate::format::programs::start;
+use crate::programs::case::Claimed;
 
 /// The outcome of a program that logged `words` and ended as the text `end`, with the system registers `system`.
 fn outcome(end: &str, words: &[u32], system: &str) -> Outcome {
@@ -18,14 +21,15 @@ fn outcome(end: &str, words: &[u32], system: &str) -> Outcome {
 }
 
 /// The claim of BKPT 0 with a mark and `ICSR` of a handler and of Thread mode.
-const CLAIM: Claim = Claim {
-    end: End::Bkpt(0),
-    log: &[
+static CLAIM: Claimed = Claimed::Log(
+    End::Bkpt(0),
+    Cow::Borrowed(&[
         Word::Is(1),
         Word::InHandler(0x80E),
         Word::InThread(0x40_0000),
-    ],
-};
+    ]),
+    None,
+);
 
 /// The outcome's end and log hold the claim, whatever the bits of `ICSR` that the manual calls UNKNOWN there.
 #[test]

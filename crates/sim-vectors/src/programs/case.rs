@@ -1,13 +1,14 @@
 //! A program of the plan, whichever part made it: a file by hand ([`super::plan`]), or one that the plan writes, of
 //! the sweep ([`super::sweep`]) and of the families ([`super::family`], [`super::levels`], [`super::interrupts`],
-//! [`super::ticks`]).
+//! [`super::ticks`]). The FPU's programs by hand are [`super::fp`]'s.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use super::claim::{Claim, Faults, Word};
+use super::claim::{self, Faults, Word, fp_state};
 use super::plan::{OPEN, PROGRAMS, Program};
 use super::rules::check;
-use super::{active, family, interrupts, levels, sweep, ticks};
+use super::{active, family, fp, interrupts, levels, sweep, ticks};
 use crate::format::programs::{End, Need, Outcome};
 
 /// What a program shows, checked against the board's outcome.
@@ -17,14 +18,16 @@ pub(crate) enum Claimed {
     Open,
     /// The end alone, for the same reason.
     End(End),
-    /// The end, every word of the log, and the faults.
-    Log(End, Vec<Word>, Option<Faults>),
+    /// The end, every word of the log, the marks in their order and what it read between them, and the faults.
+    Log(End, Cow<'static, [Word]>, Option<Faults>),
+    /// A claim, and what the FPU holds at the end ([`fp_state`]).
+    Fp(Box<Self>, String),
 }
 
 impl Claimed {
     /// The claim of a program that ends at BKPT 0 with `log` and `faults`.
     pub(crate) const fn log(log: Vec<Word>, faults: Option<Faults>) -> Self {
-        Self::Log(End::Bkpt(0), log, faults)
+        Self::Log(End::Bkpt(0), Cow::Owned(log), faults)
     }
 
     /// Fails where `outcome` doesn't show it.
@@ -33,8 +36,22 @@ impl Claimed {
             Self::Open => Ok(()),
             Self::End(end) if outcome.end() == *end => Ok(()),
             Self::End(end) => Err(format!("the end {}, not {end}", outcome.end())),
-            Self::Log(end, log, None) => Claim { end: *end, log }.check(outcome),
-            Self::Log(end, log, Some(f)) => Claim { end: *end, log }.check_faults(outcome, *f),
+            Self::Log(end, log, faults) => {
+                match faults {
+                    None => claim::no_fault(*end, outcome)?,
+                    Some(faults) => faults.check(outcome)?,
+                }
+                claim::shown(*end, log, outcome)
+            }
+            Self::Fp(claim, state) => {
+                claim.check(outcome)?;
+                let left = fp_state(outcome);
+                if left == *state {
+                    Ok(())
+                } else {
+                    Err(format!("the FPU holds {left:?}, not {state:?}"))
+                }
+            }
         }
     }
 }
@@ -93,9 +110,7 @@ impl From<&Program> for Case {
     fn from(p: &Program) -> Self {
         Self {
             name: p.name.into(),
-            claim: p
-                .claim
-                .map_or(Claimed::Open, |c| Claimed::Log(c.end, c.log.to_vec(), None)),
+            claim: p.claim.clone(),
             shows: p.shows.to_vec(),
             source: Source::Hand {
                 needs: p.needs.iter().copied().collect(),
@@ -116,7 +131,7 @@ pub(crate) fn text(about: &str, shared: &str, lines: &[String]) -> String {
 }
 
 /// The groups that the plan writes, after those of the programs by hand.
-pub(crate) const WRITTEN: [&str; 11] = [
+pub(crate) const WRITTEN: [&str; 12] = [
     "sweep-scb",
     "sweep-nvic",
     "sweep-systick",
@@ -128,6 +143,7 @@ pub(crate) const WRITTEN: [&str; 11] = [
     "deep",
     "ticks",
     "active",
+    "sweep-fp",
 ];
 
 /// The programs of `group`.
@@ -144,9 +160,10 @@ pub(crate) fn of(group: &str) -> Vec<Case> {
         "deep" => levels::deep(),
         "ticks" => ticks::cases(),
         "active" => active::cases(),
+        "sweep-fp" => sweep::cases(Need::Fp),
         _ => {
             let hand = PROGRAMS.iter().chain(&OPEN).filter(|p| p.group == group);
-            hand.map(Case::from).collect()
+            hand.map(Case::from).chain(fp::cases(group)).collect()
         }
     }
 }

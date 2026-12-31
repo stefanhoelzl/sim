@@ -278,6 +278,7 @@ on the board, with no runner. Three steps link by files, as above, in `programs/
 | `inputs/<group>/<name>.s` | a program, in the macros of `common.inc` |
 | `common.inc` | the vector table, the handler of an unexpected exception, the built registers' names, and the macros |
 | `accesses.inc` | the generated programs' macros of an access by width and place, its fault, and a wrap of SysTick; it includes `common.inc` |
+| `fp.inc` | the FP programs' macros: the FPU's registers, S0 to S31 and their log, a frame's FP words, FPCAR, a stack limit, a frame built by hand, and a switch of two threads; it includes `accesses.inc` |
 | `rules.txt` | a line for each labelled statement of the manual's sections that the cases cover, with the programs or the test that shows it |
 | `link.ld` | the code window, and the handlers' names, each with the handler of an unexpected exception as its default |
 | `selftest/<name>.s` | the self-test's programs, whose outcomes are constants of `vectors-oracle` |
@@ -297,35 +298,46 @@ on the board, with no runner. Three steps link by files, as above, in `programs/
   `<name>|<hash>|<image>|<outcome>|<left out>`. `expected/<group>.txt`: header `E|<group>|stm32u575`; a line
   `<name>|<needs>|<hash>|<image>|<outcome>`. The hash is FNV-1a of 64 bits of the program's file, `common.inc`, and
   `link.ld`, with a 0 byte between them, so a change of a shared file records every program again; the text of a
-  program that includes `accesses.inc` has that file's behind it, which records those programs alone. The image is the
-  bytes from the code window's start, in hex: a replay needs no assembler. The needs are the blocks a replay must have:
-  `scb` (ICSR and SHPR1 to SHPR3), `nvic`, `systick`, `line`, and `sleep` (WFI and WFE).
+  program that includes `accesses.inc` or `fp.inc` has the text of each such file behind it, `fp.inc`'s before that of
+  `accesses.inc`, which it includes, so that a change of one records its programs alone. The image is the bytes from
+  the code window's start, in hex: a replay needs no assembler. The needs are the blocks a replay must have: `scb`
+  (ICSR and SHPR1 to SHPR3), `nvic`, `systick`, `line`, `sleep` (WFI and WFE), and `fp`.
 - **The outcome:** three fields. The end: `bkpt <n>`, `lockup`, or `sleep`; BKPT `ee` is the handler of an unexpected
   exception, which logs the exception's number. The registers that differ from the start state, with the changed bytes
-  of the data window, as in [an outcome](#an-outcome), the pc against the entry. The system registers that differ, by
+  of the data window, as in [an outcome](#an-outcome), the pc against the entry; behind them S0 to S31 and FPSCR, while
+  FPCA is CONTROL's bit 2 alone. The system registers that differ, by
   the manual's names (`sim_vectors_format::programs::SYSTEM`). Left out: the stack window, SYST_CVR, ICSR's ISRPREEMPT
   and, at an end in Thread mode, its RETTOBASE, and BFAR and MMFAR without their valid bits. A result's last field
   keeps two of these as read, for the day an outcome needs them: SYST_CVR where it isn't 0, and a `w=<addr>:<bytes>`
   per run of changed bytes of the stack window. No verdict reads it, an expected line leaves it out, and it may differ
   between two records: cycles decide where SysTick interrupts a loop.
-- **The start state** is one for every program (`sim_vectors_format::programs::START`): R0 to R9 and R12 0, R10 the
-  data window's start, R11 0xE000_E000, LR all ones, the main stack pointer and the entry from the image's table, the
-  process stack pointer 0x2001_C000, T, and the rest 0; VTOR the code window's start, SYST_CSR 4, and the other system
-  registers 0. The line of interrupt 49 is low: it is bit 0 of 0x4000_100C, TIM6's `DIER`, whose update flag the
-  oracle sets.
+- **The start state** is one for every program (`sim_vectors_format::programs::START`): R0 to R9 and R12 0, R10 the data
+  window's start, R11 0xE000_E000, LR all ones, the main stack pointer and the entry from the image's table, the process
+  stack pointer 0x2001_C000, T, and the rest 0, S0 to S31 and FPSCR among them; VTOR the code window's start, SYST_CSR
+  4, FPCCR 0xC000_0000, and the other system registers 0. The line of interrupt 49 is low: it is bit 0 of 0x4000_100C,
+  TIM6's `DIER`, whose update flag the oracle sets.
 - **The rules** of a program's text are a list of the lines it may hold (`crates/sim-vectors/src/programs/rules.rs`):
   the macros, which hold the barriers, and a few instructions, none of which reaches memory. No number is an address of
   the private peripheral bus, but where a macro of `accesses.inc` stores it as a value. A program names the built
   registers alone, never R10, R11, or a stack pointer; it clears the event register before a WFE, and stops the timer
-  before its end. By reading alone: no program logs a value that cycles decide.
+  before its end. The macros of `fp.inc`, the FP instructions, none of which reaches memory, and a CONTROL with FPCA are
+  an FP program's alone, which includes `fp.inc`. Such a program writes CP11 as CP10, and of FPSCR's cumulative flags
+  IXC alone: the others pend the STM32U575's own interrupt 95, the FPU's. By reading alone: no program logs a value that
+  cycles decide.
 - **The plan** (`crates/sim-vectors/src/programs/plan.rs`) names every program by hand with its needs, its claim, the
   end and each word of the log by the manual, and the manual's statements that it shows. `expect` fails where the
   board's outcome doesn't hold the claim. A claim leaves a word open where the manual does; `frame/svc` and
   `unframe/svc` have no claim, and the two programs of `unprivileged` claim their end alone.
-- **The generated programs** come from the plan with their claims. `sweep-scb`, `sweep-nvic`, and `sweep-systick` are
-  every access of the registers' table (`registers.rs`, `sweep.rs`): each field, each width at each place, in
-  privileged Thread mode, in SVCall's handler, and unprivileged. `due` has the combinations of a pending exception
-  with a second one, one mask or two, and a mode, and `wake` those of WFI and WFE with the masks and a mode
+- **The FP programs** (`crates/sim-vectors/src/programs/fp.rs`) are 96 by hand in seven groups: `fp-access`, who may run
+  FP instructions and what makes a context; `fp-entry`, `fp-lazy`, and `fp-return`, the frame, the lazy save with its
+  faults, and what a return loads; `fp-chain`, tail chains and nested handlers; `fp-switch`, two threads that PendSV
+  switches; and `fp-choices`, what the manual leaves open. Each also claims what the FPU holds at its end, but those of
+  `fp-choices`, which claim their end alone and record what this board gives. A program whose end would hold UNKNOWN
+  registers loads them first.
+- **The generated programs** come from the plan with their claims. `sweep-scb`, `sweep-nvic`, `sweep-systick`, and
+  `sweep-fp` are every access of the registers' table (`registers.rs`, `sweep.rs`): each field, each width at each
+  place, in privileged Thread mode, in SVCall's handler, and unprivileged. `due` has the combinations of a pending
+  exception with a second one, one mask or two, and a mode, and `wake` those of WFI and WFE with the masks and a mode
   (`family.rs`). `interrupts` takes each of the 126 interrupts (`interrupts.rs`); `levels` has every pair of the 16
   priority levels, of two pending exceptions and of one with BASEPRI, 16 pairs a program, and `deep` three exceptions
   nested and tail-chained in every order (`levels.rs`); `ticks` has SysTick at nine reloads (`ticks.rs`); and `active`
@@ -335,7 +347,8 @@ on the board, with no runner. Three steps link by files, as above, in `programs/
   exist and name it, and that its tests exist. `tools/vectors/rules.py` compares the labels with the manual's text,
   which isn't in the repository; its docstring has the two commands.
 
-The programs ran on another NUCLEO-U575ZI-Q than the ISA vectors, DBGMCU_IDCODE 0x3007_6482.
+The programs ran on another NUCLEO-U575ZI-Q than the ISA vectors, DBGMCU_IDCODE 0x3007_6482, but the FP programs, which
+ran on that of the ISA vectors, 0x2001_6482.
 
 ## The board
 

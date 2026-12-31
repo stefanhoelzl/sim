@@ -23,7 +23,9 @@ fn a_program_of_every_line_keeps_the_rules() {
         2:\nsubs r0, r0, #1\ncmp r0, #0x10\ntst r1, #1\nb 2f\nbeq 1b\nbne 1b\nsvc #0\nudf #1\nsev\nwfe\nwfi\n\
         cpsid i\nmrs r2, ipsr\nmsr apsr_nzcvq, r4\nSTOP_TIMER\nEND 0\nHANDLER h_irq125\nHANDLER h_pendsv\nbx lr\n";
     let facts = check(text).expect("the program keeps the rules");
-    assert_eq!(facts.needs, Need::ALL.into());
+    // The FPU's lines are `fp.inc`'s programs' alone.
+    let all = Need::ALL.into_iter().filter(|n| *n != Need::Fp);
+    assert_eq!(facts.needs, all.collect());
     assert!(!facts.leaves_stack);
 }
 

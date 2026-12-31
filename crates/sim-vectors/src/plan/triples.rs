@@ -70,11 +70,9 @@ impl Plan {
         out
     }
 
-    /// The columns of the S registers it reads, of a plan that has triples: none of a store.
+    /// The columns of the S registers it reads.
     fn singles(&self) -> Vec<usize> {
-        if self.summary.access.store {
-            return Vec::new();
-        }
+        // #[gamma::skip(literal.int_increment, reason = "the first column is a field's, never an S register's value")]
         (0..self.columns.len())
             .filter(|&c| matches!(self.columns[c], Column::Single(_)))
             .collect()
@@ -120,6 +118,7 @@ impl Plan {
     /// The hint's corners as triples: each operand's column with its value's level.
     pub(super) fn corners(&self) -> Vec<Triple> {
         let at = |&(name, value): &(&'static str, u32)| {
+            // #[gamma::skip(collection.reverse_array, reason = "a set")]
             let named = [Column::Value(name), Column::Single(name)];
             let c = self.columns.iter().position(|x| named.contains(x));
             let values = self.listed(name);

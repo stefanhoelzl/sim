@@ -71,12 +71,16 @@ register (SHPR), which waits for an SCB model; the Security Extension's stack ch
   [§B3.21 p.116]. MSR to MSP, PSP, and the limits doesn't check [§C2.4.126 p.762]. registers-and-modes.md section 7
   holds each answer with its rows. `ViolatesSPLim` [§E2.1.432] with CCR.STKOFHFNMIGN 0 from reset.
 - **The entry's limit:** `PushStack` [§E2.1.335 p.2061] checks the frame's address; below the limit, SP is set to the
-  limit, the stores below it are skipped, and STKOF is the derived exception, through the same rare path.
-- **IMPLEMENTATION DEFINED, the board's answers taken** (above); the ones no vector shows, each recorded with its
-  choice and reason: the stores at or above the limit of a faulting entry ("push non-violating locations",
-  `Stack` [§E2.1.394 p.2077 lines 13-16]), which decides whether a store's fault and STKOF merge (`PushStack`
-  [§E2.1.335 p.2062 lines 94-96], `MergeExcInfo`); the accesses at or above the limit of a faulting instruction [§B3.21 p.117]; VECTTBL with or without FORCED
-  [§B3.12 p.91]; a frame wrapping around 0 [§B3.21 p.116].
+  limit, the stores below it are skipped, and STKOF is the derived exception, through the same rare path. Of the words
+  at or above the limit the return address and the xPSR are stored, and no other.
+  **Decision** (the human, 2026-12-31): sim follows the board there, whose programs show it
+  ([feature 5 of the floating-point milestone](../floating-point/fp-programs-report.md)). Until then an entry below the
+  limit stored no word. Where a store of the two faults, CFSR has STKERR beside STKOF, whose UsageFault stays the one
+  derived exception: the simulator's choice.
+- **IMPLEMENTATION DEFINED, the board's answers taken** (above); the ones no vector shows, each recorded with its choice
+  and reason: whether a store's fault and STKOF of a faulting entry merge (`PushStack` [§E2.1.335 p.2062 lines 94-96],
+  `MergeExcInfo`); the accesses at or above the limit of a faulting instruction [§B3.21 p.117]; VECTTBL with or without
+  FORCED [§B3.12 p.91]; a frame wrapping around 0 [§B3.21 p.116].
 
 ## Mechanisms
 Adds `derived` and the rare path's derived cases, the check of a pending exception (return block, State exit), the

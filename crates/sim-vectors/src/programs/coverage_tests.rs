@@ -22,9 +22,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 /// The features whose code is built: a line of the statements that waits for one names its tests.
-const BUILT: [&str; 4] = ["3a", "3b", "4", "5"];
-/// The features whose authors show what no program can record.
-const FEATURES: [&str; 4] = ["3a", "3b", "4", "5"];
+const BUILT: [&str; 5] = ["3a", "3b", "4", "5", "fp"];
+/// The features whose authors show what no program can record: the interrupts milestone's, and the floating-point one.
+const FEATURES: [&str; 5] = ["3a", "3b", "4", "5", "fp"];
 
 /// The text of the file `name` of the repository.
 fn text(name: &str) -> String {
@@ -38,7 +38,7 @@ fn text(name: &str) -> String {
 
 /// Every program of the sweep.
 fn all_sweeps() -> Vec<Sweep> {
-    [Need::Scb, Need::Nvic, Need::Systick]
+    [Need::Scb, Need::Nvic, Need::Systick, Need::Fp]
         .into_iter()
         .flat_map(sweeps)
         .collect()
@@ -56,7 +56,7 @@ fn every_register_has_each_access_in_each_mode() {
             s.accesses.iter().map(each)
         })
         .collect();
-    assert_eq!(Target::all().len(), 17);
+    assert_eq!(Target::all().len(), 24);
     assert_eq!(Place::all().count(), 12);
     for target in Target::all() {
         for mode in [Mode::Thread, Mode::Handler, Mode::Unprivileged] {
@@ -87,7 +87,8 @@ fn a_program_has_one_kind_of_fault() {
         );
         addresses.extend(s.faults().and_then(|f| f.bfar));
     }
-    assert_eq!(addresses, [0xE000_ED23, 0xE000_E47E, 0xE000_E014]);
+    let expected = [0xE000_ED23, 0xE000_E47E, 0xE000_E014, 0xE000_EF3F];
+    assert_eq!(addresses, expected);
 }
 
 /// Whether two lanes of `target` of the width of `place` look alike in `word`: `place`'s, and another, of which at
@@ -107,7 +108,7 @@ fn lanes_alike(target: Target, place: Place, word: u32) -> bool {
 }
 
 /// A load that doesn't fault finds a word whose other lanes of its width differ from its own, in one program at
-/// least, but of `SYST_CVR`, which holds 0 once written.
+/// least, but of `SYST_CVR`, which holds 0 once written, and of the constant MVFR1, whose outer bytes are equal.
 #[test]
 fn every_load_shows_its_lane() {
     let mut shown: BTreeMap<(String, Mode, Place), bool> = BTreeMap::new();
@@ -123,7 +124,7 @@ fn every_load_shows_its_lane() {
         .filter(|(_, by_lane)| !**by_lane)
         .map(|((name, ..), _)| name.as_str())
         .collect();
-    assert_eq!(hidden, BTreeSet::from(["SYST_CVR"]));
+    assert_eq!(hidden, BTreeSet::from(["MVFR1", "SYST_CVR"]));
 }
 
 /// A store that doesn't fault changes the lane that it writes, where the lane has a field that a store can change,
@@ -169,7 +170,8 @@ fn fields_shown(s: &Sweep, access: &Access) -> Vec<(Named, [bool; 2], Option<boo
 
 /// Every field that a store can change is written with ones and with zeros by a word, from a state in which each
 /// changes it; and every field is seen 0 and not 0, but CLKSOURCE, the NMI's bits, and ISRPREEMPT, which no program
-/// changes or which only the debugger reads, and `ICSR`'s clear bits, which read as 0.
+/// changes or which only the debugger reads, `ICSR`'s clear bits, which read as 0, and the fields of the constants MVFR0
+/// to MVFR2.
 #[test]
 fn every_field_is_shown() {
     let mut seen: BTreeMap<Named, BTreeSet<bool>> = BTreeMap::new();
@@ -184,7 +186,7 @@ fn every_field_is_shown() {
     let both = BTreeSet::from([false, true]);
     let one: Vec<&(String, &str)> = seen
         .iter()
-        .filter(|(_, v)| **v != both)
+        .filter(|((register, _), v)| **v != both && !register.starts_with("MVFR"))
         .map(|(k, _)| k)
         .collect();
     let names: BTreeSet<&str> = one.iter().map(|(_, name)| *name).collect();
@@ -350,9 +352,9 @@ fn every_statement_has_a_disposition() {
     let labels: BTreeSet<&str> = lines.iter().map(|l| l.label.as_str()).collect();
     assert_eq!(labels.len(), lines.len(), "a label twice");
     let sections: BTreeSet<&str> = lines.iter().map(|l| l.section.as_str()).collect();
-    assert_eq!(sections.len(), 15);
+    assert_eq!(sections.len(), 21);
     let rules = labels.iter().filter(|l| l.starts_with('R')).count();
-    assert_eq!((rules, labels.len() - rules), (81, 52));
+    assert_eq!((rules, labels.len() - rules), (167, 78));
 }
 
 /// Each case that a line names exists and names the statement, and each statement that a program names has a line with
@@ -390,9 +392,19 @@ fn the_statements_tests_exist() {
         "interrupts",
         "systick",
         "waking",
+        "limits",
+        "fp",
+        "fp_frame",
+        "lazy",
+        "reset",
+        "system",
     ]
     .map(|file| {
-        let path = format!("crates/sim-arch-armv8m/tests/exceptions/{file}.rs");
+        let dir = match file {
+            "reset" | "system" => "unit",
+            _ => "exceptions",
+        };
+        let path = format!("crates/sim-arch-armv8m/tests/{dir}/{file}.rs");
         (file, text(&path))
     });
     for l in statements() {
@@ -727,8 +739,8 @@ fn a_claim_is_open_where_the_manual_is_alone() {
         !s.target.name().starts_with("SHPR") && !s.target.name().starts_with("NVIC_IPR")
     };
     let sweeps = all_sweeps();
-    let groups = ["sweep-scb", "sweep-nvic", "sweep-systick"];
-    let cases: BTreeMap<(Need, String), Case> = [Need::Scb, Need::Nvic, Need::Systick]
+    let groups = ["sweep-scb", "sweep-nvic", "sweep-systick", "sweep-fp"];
+    let cases: BTreeMap<(Need, String), Case> = [Need::Scb, Need::Nvic, Need::Systick, Need::Fp]
         .into_iter()
         .zip(groups)
         .flat_map(|(block, g)| of(g).into_iter().map(move |c| ((block, c.name.clone()), c)))

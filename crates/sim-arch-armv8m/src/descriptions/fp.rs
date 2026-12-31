@@ -152,7 +152,10 @@ pub(crate) struct Vldr {
 impl Vldr {
     /// The literal's base is `Align(PC, 4)`.
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.words(x.pc().wrapping_add(4) & !3).load(x);
+        // #[gamma::skip(literal.int_increment, reason = "the pc is even, and bits 1:0 of the sum are dropped")]
+        let pc = x.pc().wrapping_add(4);
+        // #[gamma::skip(literal.int_decrement, reason = "bit 0 of the pc is 0")]
+        self.words(pc & !3).load(x);
     }
 
     /// The facts don't read the literal's address, which a word's own doesn't give.
@@ -464,11 +467,9 @@ fn transfer(x: &mut Emitter, to_core: bool, t: RegNotPc, n: u32) {
         let d = x.target(t);
         x.read_s(n, d);
         x.write(t, d);
-        x.free(d);
     } else {
         let value = x.reg(t.into());
         x.write_s(n, value);
-        x.free(value);
     }
 }
 
@@ -485,6 +486,7 @@ pub(crate) struct VmovCore {
 #[instruction(isa = Armv8m)]
 impl VmovCore {
     fn emit(&self, x: &mut Emitter<'_>) {
+        // #[gamma::skip(call_result.default, reason = "it returns nothing")]
         transfer(x, self.to_core, self.t, self.n);
     }
 
@@ -557,6 +559,7 @@ impl VmovTwoCore {
 impl VmovTwoCore {
     fn emit(&self, x: &mut Emitter<'_>) {
         for (t, m) in self.t.into_iter().zip(self.m..) {
+            // #[gamma::skip(call_result.default, reason = "it returns nothing")]
             transfer(x, self.to_core, t, m);
         }
     }
@@ -1056,9 +1059,11 @@ impl Vmrs {
             let d = x.target(t);
             x.read_fpscr(d);
             x.write(t, d);
+        // #[gamma::skip(cond.always_true, reason = "a shortcut: a flag that nothing reads may be written")]
         } else if x.flags_read() != Flags::NONE {
             let (s, t) = (x.scratch(), x.scratch());
             x.read_fpscr(s);
+            // #[gamma::skip(collection.reverse_array, reason = "four words, written in any order")]
             let words = [
                 (FlagWord::N, 31),
                 (FlagWord::Z, 30),
@@ -1265,13 +1270,13 @@ static POOL: [u16; PLAN.pool_len()] = PLAN.pool(&ENTRIES);
 pub static TABLES: Tables<Armv8m> =
     Tables::new(&ENTRIES, &TABLE16, Wide::new(&PLAN, &FIRST, &GROUPS, &POOL));
 
-/// Whether the encoding tables of Armv8.0-M allocate the word `hw1:hw2` of CP10 or CP11 [DDI0553 rB.z §C2.3.1 p.489-501]
-/// to an instruction whose decode checks CP10: a word of the tables here, but one of VLDM or VSTM with P equal to U,
-/// which are no addressing mode of theirs [§C2.3.1.2.3 p.500-501]; the double-precision form of a data-processing one,
-/// bit 8 of `hw2` set and bit 4 clear [§C2.3.1.1.3 p.491]; and VCVT between the two precisions [§C2.4.323]. VLLDM and
-/// VLSTM, P, U, and W 001 of CP10, are none: from Non-secure state they are UNDEFINED before they check CP10
-/// [§C2.4.367 p.1174-1175, §C2.4.368 p.1177-1178]. Nor is VMOV of a lane of 8 or 16 bits, the vector extension's
-/// [§C2.4.393 p.1228, §C2.4.402 p.1243].
+/// Whether the encoding tables of Armv8.0-M allocate the UNDEFINED word `hw1:hw2` of CP10 or CP11 [DDI0553 rB.z §C2.3.1
+/// p.489-501] to an instruction whose decode checks CP10: a word of the tables here, but VLDM's and VSTM's, UNDEFINED
+/// with P equal to U alone, which is no addressing mode of theirs [§C2.3.1.2.3 p.500-501]; the double-precision form of
+/// a data-processing one, bit 8 of `hw2` set and bit 4 clear [§C2.3.1.1.3 p.491]; and VCVT between the two precisions
+/// [§C2.4.323]. VLLDM and VLSTM, P, U, and W 001 of CP10, are none: from Non-secure state they are UNDEFINED before
+/// they check CP10 [§C2.4.367 p.1174-1175, §C2.4.368 p.1177-1178]. Nor is VMOV of a lane of 8 or 16 bits, the vector
+/// extension's [§C2.4.393 p.1228, §C2.4.402 p.1243].
 ///
 /// With CP10 off, the board raises NOCP for the allocated words alone, and UNDEFINSTR for each other one
 /// [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`, specs/planned/floating-point/spikes/fp-vectors.md, "The
@@ -1279,12 +1284,12 @@ pub static TABLES: Tables<Armv8m> =
 fn is_allocated(hw1: u16, hw2: u16) -> bool {
     const DOUBLE: u16 = 1 << 8;
     const TRANSFER: u16 = 1 << 4;
+    // #[gamma::skip(collection.reverse_array, reason = "a set")]
     let lists =
         [&<Vldm as Instruction>::ENTRY, &<Vstm as Instruction>::ENTRY].map(InstructionEntry::name);
-    let no_mode = hw1 >> 8 & 1 == hw1 >> 7 & 1;
     let found = |hw2: u16| {
         let entry = TABLES.lookup32(hw1, hw2).map(|(entry, _)| entry.name());
-        entry.is_some_and(|name| !(no_mode && lists.contains(&name)))
+        entry.is_some_and(|name| !lists.contains(&name))
     };
     let between_precisions = hw1 & 0xFFBF == 0xEEB7 && hw2 & 0x0ED0 == 0x0AC0;
     let double = hw2 & (DOUBLE | TRANSFER) == DOUBLE && found(hw2 & !DOUBLE);
@@ -1303,8 +1308,7 @@ pub(crate) fn decode(hw1: u16, hw2: u16) -> Decoded<Instance> {
     let refused = <Refused as Lowered<Emit, Effects, CostClass>>::LOWERINGS;
     match decoded {
         Err(Decode::Undefined) if is_allocated(hw1, hw2) => refused[0](word),
-        Err(Decode::Undefined) => Err(Decode::Undefined),
         Err(Decode::Unpredictable) => refused[1](word),
-        instance => instance,
+        decoded => decoded,
     }
 }

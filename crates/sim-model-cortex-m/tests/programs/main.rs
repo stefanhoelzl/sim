@@ -29,7 +29,7 @@ use std::path::PathBuf;
 use sim_test_support::test_each;
 use sim_vectors_format::programs::{Expected, ExpectedFile, Outcome, start};
 
-/// The tests that the cases are split over, 8 times 8: with 721 cases a test has 11 or 12, and one takes about
+/// The tests that the cases are split over, 8 times 8: with 867 cases a test has 13 or 14, and one takes about
 /// 30 ms of CPU under coverage.
 const SHARDS: usize = 64;
 

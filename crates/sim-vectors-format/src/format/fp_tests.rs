@@ -131,6 +131,10 @@ fn a_malformed_fp_line_is_an_error() {
         let text = format!("I|VADD|armv8m.main+dsp+fp\n{head},{bad}\n");
         assert!(InputFile::parse(&text).is_err(), "{bad}");
     }
+    // Of two wrong values the first in the line's order is named.
+    let text = format!("I|VADD|armv8m.main+dsp+fp\n{head},fpscr=100,fpca=2\n");
+    let error = InputFile::parse(&text).expect_err("two wrong values");
+    assert!(error.to_string().contains("fpscr 100"), "{error}");
     assert!(InputFile::parse(&format!("I|VADD|armv8m.main+dsp\n{head},s0=0\n")).is_err());
     assert!(InputFile::parse(&format!("I|VADD|armv8m.main+fp\n{head}\n")).is_err());
     let i = inputs();

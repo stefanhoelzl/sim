@@ -40,6 +40,9 @@ pub(crate) mod reg {
     pub(crate) const EXTRA: u32 = 0x14;
     pub(crate) const MSPLIM: u32 = 0x1E;
     pub(crate) const PSPLIM: u32 = 0x1F;
+    pub(crate) const FPSCR: u32 = 0x21;
+    /// S0; the others follow it.
+    pub(crate) const S0: u32 = 0x40;
 }
 
 /// How long a halt, a reset, or a register transfer may take.
