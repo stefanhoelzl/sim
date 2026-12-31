@@ -7,15 +7,15 @@
 //! never taken from a run of the code.
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connection, MemoryView, Model, Producer, Shape,
-    Target, View,
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, MemoryView, Model, ModelId, Producer,
+    Shape, Target, View,
 };
 use sim::signal::{Digital, Input, Outputs};
 use sim::time::Instant;
 use sim_arch_armv8m::{ExecutionState, Fpu, Stop};
 use sim_engine::Translator;
 use sim_model_bench::memory::Ram;
-use sim_model_cortex_m::{CortexM, CortexMChip, Interrupt, Line, Lines};
+use sim_model_cortex_m::{CortexM, CortexMChip, Line, Lines};
 
 use crate::agenda::{mov32, str};
 use crate::{
@@ -105,15 +105,8 @@ struct FromDevice;
 
 impl Producer<Board> for FromDevice {
     type Outputs = Outputs<Digital, 1>;
-    const BASE: Option<u32> = Some(DEVICE);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(DEVICE));
     const OUTPUTS: fn(&mut Board) -> &mut Self::Outputs = |b| &mut b.line;
-}
-
-struct DeviceLine;
-impl Interrupt<Board> for DeviceLine {
-    const NUMBER: u16 = 3;
-    type From = FromDevice;
-    const LINE: usize = 0;
 }
 
 impl Chip for Board {
@@ -140,11 +133,9 @@ impl Chip for Board {
             },
         },
     ];
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line<DeviceLine>>()];
-    const MODELS: &'static [Model<Self>] = &[Model {
-        target: DEVICE,
-        wake: |b, _, _| b.line.set(0, Digital::HIGH),
-    }];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<FromDevice, 0, Line<3>>()];
+    const MODELS: &'static [Model<Self>] =
+        &[Model::at(&[DEVICE], |b, _, _| b.line.set(0, Digital::HIGH))];
 }
 
 impl CortexMChip for Board {

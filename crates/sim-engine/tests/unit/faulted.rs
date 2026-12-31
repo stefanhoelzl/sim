@@ -11,10 +11,10 @@
 //! The encodings follow DDI0553 rB.z, each at its instruction.
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, Master, MemoryView, Model,
-    Shape, Target, View, Width,
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, Consumer, Master, MemoryView, Model,
+    ModelId, Producer, Shape, Target, View, Width,
 };
-use sim::signal::{Change, Input, Level, Output};
+use sim::signal::{Change, Digital, Input, Outputs};
 use sim::time::{Instant, SimDuration};
 use sim::{AccessKind, CoreState, Fault, FaultKind};
 use sim_arch_armv8m::Armv8m;
@@ -42,8 +42,8 @@ const fn movs(n: u16) -> u16 {
 
 #[derive(Clone, Debug, PartialEq)]
 struct Toy {
-    out: Output<Level>,
-    input: Input<Level>,
+    out: Outputs<Digital, 1>,
+    input: Input<Digital>,
 }
 
 /// 64 bytes that hold a routine at 0; a write from 0x30 on stores its low halfword at 0, and one at 0x34 has the model
@@ -122,6 +122,15 @@ const TARGETS: &[Target<Toy>] = &[
     target!(SOURCE, Refuses<false>, Refuses::<false>),
 ];
 
+/// The source's output, its line.
+struct FromSource;
+
+impl<C: Chip<State = Toy>> Producer<C> for FromSource {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(SOURCE));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |toy| &mut toy.out;
+}
+
 struct Wire;
 
 /// A chip of [`TARGETS`] with the models, the masters, and the connections given.
@@ -137,21 +146,16 @@ macro_rules! chip {
             const CONNECTIONS: &'static [Connection<Self>] = $connections;
         }
 
-        impl Connect<$name> for Wire {
-            type Value = Level;
-            const FROM: Option<u32> = Some(SOURCE);
-            const TO: Option<u32> = Some(SOURCE);
-            const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.out;
-            const INPUT: fn(&mut Toy) -> &mut Input<Level> = |toy| &mut toy.input;
-            const REACTION: fn(&mut Toy, &mut View<'_>, Change<Level>) = |_, _, _| {};
+        impl Consumer<$name> for Wire {
+            type Value = Digital;
+            const MODEL: Option<ModelId> = Some(ModelId::Target(SOURCE));
+            const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.input;
+            const REACTION: fn(&mut Toy, &mut View<'_>, Change<Digital>) = |_, _, _| {};
         }
     };
 }
 
-const MODEL: &[Model<Toy>] = &[Model {
-    target: SOURCE,
-    wake: |_, _, _| {},
-}];
+const MODEL: &[Model<Toy>] = &[Model::at(&[SOURCE], |_, _, _| {})];
 const MASTER: &[Master<Toy>] = &[Master {
     target: SOURCE,
     wake: |_, _, _| None,
@@ -159,18 +163,15 @@ const MASTER: &[Master<Toy>] = &[Master {
 }];
 chip!(Bare, &[], &[], &[]);
 chip!(Woken, MODEL, &[], &[]);
-chip!(Wired, &[], &[], &[Connection::of::<Wire>()]);
-chip!(Both, MODEL, &[], &[Connection::of::<Wire>()]);
+chip!(Wired, &[], &[], &[Connection::of::<FromSource, 0, Wire>()]);
+chip!(Both, MODEL, &[], &[Connection::of::<FromSource, 0, Wire>()]);
 chip!(Mastered, &[], MASTER, &[]);
 // The model is the routine's: its wake-up stores `MOVS r0, #7`.
 chip!(
     Stamped,
-    &[Model {
-        target: STAMP,
-        wake: |_, view, _| {
-            let _ = view.store(0, Width::W16, u32::from(movs(7)));
-        },
-    }],
+    &[Model::at(&[STAMP], |_, view, _| {
+        let _ = view.store(0, Width::W16, u32::from(movs(7)));
+    })],
     &[],
     &[]
 );
@@ -190,8 +191,8 @@ const FAULTS: u32 = CODE + 6;
 /// by a store at `stamp` past `base`, called again, then `access` at `at`.
 fn machine<C: Chip<State = Toy>>((base, stamp): (u32, u32), (access, at): (u16, u32)) -> Timed<C> {
     let mut bus = Bus::<C>::new(Toy {
-        out: Output::new(Level::Low),
-        input: Input::new(Level::Low),
+        out: Outputs::new([Digital::LOW]),
+        input: Input::new(Digital::LOW),
     });
     let program = [BLX_R5, STR_R1_R7, BLX_R5, access, B_SELF];
     for (window, code) in [(CODE, &program[..]), (base, &[movs(1), BX_LR])] {
@@ -328,9 +329,9 @@ fn a_load_nowhere_after_a_wake_up_that_changed_code() {
 }
 
 /// A producer of plain bytes: its last word's write is a callback, and no read is.
-struct Producer;
+struct Written;
 
-impl MemoryView for Producer {
+impl MemoryView for Written {
     const SIZE: u32 = 0x10;
     const BACKED: u32 = 0x10;
     const RANGES: &'static [CallbackRange] = &[CallbackRange {
@@ -355,6 +356,15 @@ const PRODUCER: u32 = 0x3000_1000;
 /// `AT`.
 struct Pending<const AT: u32>;
 
+/// The producer's output, its line.
+struct FromProducer;
+
+impl<const AT: u32> Producer<Pending<AT>> for FromProducer {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(PRODUCER));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |toy| &mut toy.out;
+}
+
 struct Rewrites;
 
 impl<const AT: u32> Chip for Pending<AT> {
@@ -363,18 +373,17 @@ impl<const AT: u32> Chip for Pending<AT> {
         target!(CODE, Flash<FLASH_SIZE>, Flash::<FLASH_SIZE>),
         target!(RAM, Ram<0x100>, Ram::<0x100>),
         target!(STAMP, Stamp, Stamp),
-        target!(PRODUCER, Producer, Producer),
+        target!(PRODUCER, Written, Written),
     ];
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Rewrites>()];
+    const CONNECTIONS: &'static [Connection<Self>] =
+        &[Connection::of::<FromProducer, 0, Rewrites>()];
 }
 
-impl<const AT: u32> Connect<Pending<AT>> for Rewrites {
-    type Value = Level;
-    const FROM: Option<u32> = Some(PRODUCER);
-    const TO: Option<u32> = Some(STAMP);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.out;
-    const INPUT: fn(&mut Toy) -> &mut Input<Level> = |toy| &mut toy.input;
-    const REACTION: fn(&mut Toy, &mut View<'_>, Change<Level>) = |_, view, _| {
+impl<const AT: u32> Consumer<Pending<AT>> for Rewrites {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(STAMP));
+    const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.input;
+    const REACTION: fn(&mut Toy, &mut View<'_>, Change<Digital>) = |_, view, _| {
         let _ = view.store(AT, Width::W16, u32::from(movs(5)));
     };
 }
@@ -396,7 +405,7 @@ fn a_split_load_that_delivers_a_pending_output_changes_code_and_patches_no_dropp
     let mut translator = Translator::new().expect("the translator builds");
     crate::run(&mut translator, &mut core, 1_000);
     assert_eq!(core.state().r[0], 7);
-    core.bus_mut().state_mut().out.set(Level::High);
+    core.bus_mut().state_mut().out.set(0, Digital::HIGH);
     core.jump(CODE + 0x20);
     crate::run(&mut translator, &mut core, 2_000);
     assert_eq!((core.state().pc, core.state().r[0]), (CODE + 0x26, 5));
@@ -407,8 +416,8 @@ fn a_split_load_that_delivers_a_pending_output_changes_code_and_patches_no_dropp
 #[test]
 fn a_split_store_that_changes_no_code_keeps_its_loop_in_the_block() {
     let mut bus = Bus::<Woken>::new(Toy {
-        out: Output::new(Level::Low),
-        input: Input::new(Level::Low),
+        out: Outputs::new([Digital::LOW]),
+        input: Input::new(Digital::LOW),
     });
     let program = [STR, 0xE7FD].map(u16::to_le_bytes).concat();
     bus.view_mut(CODE).expect("the flash has bytes")[..4].copy_from_slice(&program);

@@ -1,0 +1,49 @@
+error[E0080]: evaluation panicked: a board's model has a name
+ --> $RUST/core/src/panic.rs
+  |
+  |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim::memory::board::Merged::<Taken>::MODEL_COUNT` failed here
+  |
+ ::: src/memory/board.rs
+  |
+  | /             assert!(
+  | |                 matches!(own[k].ids, Ids::Name(_)),
+  | |                 "a board's model has a name"
+  | |             );
+  | |_____________- in this macro invocation
+
+note: erroneous constant encountered
+ --> src/memory/board.rs
+  |
+  |         Self::MODEL_COUNT,
+  |         ^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory/board.rs
+  |
+  |         Merged::<B>::MODELS.split_at(Merged::<B>::MODEL_COUNT).0;
+  |         ^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |             agenda: Agenda::new(C::MODELS.len() + C::MASTERS.len(), Table::of::<C>()),
+  |                                 ^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |         let models = C::MODELS;
+  |                      ^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |         let _ = All::<C>::MODELS;
+  |                 ^^^^^^^^^^^^^^^^
+
+note: the above error was encountered while instantiating `fn sim::memory::Bus::<Taken>::new`
+  --> tests/compile/fail/board_model_at_a_target.rs:32:13
+   |
+32 |     let _ = Bus::<Taken>::new(Ram);
+   |             ^^^^^^^^^^^^^^^^^^^^^^

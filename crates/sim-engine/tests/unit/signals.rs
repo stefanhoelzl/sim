@@ -7,8 +7,8 @@
 //! The cycles: the test's costs (main.rs, `cost`); the encodings follow DDI0553 rB.z, each at its instruction.
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, Producer, Shape,
-    Target, Transfer, View, Width,
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, Consumer, MemoryView, ModelId,
+    Producer, Shape, Target, Transfer, View, Width,
 };
 use sim::signal::{Change, Digital, Input, Level, Outputs};
 use sim::time::Instant;
@@ -89,9 +89,9 @@ impl MemoryView for Switch {
 
     fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
         match access.offset() {
-            TURN => self.turn(access.instant()),
+            TURN => self.turn(access.instant().into()),
             REFUSE => {
-                self.turn(access.instant());
+                self.turn(access.instant().into());
                 return Err(BusFault::new());
             }
             _ => {}
@@ -126,18 +126,16 @@ struct FromSwitch;
 
 impl Producer<WiredChip> for FromSwitch {
     type Outputs = Outputs<Digital, 1>;
-    const BASE: Option<u32> = Some(SWITCH);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(SWITCH));
     const OUTPUTS: fn(&mut Wired) -> &mut Self::Outputs = |w| &mut w.switch.line;
 }
 
 /// The switch's line into the code, whose reaction rewrites it.
 struct Line;
 
-impl Connect<WiredChip> for Line {
+impl Consumer<WiredChip> for Line {
     type Value = Digital;
-    type From = FromSwitch;
-    const LINE: usize = 0;
-    const TO: Option<u32> = Some(BASE);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(BASE));
     const INPUT: fn(&mut Wired) -> &mut Input<Digital> = |w| &mut w.code.line;
     const REACTION: fn(&mut Wired, &mut View<'_>, Change<Digital>) = |_, view, _| {
         for at in [2, HANDLER] {
@@ -170,7 +168,7 @@ impl Chip for WiredChip {
             },
         },
     ];
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line>()];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<FromSwitch, 0, Line>()];
 }
 
 /// A core on the chip whose code at its start is `code`, `r2` the register `register` of the switch and `r1` 1, its

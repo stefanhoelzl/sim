@@ -105,10 +105,7 @@ impl Chip for Toy {
             },
         },
     ];
-    const MODELS: &'static [Model<Self>] = &[Model {
-        target: REFUSING,
-        wake: |_, _, _| {},
-    }];
+    const MODELS: &'static [Model<Self>] = &[Model::at(&[REFUSING], |_, _, _| {})];
 }
 
 /// A core of the toy chip, its translator, and the cycles it ran.

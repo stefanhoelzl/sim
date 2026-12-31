@@ -15,6 +15,7 @@ mod agenda;
 mod allocations;
 mod asleep;
 mod asynchronous;
+mod board;
 mod chip;
 mod clock_input;
 mod coded;

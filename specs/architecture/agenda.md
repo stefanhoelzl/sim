@@ -45,8 +45,10 @@ connection into the core compiles every check of its targets' accesses out.
 - `sim-model-cortex-m` runs the loop: `CortexM::run_until`.
 
 ## Concepts
-- **Model** (`Model`): an entry of `Chip::MODELS`, a const list beside `Chip::TARGETS`: its target by base and its
-  wake-up function. A model merges its own timers into its one slot and handles everything due when it wakes.
+- **Model** (`Model`): an entry of `Chip::MODELS`, a const list beside `Chip::TARGETS`: the bases of its targets
+  (`Model::at`), one or more, or a name where it has none (`Model::named`), and its wake-up function. The targets of
+  one model share its slot and its outputs, so the list has a model of several also where it never wakes. A model merges
+  its own timers into its one slot and handles everything due when it wakes.
 - **Master** (`Master`): an entry of `Chip::MASTERS`, a model whose wake-up issues transfers on the chip's bus
   ([masters](masters.md)). A target has one model or one master.
 - **Slot**: the instant of the next wake-up of a model or a master, an `Option<Instant>`, empty at `Bus::new` and when
@@ -75,9 +77,9 @@ connection into the core compiles every check of its targets' accesses out.
 stands still. Otherwise it loops:
 1. `TrackedBus::wake(now, t)` wakes every model due at or before the core's now (`Bus::wake`), in the order of their
    instants. The models due at one instant are one operation: each wakes in the list's order, its slot emptied first,
-   with the view of its target's bytes; then the bus delivers along the connections from all of them, in waves, at that
-   instant ([signals](signals.md#the-delivery-in-waves)). A reaction may set a slot at that same instant, and the loop
-   wakes its model there. After an instant's models wake the masters due at it, with their transfers
+   with the view of its first target's bytes; then the bus delivers along the connections from all of them, in waves,
+   at that instant ([signals](signals.md#the-delivery-in-waves)). A reaction may set a slot at that same instant, and
+   the loop wakes its model there. After an instant's models wake the masters due at it, with their transfers
    ([masters](masters.md)). The bus hands the stores of each round of an instant's models, and of each step of a master,
    a call or a transfer with its reactions, one hull each, to `TrackedBus::wake` on their own (`Bus::wake_each`), which
    tests each against the translated code (`Code::stored`). Where one lies in it, the bus's code takes a fresh key; the
@@ -350,10 +352,10 @@ instant, a bounce from A to B and back, count A's edges to that instant once. Ev
 ## Decisions
 - One agenda per chip, one slot per model and per master, in the bus. Why: no allocation and no scan per run, and an
   operation reaches its slot through the view it gets, so no target's functions change.
-- `Chip::MODELS`, a list of models by their target's base and wake-up, beside `TARGETS`. Why: the agenda
-  has a slot per entry, so its tree is as small as the models, and a target without one names none.
-- Each model and each master names a target. Why: a slot starts empty, and only a view of its own target or its own
-  wake-up sets it, so one with no target would never wake.
+- `Chip::MODELS`, a list of models by their targets' bases or their name, and their wake-up, beside `TARGETS`. Why: a
+  field of `Target` would leave out models with no target or with two. The compiler checks that each base is a
+  target's, that a target and a name are one model's, and that a model has one or the other, since each leads to one
+  slot.
 - A callback of a master's target may set the master's slot at its own instant, a model's may not. Why: a DMA acts at
   the instant of the write that starts it, as hardware reacts within the cycle.
 - The assertion on 512 models has one of its own beside it for the sum of models and masters. Why: a chip of too many
@@ -400,7 +402,7 @@ instant, a bounce from A to B and back, count A's edges to that instant once. Ev
   of any other target costs what it costs on a chip without the agenda.
 - Reactions stay; a change doesn't only update the consumer's slot for work at its wake-up. Why: on chips of the
   benchmarks' shapes the slot-only update cost 390 to 665 host instructions more per change than the reaction.
-- `Edges` lives in `sim::signal`, held by the model. Why: subscriptions held by the framework would change `Connect`
+- `Edges` lives in `sim::signal`, held by the model. Why: subscriptions held by the framework would change `Consumer`
   and loop per change.
 - A run an access ended returns early, with `Progress::cycles` less than its budget. Why: the engine knows no agenda.
 - `Bus`'s `PartialEq` leaves out the run's end and its flags. Why: they belong to the run, not to the chip, and runs

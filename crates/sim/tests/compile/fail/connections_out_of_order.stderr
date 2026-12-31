@@ -1,4 +1,4 @@
-error[E0080]: evaluation panicked: a chip's connections are in the order of their producers' bases, the producers with no target first
+error[E0080]: evaluation panicked: a chip's connections are in the order of their producers: no model, a target's by its base, a name
  --> $RUST/core/src/panic.rs
   |
   |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
@@ -8,7 +8,7 @@ error[E0080]: evaluation panicked: a chip's connections are in the order of thei
   |
   | /             assert!(
   | |                 last <= rank,
-  | |                 "a chip's connections are in the order of their producers' bases, the producers with no target first"
+  | |                 "a chip's connections are in the order of their producers: no model, a target's by its base, a name"
   | |             );
   | |_____________- in this macro invocation
 
@@ -19,24 +19,18 @@ note: erroneous constant encountered
   |                 ^^^^^^^^^^^^^^^^
 
 note: the above error was encountered while instantiating `fn sim::memory::Bus::<Producers>::new`
-  --> tests/compile/fail/connections_out_of_order.rs:60:13
+  --> tests/compile/fail/connections_out_of_order.rs:69:13
    |
-60 |     let _ = Bus::<Producers>::new(state.clone());
+69 |     let _ = Bus::<Producers>::new(state.clone());
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/memory.rs
   |
-  |         Some(_) => All::<C>::WIRING.from[consumer_of::<C>(W::TO).0 as usize],
-  |                    ^^^^^^^^^^^^^^^^
+  |     let wiring = All::<C>::WIRING;
+  |                  ^^^^^^^^^^^^^^^^
 
-note: erroneous constant encountered
- --> src/memory.rs
-  |
-  |     let from = Consumer::<C, W>::FROM;
-  |                ^^^^^^^^^^^^^^^^^^^^^^
-
-error[E0080]: evaluation panicked: a chip's connections are in the order of their producers' bases, the producers with no target first
+error[E0080]: evaluation panicked: a chip's connections are in the order of their producers: no model, a target's by its base, a name
  --> $RUST/core/src/panic.rs
   |
   |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
@@ -46,12 +40,32 @@ error[E0080]: evaluation panicked: a chip's connections are in the order of thei
   |
   | /             assert!(
   | |                 last <= rank,
-  | |                 "a chip's connections are in the order of their producers' bases, the producers with no target first"
+  | |                 "a chip's connections are in the order of their producers: no model, a target's by its base, a name"
   | |             );
   | |_____________- in this macro invocation
 
 note: the above error was encountered while instantiating `fn sim::memory::Bus::<HostLast>::new`
-  --> tests/compile/fail/connections_out_of_order.rs:61:13
+  --> tests/compile/fail/connections_out_of_order.rs:70:13
    |
-61 |     let _ = Bus::<HostLast>::new(state);
-   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+70 |     let _ = Bus::<HostLast>::new(state.clone());
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0080]: evaluation panicked: a chip's connections are in the order of their producers: no model, a target's by its base, a name
+ --> $RUST/core/src/panic.rs
+  |
+  |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim::memory::All::<TwoTargets>::WIRING` failed here
+  |
+ ::: src/memory.rs
+  |
+  | /             assert!(
+  | |                 last <= rank,
+  | |                 "a chip's connections are in the order of their producers: no model, a target's by its base, a name"
+  | |             );
+  | |_____________- in this macro invocation
+
+note: the above error was encountered while instantiating `fn sim::memory::Bus::<TwoTargets>::new`
+  --> tests/compile/fail/connections_out_of_order.rs:71:13
+   |
+71 |     let _ = Bus::<TwoTargets>::new(state);
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

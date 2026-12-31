@@ -1,16 +1,22 @@
 error[E0080]: evaluation panicked: a target has at most one model or master
+ --> src/memory.rs
+  |
+  |             table = table.with_master(C::TARGETS, masters[k - models.len()].target, k);
+  |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim::memory::All::<Lone>::MODELS` failed inside this call
+  |
+note: inside `sim::memory::Models::with_master::<Ram<4>>`
  --> $RUST/core/src/panic.rs
   |
   |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
-  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim::memory::All::<Lone>::MODELS` failed here
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the failure occurred here
   |
  ::: src/memory.rs
   |
-  | /             assert!(
-  | |                 table.of_target[index] == NO_MODEL,
-  | |                 "a target has at most one model or master"
-  | |             );
-  | |_____________- in this macro invocation
+  | /         assert!(
+  | |             self.of_target[index] == NO_MODEL,
+  | |             "a target has at most one model or master"
+  | |         );
+  | |_________- in this macro invocation
 
 note: erroneous constant encountered
  --> src/memory.rs
@@ -23,9 +29,3 @@ note: the above error was encountered while instantiating `fn sim::memory::Bus::
    |
 21 |     let _ = Bus::<Lone>::new(Ram);
    |             ^^^^^^^^^^^^^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/memory.rs
-  |
-  |     let models = All::<C>::MODELS;
-  |                  ^^^^^^^^^^^^^^^^

@@ -9,7 +9,7 @@
 use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Chip, Counted, MemoryView, Model, Shape, Target, View,
 };
-use sim::signal::Edges;
+use sim::signal::{Digital, Edges};
 use sim::time::{Clock, Freq, Instant};
 use sim_arch_armv8m::Armv8m;
 use sim_engine::Translator;
@@ -72,10 +72,7 @@ impl Chip for Board {
             write: |_, _, _, _| Ok(()),
         },
     ];
-    const MODELS: &'static [Model<Edges>] = &[Model {
-        target: COUNTER,
-        wake: |_, _, _| {},
-    }];
+    const MODELS: &'static [Model<Edges>] = &[Model::at(&[COUNTER], |_, _, _| {})];
     const COUNTS: &'static [Counted<Edges>] = &[Counted {
         target: COUNTER,
         edges: |edges| edges,
@@ -90,7 +87,7 @@ fn a_count_at_twice_the_core_s_clock_is_that_of_each_load_s_first_edge() {
     const { assert!(Bus::<Board>::reads_by_call::<2>()) };
     let freq = Freq::from_hz(320_000_000).expect("a frequency");
     let zero = Instant::from_ps(0);
-    let mut bus = Bus::<Board>::new(Edges::new(Clock::new(freq, zero), zero));
+    let mut bus = Bus::<Board>::new(Edges::new(Digital::clock(Clock::new(freq, zero)), zero));
     let program = [0x2001, 0x6811, 0x6813, 0x6814, 0x6815, B_SELF];
     let bytes = program.map(u16::to_le_bytes).concat();
     bus.view_mut(CODE).expect("the flash has bytes")[..bytes.len()].copy_from_slice(&bytes);

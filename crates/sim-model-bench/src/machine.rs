@@ -24,7 +24,7 @@
 //! Each bench peripheral is a [`MemoryView`] with a target of its own at its slot, so no access decodes its peripheral
 //! from the offset. A target that took the window's offset and decoded it kept that decode on every access's path, and
 //! pushes on the word writes (specs/planned/memory-access/route.md at `53b89502d`, "The bench machine"). A connection,
-//! too, names its producer and consumer by target base, and a slot of the agenda belongs to one model. `Chip::MODELS`
+//! too, names the models of its ends by target base, and a slot of the agenda belongs to one model. `Chip::MODELS`
 //! holds the four timers, the converter, the two `BenchFifo`s, and the three `BenchCounter`s, and `Chip::MASTERS`
 //! `BenchDma`; `CLK` acts only in callbacks and reactions, and `BenchFlag` and the `BenchPort`s only in callbacks, so
 //! they have no slot of the agenda. An empty slot of the window holds no target, so the route answers a
@@ -49,18 +49,18 @@
 use core::marker::PhantomData;
 
 use sim::memory::{
-    Access, BusFault, Chip, Connect, Connection, Counted, Interceptor, Master, Model, Shape,
-    Target, View,
+    Access, BusFault, Chip, Connection, Consumer, Counted, Interceptor, Master, Model, ModelId,
+    Producer, Shape, Target, View,
 };
-use sim::signal::{Change, Input, Level, Output, Pulses};
-use sim::time::{Clock, Freq, Instant};
+use sim::signal::{Change, Digital, Input, Outputs};
+use sim::time::{Freq, Instant};
 use sim_arch_armv8m::Fpu;
-use sim_model_cortex_m::{CortexMChip, Interrupt, Line, Lines};
+use sim_model_cortex_m::{CortexMChip, Line, Lines};
 
 use crate::board::{
     ADC, BENCH_PERIPHERALS, BenchCounter, BenchDma, BenchFlag, BenchPort, Board, BoardEvents, CLK,
     COUNTER, ClockBlock, Converter, DMA, DmaEvents, FIFO, FILLED_SLOTS, FLAG, FifoEnd, PORT, TIM,
-    Timer,
+    Timer, clock_block, counter, dma, fifo, timer,
 };
 use crate::cpu_only::{CpuOnly, FLASH, FLASH_SIZE, SRAM, SRAM_SIZE, TestMachine};
 use crate::memory::{Absent, Flash, Ram};
@@ -84,8 +84,9 @@ use crate::memory::{Absent, Flash, Ram};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BenchMachine {
     memories: CpuOnly,
-    /// The core's interrupt lines.
-    lines: Lines,
+    /// The core's interrupt lines, about 100 KB: on the heap, since an unoptimized build copies a machine that is moved
+    /// through a test's stack.
+    lines: Box<Lines>,
     pub(crate) board: Board,
 }
 
@@ -326,11 +327,11 @@ impl<const N: usize> TimerTarget<N> {
         },
     };
 
+    /// The bases of the timer's model: a constant of its own, since `&[TIM_BASE[N]]` in the call is no `'static` one.
+    const BASES: &'static [u32] = &[TIM_BASE[N]];
     /// The timer's model: its slot, and its wake-up.
-    const MODEL: Model<BenchMachine> = Model {
-        target: TIM_BASE[N],
-        wake: |m, view, at| m.board.tim[N].wake(view, at),
-    };
+    const MODEL: Model<BenchMachine> =
+        Model::at(Self::BASES, |m, view, at| m.board.tim[N].wake(view, at));
 
     /// The count that a read of the timer's `CNT` asks: its source's edges.
     const COUNT: Counted<BenchMachine> = Counted {
@@ -367,10 +368,10 @@ impl<const N: usize> CounterTarget<N> {
         },
     };
 
-    const MODEL: Model<BenchMachine> = Model {
-        target: COUNTER_BASE[N],
-        wake: |m, view, at| m.board.counter[N].wake(view, at),
-    };
+    /// The bases of the counter's model: a constant of its own, since `&[COUNTER_BASE[N]]` in the call is no `'static` one.
+    const BASES: &'static [u32] = &[COUNTER_BASE[N]];
+    const MODEL: Model<BenchMachine> =
+        Model::at(Self::BASES, |m, view, at| m.board.counter[N].wake(view, at));
 
     const COUNT: Counted<BenchMachine> = Counted {
         target: COUNTER_BASE[N],
@@ -394,10 +395,10 @@ impl<const N: usize> FifoTarget<N> {
         },
     };
 
-    const MODEL: Model<BenchMachine> = Model {
-        target: FIFO_BASE[N],
-        wake: |m, view, at| m.board.fifo.wake(N, view, at),
-    };
+    /// The bases of the end's model: a constant of its own, since `&[FIFO_BASE[N]]` in the call is no `'static` one.
+    const BASES: &'static [u32] = &[FIFO_BASE[N]];
+    const MODEL: Model<BenchMachine> =
+        Model::at(Self::BASES, |m, view, at| m.board.fifo.wake(N, view, at));
 }
 
 /// The read of `BenchFlag`'s target, built into each access.
@@ -524,192 +525,195 @@ pub(crate) const MEMORIES: [(u32, u32); 2] = {
     ]
 };
 
+/// The outputs of `TIMn`.
+struct Tim<const N: usize>;
+
+impl<C: Chip<State = BenchMachine>, const N: usize> Producer<C> for Tim<N> {
+    type Outputs = Outputs<Digital, 4>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(TIM_BASE[N]));
+    const OUTPUTS: fn(&mut BenchMachine) -> &mut Self::Outputs = |m| &mut m.board.tim[N].outs;
+}
+
+/// The outputs of the clock block.
+struct Clk;
+
+impl<C: Chip<State = BenchMachine>> Producer<C> for Clk {
+    type Outputs = Outputs<Digital, 5>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(CLK_BASE));
+    const OUTPUTS: fn(&mut BenchMachine) -> &mut Self::Outputs = |m| &mut m.board.clk.outs;
+}
+
+/// The outputs of the `BenchCounter` `N`.
+struct Counter<const N: usize>;
+
+impl<C: Chip<State = BenchMachine>, const N: usize> Producer<C> for Counter<N> {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(COUNTER_BASE[N]));
+    const OUTPUTS: fn(&mut BenchMachine) -> &mut Self::Outputs = |m| &mut m.board.counter[N].outs;
+}
+
+/// The outputs of the `BenchFifo` `N`, an end of the one model of both.
+struct Fifo<const N: usize>;
+
+impl<C: Chip<State = BenchMachine>, const N: usize> Producer<C> for Fifo<N> {
+    type Outputs = Outputs<Digital, 4>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(FIFO_BASE[N]));
+    const OUTPUTS: fn(&mut BenchMachine) -> &mut Self::Outputs = |m| &mut m.board.fifo.ends[N].outs;
+}
+
+/// The outputs of `BenchDma`.
+struct Dma;
+
+impl<C: Chip<State = BenchMachine>> Producer<C> for Dma {
+    type Outputs = Outputs<Digital, { dma::LINES }>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(DMA_BASE));
+    const OUTPUTS: fn(&mut BenchMachine) -> &mut Self::Outputs = |m| &mut m.board.dma.outs;
+}
+
 /// `TIMn`'s update into `TIMn+1`'s trigger: with `EN` and `TRGEN`, a start.
 struct Trigger<const N: usize>;
 
-impl<C: Chip<State = BenchMachine>, const N: usize> Connect<C> for Trigger<N> {
-    type Value = Pulses;
-    const FROM: Option<u32> = Some(TIM_BASE[N]);
-    const TO: Option<u32> = Some(TIM_BASE[N + 1]);
-    const OUTPUT: fn(&BenchMachine) -> &Output<Pulses> = |m| &m.board.tim[N].update;
-    const INPUT: fn(&mut BenchMachine) -> &mut Input<Pulses> = |m| &mut m.board.tim[N + 1].trigger;
-    const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Pulses>) =
+impl<C: Chip<State = BenchMachine>, const N: usize> Consumer<C> for Trigger<N> {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(TIM_BASE[N + 1]));
+    const INPUT: fn(&mut BenchMachine) -> &mut Input<Digital> = |m| &mut m.board.tim[N + 1].trigger;
+    const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Digital>) =
         |m, view, change| m.board.tim[N + 1].on_trigger(view, change);
 }
 
 /// `TIMn`'s output into `TIMn+1`'s edge: with `CAPSEL` 2, a capture.
 struct Edge<const N: usize>;
 
-impl<C: Chip<State = BenchMachine>, const N: usize> Connect<C> for Edge<N> {
-    type Value = Level;
-    const FROM: Option<u32> = Some(TIM_BASE[N]);
-    const TO: Option<u32> = Some(TIM_BASE[N + 1]);
-    const OUTPUT: fn(&BenchMachine) -> &Output<Level> = |m| &m.board.tim[N].output;
-    const INPUT: fn(&mut BenchMachine) -> &mut Input<Level> = |m| &mut m.board.tim[N + 1].edge;
-    const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Level>) =
+impl<C: Chip<State = BenchMachine>, const N: usize> Consumer<C> for Edge<N> {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(TIM_BASE[N + 1]));
+    const INPUT: fn(&mut BenchMachine) -> &mut Input<Digital> = |m| &mut m.board.tim[N + 1].edge;
+    const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Digital>) =
         |m, _, change| m.board.tim[N + 1].on_edge(change);
 }
 
 /// `TIMn`'s update on the bus clock into the clock block: the overrun check.
 struct BusUpdate<const N: usize>;
 
-impl<C: Chip<State = BenchMachine>, const N: usize> Connect<C> for BusUpdate<N> {
-    type Value = Pulses;
-    const FROM: Option<u32> = Some(TIM_BASE[N]);
-    const TO: Option<u32> = Some(CLK_BASE);
-    const OUTPUT: fn(&BenchMachine) -> &Output<Pulses> = |m| &m.board.tim[N].bus_update;
-    const INPUT: fn(&mut BenchMachine) -> &mut Input<Pulses> = |m| &mut m.board.clk.bus_updates[N];
-    const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Pulses>) =
+impl<C: Chip<State = BenchMachine>, const N: usize> Consumer<C> for BusUpdate<N> {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(CLK_BASE));
+    const INPUT: fn(&mut BenchMachine) -> &mut Input<Digital> = |m| &mut m.board.clk.bus_updates[N];
+    const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Digital>) =
         |m, _, change| m.board.clk.on_bus_update(change);
 }
 
 /// `TIM0`'s update into the converter: in mode 1, a conversion.
 struct AdcTrigger;
 
-impl<C: Chip<State = BenchMachine>> Connect<C> for AdcTrigger {
-    type Value = Pulses;
-    const FROM: Option<u32> = Some(TIM_BASE[0]);
-    const TO: Option<u32> = Some(ADC_BASE);
-    const OUTPUT: fn(&BenchMachine) -> &Output<Pulses> = |m| &m.board.tim[0].update;
-    const INPUT: fn(&mut BenchMachine) -> &mut Input<Pulses> = |m| &mut m.board.adc.trigger;
-    const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Pulses>) =
+impl<C: Chip<State = BenchMachine>> Consumer<C> for AdcTrigger {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(ADC_BASE));
+    const INPUT: fn(&mut BenchMachine) -> &mut Input<Digital> = |m| &mut m.board.adc.trigger;
+    const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Digital>) =
         |m, view, change| m.board.adc.on_trigger(view, change);
 }
 
 /// `TIM0`'s start into the converter: the instant mode 1's input is timed from; no reaction, the input holds it.
 struct AdcOrigin;
 
-impl<C: Chip<State = BenchMachine>> Connect<C> for AdcOrigin {
-    type Value = Pulses;
-    const FROM: Option<u32> = Some(TIM_BASE[0]);
-    const TO: Option<u32> = Some(ADC_BASE);
-    const OUTPUT: fn(&BenchMachine) -> &Output<Pulses> = |m| &m.board.tim[0].start;
-    const INPUT: fn(&mut BenchMachine) -> &mut Input<Pulses> = |m| &mut m.board.adc.origin;
+impl<C: Chip<State = BenchMachine>> Consumer<C> for AdcOrigin {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(ADC_BASE));
+    const INPUT: fn(&mut BenchMachine) -> &mut Input<Digital> = |m| &mut m.board.adc.origin;
 }
 
 /// `TIM3`'s update into the clock block: a pending write's switch.
 struct Switch;
 
-impl<C: Chip<State = BenchMachine>> Connect<C> for Switch {
-    type Value = Pulses;
-    const FROM: Option<u32> = Some(TIM_BASE[3]);
-    const TO: Option<u32> = Some(CLK_BASE);
-    const OUTPUT: fn(&BenchMachine) -> &Output<Pulses> = |m| &m.board.tim[3].update;
-    const INPUT: fn(&mut BenchMachine) -> &mut Input<Pulses> = |m| &mut m.board.clk.switch;
-    const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Pulses>) =
+impl<C: Chip<State = BenchMachine>> Consumer<C> for Switch {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(CLK_BASE));
+    const INPUT: fn(&mut BenchMachine) -> &mut Input<Digital> = |m| &mut m.board.clk.switch;
+    const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Digital>) =
         |m, _, change| m.board.clk.on_switch(change);
 }
 
 /// The bus clock into `TIMn`: on `CKSEL` 3, the edges after a switch on the new clock.
 struct BusClock<const N: usize>;
 
-impl<C: Chip<State = BenchMachine>, const N: usize> Connect<C> for BusClock<N> {
-    type Value = Clock;
-    const FROM: Option<u32> = Some(CLK_BASE);
-    const TO: Option<u32> = Some(TIM_BASE[N]);
-    const OUTPUT: fn(&BenchMachine) -> &Output<Clock> = |m| &m.board.clk.bus;
-    const INPUT: fn(&mut BenchMachine) -> &mut Input<Clock> = |m| &mut m.board.tim[N].bus;
-    const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Clock>) =
+impl<C: Chip<State = BenchMachine>, const N: usize> Consumer<C> for BusClock<N> {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(TIM_BASE[N]));
+    const INPUT: fn(&mut BenchMachine) -> &mut Input<Digital> = |m| &mut m.board.tim[N].bus;
+    const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Digital>) =
         |m, view, change| m.board.tim[N].on_bus(view, change);
 }
 
 /// `ENR`'s bit into `TIMn`'s gate; no reaction, the timer's callbacks read the input.
 struct Gate<const N: usize>;
 
-impl<C: Chip<State = BenchMachine>, const N: usize> Connect<C> for Gate<N> {
-    type Value = Level;
-    const FROM: Option<u32> = Some(CLK_BASE);
-    const TO: Option<u32> = Some(TIM_BASE[N]);
-    const OUTPUT: fn(&BenchMachine) -> &Output<Level> = |m| &m.board.clk.enr_out[N];
-    const INPUT: fn(&mut BenchMachine) -> &mut Input<Level> = |m| &mut m.board.tim[N].gate;
+impl<C: Chip<State = BenchMachine>, const N: usize> Consumer<C> for Gate<N> {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(TIM_BASE[N]));
+    const INPUT: fn(&mut BenchMachine) -> &mut Input<Digital> = |m| &mut m.board.tim[N].gate;
 }
 
 /// A counter's reload into `BenchDma`: a request.
 struct Wrap<const N: usize>;
 
-impl<C: Chip<State = BenchMachine>, const N: usize> Connect<C> for Wrap<N> {
-    type Value = Pulses;
-    const FROM: Option<u32> = Some(COUNTER_BASE[N]);
-    const TO: Option<u32> = Some(DMA_BASE);
-    const OUTPUT: fn(&BenchMachine) -> &Output<Pulses> = |m| &m.board.counter[N].wrap;
-    const INPUT: fn(&mut BenchMachine) -> &mut Input<Pulses> = |m| &mut m.board.dma.wraps[N];
-    const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Pulses>) =
+impl<C: Chip<State = BenchMachine>, const N: usize> Consumer<C> for Wrap<N> {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(DMA_BASE));
+    const INPUT: fn(&mut BenchMachine) -> &mut Input<Digital> = |m| &mut m.board.dma.wraps[N];
+    const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Digital>) =
         |m, view, change| m.board.dma.on_wrap(N, view, change);
 }
 
 /// Whether a channel of `BenchDma` listens, into the counter: the reloads are events, or not.
 struct Listens<const N: usize>;
 
-impl<C: Chip<State = BenchMachine>, const N: usize> Connect<C> for Listens<N> {
-    type Value = Level;
-    const FROM: Option<u32> = Some(DMA_BASE);
-    const TO: Option<u32> = Some(COUNTER_BASE[N]);
-    const OUTPUT: fn(&BenchMachine) -> &Output<Level> = |m| &m.board.dma.listens[N];
-    const INPUT: fn(&mut BenchMachine) -> &mut Input<Level> = |m| &mut m.board.counter[N].listened;
-    const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Level>) =
+impl<C: Chip<State = BenchMachine>, const N: usize> Consumer<C> for Listens<N> {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(COUNTER_BASE[N]));
+    const INPUT: fn(&mut BenchMachine) -> &mut Input<Digital> =
+        |m| &mut m.board.counter[N].listened;
+    const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Digital>) =
         |m, view, change| m.board.counter[N].on_listened(view, change.at);
 }
 
 /// A `BenchFifo`'s "holds an item" into `BenchDma`: a request.
 struct Item<const N: usize>;
 
-impl<C: Chip<State = BenchMachine>, const N: usize> Connect<C> for Item<N> {
-    type Value = Level;
-    const FROM: Option<u32> = Some(FIFO_BASE[N]);
-    const TO: Option<u32> = Some(DMA_BASE);
-    const OUTPUT: fn(&BenchMachine) -> &Output<Level> = |m| &m.board.fifo.ends[N].item;
-    const INPUT: fn(&mut BenchMachine) -> &mut Input<Level> = |m| &mut m.board.dma.levels[N];
-    const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Level>) =
+impl<C: Chip<State = BenchMachine>, const N: usize> Consumer<C> for Item<N> {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(DMA_BASE));
+    const INPUT: fn(&mut BenchMachine) -> &mut Input<Digital> = |m| &mut m.board.dma.levels[N];
+    const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Digital>) =
         |m, view, change| m.board.dma.on_level(N, view, change);
 }
 
 /// Its "has a free place" into `BenchDma`: a request.
 struct Place<const N: usize>;
 
-impl<C: Chip<State = BenchMachine>, const N: usize> Connect<C> for Place<N> {
-    type Value = Level;
-    const FROM: Option<u32> = Some(FIFO_BASE[N]);
-    const TO: Option<u32> = Some(DMA_BASE);
-    const OUTPUT: fn(&BenchMachine) -> &Output<Level> = |m| &m.board.fifo.ends[N].place;
-    const INPUT: fn(&mut BenchMachine) -> &mut Input<Level> = |m| &mut m.board.dma.levels[2 + N];
-    const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Level>) =
+impl<C: Chip<State = BenchMachine>, const N: usize> Consumer<C> for Place<N> {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(DMA_BASE));
+    const INPUT: fn(&mut BenchMachine) -> &mut Input<Digital> = |m| &mut m.board.dma.levels[2 + N];
+    const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Digital>) =
         |m, view, change| m.board.dma.on_level(2 + N, view, change);
 }
 
 /// An item sent into the wire's other end: that end's slot, set anew.
 struct Sent<const N: usize>;
 
-impl<C: Chip<State = BenchMachine>, const N: usize> Connect<C> for Sent<N> {
-    type Value = Pulses;
-    const FROM: Option<u32> = Some(FIFO_BASE[N]);
-    const TO: Option<u32> = Some(FIFO_BASE[1 - N]);
-    const OUTPUT: fn(&BenchMachine) -> &Output<Pulses> = |m| &m.board.fifo.ends[N].sends;
-    const INPUT: fn(&mut BenchMachine) -> &mut Input<Pulses> =
+impl<C: Chip<State = BenchMachine>, const N: usize> Consumer<C> for Sent<N> {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(FIFO_BASE[1 - N]));
+    const INPUT: fn(&mut BenchMachine) -> &mut Input<Digital> =
         |m| &mut m.board.fifo.ends[1 - N].sent_to;
-    const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Pulses>) =
+    const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Digital>) =
         |m, view, change| m.board.fifo.wake(1 - N, view, change.at);
 }
 
-/// The interrupt of the board's line 0.
+/// The interrupt of the board's line 0. The lines 0 to 8 are `BenchDma`'s channels and its 2D unit, line 9 is the idle
+/// event of `BenchFifo` 1.
 const FIRST_LINE: u16 = 100;
-
-/// The board's line `N`, from 0 to 8: `BenchDma`'s channel `N`, or its 2D unit.
-struct DmaLine<const N: u16>;
-
-impl<C: CortexMChip<State = BenchMachine>, const N: u16> Interrupt<C> for DmaLine<N> {
-    const NUMBER: u16 = FIRST_LINE + N;
-    const FROM: Option<u32> = Some(DMA_BASE);
-    const OUTPUT: fn(&BenchMachine) -> &Output<Level> = |m| &m.board.dma.lines[N as usize];
-}
-
-/// The board's line 9: the idle event of `BenchFifo` 1.
-struct IdleLine;
-
-impl<C: CortexMChip<State = BenchMachine>> Interrupt<C> for IdleLine {
-    const NUMBER: u16 = FIRST_LINE + 9;
-    const FROM: Option<u32> = Some(FIFO_BASE[1]);
-    const OUTPUT: fn(&BenchMachine) -> &Output<Level> = |m| &m.board.fifo.ends[1].idle;
-}
 
 /// The connections of a chip of the bench machine's state: the 43, in the order of their producers' bases
 /// (specs/architecture/bench-board.md, "The connections").
@@ -717,49 +721,49 @@ struct Wiring<C>(PhantomData<C>);
 
 impl<C: CortexMChip<State = BenchMachine>> Wiring<C> {
     const ALL: [Connection<C>; 43] = [
-        Connection::of::<Wrap<0>>(),
-        Connection::of::<Item<0>>(),
-        Connection::of::<Place<0>>(),
-        Connection::of::<Sent<0>>(),
-        Connection::of::<Trigger<0>>(),
-        Connection::of::<AdcTrigger>(),
-        Connection::of::<AdcOrigin>(),
-        Connection::of::<Edge<0>>(),
-        Connection::of::<BusUpdate<0>>(),
-        Connection::of::<Trigger<1>>(),
-        Connection::of::<Edge<1>>(),
-        Connection::of::<BusUpdate<1>>(),
-        Connection::of::<Trigger<2>>(),
-        Connection::of::<Edge<2>>(),
-        Connection::of::<BusUpdate<2>>(),
-        Connection::of::<BusUpdate<3>>(),
-        Connection::of::<Switch>(),
-        Connection::of::<BusClock<0>>(),
-        Connection::of::<BusClock<1>>(),
-        Connection::of::<BusClock<2>>(),
-        Connection::of::<BusClock<3>>(),
-        Connection::of::<Gate<0>>(),
-        Connection::of::<Gate<1>>(),
-        Connection::of::<Gate<2>>(),
-        Connection::of::<Gate<3>>(),
-        Connection::of::<Line<DmaLine<0>>>(),
-        Connection::of::<Line<DmaLine<1>>>(),
-        Connection::of::<Line<DmaLine<2>>>(),
-        Connection::of::<Line<DmaLine<3>>>(),
-        Connection::of::<Line<DmaLine<4>>>(),
-        Connection::of::<Line<DmaLine<5>>>(),
-        Connection::of::<Line<DmaLine<6>>>(),
-        Connection::of::<Line<DmaLine<7>>>(),
-        Connection::of::<Line<DmaLine<8>>>(),
-        Connection::of::<Listens<0>>(),
-        Connection::of::<Listens<1>>(),
-        Connection::of::<Listens<2>>(),
-        Connection::of::<Item<1>>(),
-        Connection::of::<Place<1>>(),
-        Connection::of::<Sent<1>>(),
-        Connection::of::<Line<IdleLine>>(),
-        Connection::of::<Wrap<1>>(),
-        Connection::of::<Wrap<2>>(),
+        Connection::of::<Counter<0>, { counter::WRAP }, Wrap<0>>(),
+        Connection::of::<Fifo<0>, { fifo::ITEM }, Item<0>>(),
+        Connection::of::<Fifo<0>, { fifo::PLACE }, Place<0>>(),
+        Connection::of::<Fifo<0>, { fifo::SENDS }, Sent<0>>(),
+        Connection::of::<Tim<0>, { timer::UPDATE }, Trigger<0>>(),
+        Connection::of::<Tim<0>, { timer::UPDATE }, AdcTrigger>(),
+        Connection::of::<Tim<0>, { timer::START }, AdcOrigin>(),
+        Connection::of::<Tim<0>, { timer::OUTPUT }, Edge<0>>(),
+        Connection::of::<Tim<0>, { timer::BUS_UPDATE }, BusUpdate<0>>(),
+        Connection::of::<Tim<1>, { timer::UPDATE }, Trigger<1>>(),
+        Connection::of::<Tim<1>, { timer::OUTPUT }, Edge<1>>(),
+        Connection::of::<Tim<1>, { timer::BUS_UPDATE }, BusUpdate<1>>(),
+        Connection::of::<Tim<2>, { timer::UPDATE }, Trigger<2>>(),
+        Connection::of::<Tim<2>, { timer::OUTPUT }, Edge<2>>(),
+        Connection::of::<Tim<2>, { timer::BUS_UPDATE }, BusUpdate<2>>(),
+        Connection::of::<Tim<3>, { timer::BUS_UPDATE }, BusUpdate<3>>(),
+        Connection::of::<Tim<3>, { timer::UPDATE }, Switch>(),
+        Connection::of::<Clk, { clock_block::BUS }, BusClock<0>>(),
+        Connection::of::<Clk, { clock_block::BUS }, BusClock<1>>(),
+        Connection::of::<Clk, { clock_block::BUS }, BusClock<2>>(),
+        Connection::of::<Clk, { clock_block::BUS }, BusClock<3>>(),
+        Connection::of::<Clk, { clock_block::ENR0 }, Gate<0>>(),
+        Connection::of::<Clk, { clock_block::ENR0 + 1 }, Gate<1>>(),
+        Connection::of::<Clk, { clock_block::ENR0 + 2 }, Gate<2>>(),
+        Connection::of::<Clk, { clock_block::ENR0 + 3 }, Gate<3>>(),
+        Connection::of::<Dma, { dma::LINE0 }, Line<{ FIRST_LINE }>>(),
+        Connection::of::<Dma, { dma::LINE0 + 1 }, Line<{ FIRST_LINE + 1 }>>(),
+        Connection::of::<Dma, { dma::LINE0 + 2 }, Line<{ FIRST_LINE + 2 }>>(),
+        Connection::of::<Dma, { dma::LINE0 + 3 }, Line<{ FIRST_LINE + 3 }>>(),
+        Connection::of::<Dma, { dma::LINE0 + 4 }, Line<{ FIRST_LINE + 4 }>>(),
+        Connection::of::<Dma, { dma::LINE0 + 5 }, Line<{ FIRST_LINE + 5 }>>(),
+        Connection::of::<Dma, { dma::LINE0 + 6 }, Line<{ FIRST_LINE + 6 }>>(),
+        Connection::of::<Dma, { dma::LINE0 + 7 }, Line<{ FIRST_LINE + 7 }>>(),
+        Connection::of::<Dma, { dma::LINE0 + 8 }, Line<{ FIRST_LINE + 8 }>>(),
+        Connection::of::<Dma, { dma::LISTENS }, Listens<0>>(),
+        Connection::of::<Dma, { dma::LISTENS + 1 }, Listens<1>>(),
+        Connection::of::<Dma, { dma::LISTENS + 2 }, Listens<2>>(),
+        Connection::of::<Fifo<1>, { fifo::ITEM }, Item<1>>(),
+        Connection::of::<Fifo<1>, { fifo::PLACE }, Place<1>>(),
+        Connection::of::<Fifo<1>, { fifo::SENDS }, Sent<1>>(),
+        Connection::of::<Fifo<1>, { fifo::IDLE_LINE }, Line<{ FIRST_LINE + 9 }>>(),
+        Connection::of::<Counter<1>, { counter::WRAP }, Wrap<1>>(),
+        Connection::of::<Counter<2>, { counter::WRAP }, Wrap<2>>(),
     ];
 }
 
@@ -770,10 +774,7 @@ const MODELS: [Model<BenchMachine>; 10] = [
     TimerTarget::<1>::MODEL,
     TimerTarget::<2>::MODEL,
     TimerTarget::<3>::MODEL,
-    Model {
-        target: ADC_BASE,
-        wake: |m, view, at| m.board.adc.wake(view, at),
-    },
+    Model::at(&[ADC_BASE], |m, view, at| m.board.adc.wake(view, at)),
     FifoTarget::<0>::MODEL,
     FifoTarget::<1>::MODEL,
     CounterTarget::<0>::MODEL,
@@ -820,49 +821,49 @@ impl Chip for Swapped {
     type State = BenchMachine;
     const TARGETS: &'static [Target<BenchMachine>] = &DESCRIPTION;
     const CONNECTIONS: &'static [Connection<Self>] = &[
-        Connection::of::<Wrap<0>>(),
-        Connection::of::<Sent<0>>(),
-        Connection::of::<Place<0>>(),
-        Connection::of::<Item<0>>(),
-        Connection::of::<BusUpdate<0>>(),
-        Connection::of::<Edge<0>>(),
-        Connection::of::<AdcOrigin>(),
-        Connection::of::<AdcTrigger>(),
-        Connection::of::<Trigger<0>>(),
-        Connection::of::<BusUpdate<1>>(),
-        Connection::of::<Edge<1>>(),
-        Connection::of::<Trigger<1>>(),
-        Connection::of::<BusUpdate<2>>(),
-        Connection::of::<Edge<2>>(),
-        Connection::of::<Trigger<2>>(),
-        Connection::of::<Switch>(),
-        Connection::of::<BusUpdate<3>>(),
-        Connection::of::<Gate<3>>(),
-        Connection::of::<Gate<2>>(),
-        Connection::of::<Gate<1>>(),
-        Connection::of::<Gate<0>>(),
-        Connection::of::<BusClock<3>>(),
-        Connection::of::<BusClock<2>>(),
-        Connection::of::<BusClock<1>>(),
-        Connection::of::<BusClock<0>>(),
-        Connection::of::<Listens<2>>(),
-        Connection::of::<Listens<1>>(),
-        Connection::of::<Listens<0>>(),
-        Connection::of::<Line<DmaLine<8>>>(),
-        Connection::of::<Line<DmaLine<7>>>(),
-        Connection::of::<Line<DmaLine<6>>>(),
-        Connection::of::<Line<DmaLine<5>>>(),
-        Connection::of::<Line<DmaLine<4>>>(),
-        Connection::of::<Line<DmaLine<3>>>(),
-        Connection::of::<Line<DmaLine<2>>>(),
-        Connection::of::<Line<DmaLine<1>>>(),
-        Connection::of::<Line<DmaLine<0>>>(),
-        Connection::of::<Line<IdleLine>>(),
-        Connection::of::<Sent<1>>(),
-        Connection::of::<Place<1>>(),
-        Connection::of::<Item<1>>(),
-        Connection::of::<Wrap<1>>(),
-        Connection::of::<Wrap<2>>(),
+        Connection::of::<Counter<0>, { counter::WRAP }, Wrap<0>>(),
+        Connection::of::<Fifo<0>, { fifo::SENDS }, Sent<0>>(),
+        Connection::of::<Fifo<0>, { fifo::PLACE }, Place<0>>(),
+        Connection::of::<Fifo<0>, { fifo::ITEM }, Item<0>>(),
+        Connection::of::<Tim<0>, { timer::BUS_UPDATE }, BusUpdate<0>>(),
+        Connection::of::<Tim<0>, { timer::OUTPUT }, Edge<0>>(),
+        Connection::of::<Tim<0>, { timer::START }, AdcOrigin>(),
+        Connection::of::<Tim<0>, { timer::UPDATE }, AdcTrigger>(),
+        Connection::of::<Tim<0>, { timer::UPDATE }, Trigger<0>>(),
+        Connection::of::<Tim<1>, { timer::BUS_UPDATE }, BusUpdate<1>>(),
+        Connection::of::<Tim<1>, { timer::OUTPUT }, Edge<1>>(),
+        Connection::of::<Tim<1>, { timer::UPDATE }, Trigger<1>>(),
+        Connection::of::<Tim<2>, { timer::BUS_UPDATE }, BusUpdate<2>>(),
+        Connection::of::<Tim<2>, { timer::OUTPUT }, Edge<2>>(),
+        Connection::of::<Tim<2>, { timer::UPDATE }, Trigger<2>>(),
+        Connection::of::<Tim<3>, { timer::UPDATE }, Switch>(),
+        Connection::of::<Tim<3>, { timer::BUS_UPDATE }, BusUpdate<3>>(),
+        Connection::of::<Clk, { clock_block::ENR0 + 3 }, Gate<3>>(),
+        Connection::of::<Clk, { clock_block::ENR0 + 2 }, Gate<2>>(),
+        Connection::of::<Clk, { clock_block::ENR0 + 1 }, Gate<1>>(),
+        Connection::of::<Clk, { clock_block::ENR0 }, Gate<0>>(),
+        Connection::of::<Clk, { clock_block::BUS }, BusClock<3>>(),
+        Connection::of::<Clk, { clock_block::BUS }, BusClock<2>>(),
+        Connection::of::<Clk, { clock_block::BUS }, BusClock<1>>(),
+        Connection::of::<Clk, { clock_block::BUS }, BusClock<0>>(),
+        Connection::of::<Dma, { dma::LISTENS + 2 }, Listens<2>>(),
+        Connection::of::<Dma, { dma::LISTENS + 1 }, Listens<1>>(),
+        Connection::of::<Dma, { dma::LISTENS }, Listens<0>>(),
+        Connection::of::<Dma, { dma::LINE0 + 8 }, Line<{ FIRST_LINE + 8 }>>(),
+        Connection::of::<Dma, { dma::LINE0 + 7 }, Line<{ FIRST_LINE + 7 }>>(),
+        Connection::of::<Dma, { dma::LINE0 + 6 }, Line<{ FIRST_LINE + 6 }>>(),
+        Connection::of::<Dma, { dma::LINE0 + 5 }, Line<{ FIRST_LINE + 5 }>>(),
+        Connection::of::<Dma, { dma::LINE0 + 4 }, Line<{ FIRST_LINE + 4 }>>(),
+        Connection::of::<Dma, { dma::LINE0 + 3 }, Line<{ FIRST_LINE + 3 }>>(),
+        Connection::of::<Dma, { dma::LINE0 + 2 }, Line<{ FIRST_LINE + 2 }>>(),
+        Connection::of::<Dma, { dma::LINE0 + 1 }, Line<{ FIRST_LINE + 1 }>>(),
+        Connection::of::<Dma, { dma::LINE0 }, Line<{ FIRST_LINE }>>(),
+        Connection::of::<Fifo<1>, { fifo::IDLE_LINE }, Line<{ FIRST_LINE + 9 }>>(),
+        Connection::of::<Fifo<1>, { fifo::SENDS }, Sent<1>>(),
+        Connection::of::<Fifo<1>, { fifo::PLACE }, Place<1>>(),
+        Connection::of::<Fifo<1>, { fifo::ITEM }, Item<1>>(),
+        Connection::of::<Counter<1>, { counter::WRAP }, Wrap<1>>(),
+        Connection::of::<Counter<2>, { counter::WRAP }, Wrap<2>>(),
     ];
     const MODELS: &'static [Model<BenchMachine>] = &MODELS;
     const MASTERS: &'static [Master<BenchMachine>] = &MASTERS;
@@ -871,7 +872,7 @@ impl Chip for Swapped {
 
 #[cfg(test)]
 impl CortexMChip for Swapped {
-    const CLOCK: fn(&BenchMachine) -> &Input<Clock> = BenchMachine::CLOCK;
+    const CLOCK: fn(&BenchMachine) -> &Input<Digital> = BenchMachine::CLOCK;
     const FPU: Fpu = BenchMachine::FPU;
     const INTERRUPTS: u16 = BenchMachine::INTERRUPTS;
     const LINES: Option<fn(&mut BenchMachine) -> &mut Lines> = BenchMachine::LINES;
@@ -893,7 +894,7 @@ impl Chip for Eager {
 
 #[cfg(test)]
 impl CortexMChip for Eager {
-    const CLOCK: fn(&BenchMachine) -> &Input<Clock> = BenchMachine::CLOCK;
+    const CLOCK: fn(&BenchMachine) -> &Input<Digital> = BenchMachine::CLOCK;
     const FPU: Fpu = BenchMachine::FPU;
     const INTERRUPTS: u16 = BenchMachine::INTERRUPTS;
     const LINES: Option<fn(&mut BenchMachine) -> &mut Lines> = BenchMachine::LINES;
@@ -925,7 +926,7 @@ impl Chip for Refusing {
 
 #[cfg(test)]
 impl CortexMChip for Refusing {
-    const CLOCK: fn(&BenchMachine) -> &Input<Clock> = BenchMachine::CLOCK;
+    const CLOCK: fn(&BenchMachine) -> &Input<Digital> = BenchMachine::CLOCK;
     const FPU: Fpu = BenchMachine::FPU;
     const INTERRUPTS: u16 = BenchMachine::INTERRUPTS;
     const LINES: Option<fn(&mut BenchMachine) -> &mut Lines> = BenchMachine::LINES;
@@ -980,7 +981,7 @@ impl Chip for BenchMachine {
 }
 
 impl CortexMChip for BenchMachine {
-    const CLOCK: fn(&Self) -> &Input<Clock> = |m| &m.memories.clock;
+    const CLOCK: fn(&Self) -> &Input<Digital> = |m| &m.memories.clock;
     const FPU: Fpu = Fpu::FPV5_SINGLE;
     const INTERRUPTS: u16 = 110;
     const LINES: Option<fn(&mut Self) -> &mut Lines> = Some(|m| &mut m.lines);
@@ -990,7 +991,7 @@ impl TestMachine for BenchMachine {
     fn reset(clock: Freq) -> Self {
         Self {
             memories: CpuOnly::reset(clock),
-            lines: Lines::new(),
+            lines: Box::new(Lines::new()),
             board: Board::default(),
         }
     }

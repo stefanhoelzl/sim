@@ -5,10 +5,10 @@
 //! compared with the exact number of edges, from the instant the callback saw.
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, Counted, MemoryView, Shape,
-    Target, View,
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, Consumer, Counted, MemoryView, ModelId,
+    Producer, Shape, Target, View,
 };
-use sim::signal::{Change, Edges, Input, Output};
+use sim::signal::{Change, Digital, Edges, Input, Outputs};
 use sim::time::{Clock, Freq, Instant};
 use sim_arch_armv8m::Fpu;
 use sim_engine::Translator;
@@ -31,15 +31,13 @@ const CORE: [u64; 2] = [160_000_000, 48_000_000];
 const COUNT: [u64; 2] = [160_000_000, 120_000_000];
 
 /// The clock of `hz` whose edge 0 falls at `anchor` ps.
-fn clock(hz: u64, anchor: u64) -> Clock {
-    Clock::new(
-        Freq::from_hz(hz).expect("a frequency"),
-        Instant::from_ps(anchor),
-    )
+fn clock(hz: u64, anchor: u64) -> Digital {
+    let freq = Freq::from_hz(hz).expect("a frequency");
+    Digital::clock(Clock::new(freq, Instant::from_ps(anchor)))
 }
 
 /// The other clock of `pair` than `now`.
-fn other(pair: [u64; 2], now: Clock) -> Clock {
+fn other(pair: [u64; 2], now: Digital) -> Digital {
     let [one, other] = pair.map(|hz| clock(hz, 0));
     if now == one { other } else { one }
 }
@@ -55,9 +53,9 @@ enum Seen {
 #[derive(Clone, Debug, PartialEq)]
 struct Counter {
     edges: Edges,
-    on: Clock,
+    on: Digital,
     seen: Vec<Seen>,
-    core: Output<Clock>,
+    core: Outputs<Digital, 1>,
 }
 
 impl Counter {
@@ -68,13 +66,13 @@ impl Counter {
             edges: Edges::new(on, Instant::from_ps(0)),
             on,
             seen: Vec::new(),
-            core: Output::new(clock(CORE[0], 0)),
+            core: Outputs::new([clock(CORE[0], 0)]),
         }
     }
 
     /// The core on its other clock.
     fn switch(&mut self) {
-        self.core.set(other(CORE, self.core.value()));
+        self.core.set(0, other(CORE, self.core.values()[0]));
     }
 }
 
@@ -125,7 +123,7 @@ impl MemoryView for Counter {
 struct Counting {
     flash: sim_model_bench::memory::Flash<0x1000>,
     counters: [Counter; 2],
-    clock: Input<Clock>,
+    clock: Input<Digital>,
 }
 
 /// The target of counter `N`.
@@ -149,14 +147,22 @@ const TARGETS: [Target<Counting>; 3] = [
     counter::<1>(),
 ];
 
+/// The listed counter's output, the core's clock.
+struct Switch;
+
+impl<C: Chip<State = Counting>> Producer<C> for Switch {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(LISTED));
+    const OUTPUTS: fn(&mut Counting) -> &mut Self::Outputs = |c| &mut c.counters[0].core;
+}
+
 /// The first counter's clock into the core's clock input, on either chip.
 struct CoreClock;
 
-impl<C: Chip<State = Counting>> Connect<C> for CoreClock {
-    type Value = Clock;
-    const FROM: Option<u32> = Some(LISTED);
-    const OUTPUT: fn(&Counting) -> &Output<Clock> = |c| &c.counters[0].core;
-    const INPUT: fn(&mut Counting) -> &mut Input<Clock> = |c| &mut c.clock;
+impl<C: Chip<State = Counting>> Consumer<C> for CoreClock {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = None;
+    const INPUT: fn(&mut Counting) -> &mut Input<Digital> = |c| &mut c.clock;
 }
 
 /// The chip that lists the first counter's count, and the one that lists none.
@@ -166,7 +172,7 @@ struct ListsNone;
 impl Chip for Lists {
     type State = Counting;
     const TARGETS: &'static [Target<Counting>] = &TARGETS;
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<CoreClock>()];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Switch, 0, CoreClock>()];
     const COUNTS: &'static [Counted<Counting>] = &[Counted {
         target: LISTED,
         edges: |c| &mut c.counters[0].edges,
@@ -176,17 +182,17 @@ impl Chip for Lists {
 impl Chip for ListsNone {
     type State = Counting;
     const TARGETS: &'static [Target<Counting>] = &TARGETS;
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<CoreClock>()];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Switch, 0, CoreClock>()];
 }
 
 impl CortexMChip for Lists {
     const FPU: Fpu = Fpu::NONE;
-    const CLOCK: fn(&Counting) -> &Input<Clock> = |c| &c.clock;
+    const CLOCK: fn(&Counting) -> &Input<Digital> = |c| &c.clock;
 }
 
 impl CortexMChip for ListsNone {
     const FPU: Fpu = Fpu::NONE;
-    const CLOCK: fn(&Counting) -> &Input<Clock> = |c| &c.clock;
+    const CLOCK: fn(&Counting) -> &Input<Digital> = |c| &c.clock;
 }
 
 /// The state at reset, the core on 160 MHz.
@@ -295,7 +301,7 @@ fn counts_go_on_exact_on_another_core_of_another_clock() {
     let mut state = first.bus().state().clone();
     let on = clock(120_000_000, halt.as_ps());
     state.clock = Input::new(on);
-    state.counters[0].core = Output::new(on);
+    state.counters[0].core = Outputs::new([on]);
     let mut second = core::<Lists>(state);
     second.run_until(END);
     let counters = &second.bus().state().counters;
@@ -317,7 +323,7 @@ fn counts_are_exact_where_host_code_sets_the_core_s_clock_between_runs() {
     ] {
         core.run_until(Instant::from_ps(until));
         for &hz in clocks {
-            core.drive(|c| c.counters[0].core.set(clock(hz, 0)));
+            core.drive(|c| c.counters[0].core.set(0, clock(hz, 0)));
         }
     }
     core.run_until(END);

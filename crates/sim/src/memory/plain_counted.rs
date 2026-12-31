@@ -6,7 +6,7 @@ use super::{
     Access, Bus, BusFault, CallbackRange, Chip, Counted, General, MemoryView, Shape, Target,
     Transfer, View, Width,
 };
-use crate::signal::Edges;
+use crate::signal::{Digital, Edges};
 use crate::time::{AccessInstant, Clock, CoreClock, CycleAt, Freq, Instant};
 
 /// The base of the target whose count the chip lists, and of the one it doesn't.
@@ -78,7 +78,7 @@ fn clock(hz: u64) -> Clock {
 /// The bus of two counts of the clock of `hz` from instant 0.
 fn bus(hz: u64) -> Bus<Plain> {
     let counter = Counter {
-        edges: Edges::new(clock(hz), Instant::from_ps(0)),
+        edges: Edges::new(Digital::clock(clock(hz)), Instant::from_ps(0)),
         written: None,
     };
     Bus::new([counter.clone(), counter])

@@ -18,5 +18,5 @@ note: erroneous constant encountered
 note: the above error was encountered while instantiating `fn sim::memory::Bus::<Lone>::new`
   --> tests/compile/fail/count_of_no_target.rs:22:13
    |
-22 |     let _ = Bus::<Lone>::new(Edges::new(clock, Instant::from_ps(0)));
-   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+22 |     let _ = Bus::<Lone>::new(Edges::new(Digital::clock(clock), Instant::from_ps(0)));
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

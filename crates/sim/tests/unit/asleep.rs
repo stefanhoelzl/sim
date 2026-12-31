@@ -5,12 +5,14 @@
 use core::ops::Range;
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, Master, MemoryView, Model,
-    Shape, Step, Target, Transfer, View, WakeUntil, Width,
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, Consumer, Master, MemoryView, Model,
+    ModelId, Producer, Shape, Step, Target, Transfer, View, WakeUntil, Width,
 };
-use sim::signal::{Change, Input, Level, Output};
+use sim::signal::{Change, Digital, Input, Outputs};
 use sim::time::{Instant, SimDuration};
 use sim_test_support::allocations;
+
+use crate::signals::flip;
 
 /// The model's target, the two masters', the horn, whose accesses raise its line into the core, and the RAM.
 const MODEL: u32 = 0x100;
@@ -49,10 +51,11 @@ struct Toy {
     log: Vec<(u32, u64)>,
     from: u64,
     by: By,
-    lines: [Output<Level>; 3],
-    core: [Input<Level>; 3],
-    go: Output<Level>,
-    armed: Input<Level>,
+    master: Outputs<Digital, 1>,
+    horn: Outputs<Digital, 2>,
+    model: Outputs<Digital, 1>,
+    core: [Input<Digital>; 3],
+    armed: Input<Digital>,
 }
 
 /// A register window with callbacks both ways and no bytes: a write arms the slot at the instant it holds, in ps.
@@ -104,11 +107,10 @@ impl MemoryView for Bytes {
 /// An access of the horn's register `register`.
 fn horn(toy: &mut Toy, register: u32) -> Result<(), BusFault> {
     if register == ARM {
-        let level = toy.go.value();
-        toy.go.set(!level);
+        flip(&mut toy.horn, GO);
         return Ok(());
     }
-    toy.lines[1].set(Level::High);
+    toy.horn.set(RAISED, Digital::HIGH);
     if register == REFUSED {
         return Err(BusFault::new());
     }
@@ -146,7 +148,7 @@ fn first(toy: &mut Toy, view: &mut View<'_>, at: Instant) -> Option<Step> {
         By::RefusedRead => Some(Step::Read(word(HORN + REFUSED))),
         By::ModelBetween => Some(Step::Write(word(HORN + ARM), 1)),
         By::Wake => {
-            toy.lines[0].set(Level::High);
+            toy.master.set(0, Digital::HIGH);
             None
         }
         By::Nobody | By::Answer | By::Model => Some(Step::Write(word(RAM), 1)),
@@ -165,7 +167,7 @@ fn answered(
         return None;
     }
     if toy.by == By::Answer {
-        toy.lines[0].set(Level::High);
+        toy.master.set(0, Digital::HIGH);
     }
     let armed = toy.by == By::ModelBetween && toy.log.last() == Some(&(MASTERS[0], at.as_ps()));
     armed.then(|| Step::Write(word(RAM), 1))
@@ -193,18 +195,15 @@ impl Chip for Board {
         },
     ];
     const CONNECTIONS: &'static [Connection<Self>] = &[
-        Connection::of::<ToCore<2>>(),
-        Connection::of::<ToCore<0>>(),
-        Connection::of::<ToCore<1>>(),
-        Connection::of::<Go>(),
+        Connection::of::<Woken, 0, ToCore<2>>(),
+        Connection::of::<First, 0, ToCore<0>>(),
+        Connection::of::<Horn, RAISED, ToCore<1>>(),
+        Connection::of::<Horn, GO, Go>(),
     ];
-    const MODELS: &'static [Model<Toy>] = &[Model {
-        target: MODEL,
-        wake: |toy, _, at| {
-            toy.log.push((MODEL, at.as_ps()));
-            toy.lines[2].set(Level::High);
-        },
-    }];
+    const MODELS: &'static [Model<Toy>] = &[Model::at(&[MODEL], |toy, _, at| {
+        toy.log.push((MODEL, at.as_ps()));
+        toy.model.set(0, Digital::HIGH);
+    })];
     const MASTERS: &'static [Master<Toy>] = &[
         Master {
             target: MASTERS[0],
@@ -223,41 +222,69 @@ impl Chip for Board {
     ];
 }
 
+/// The lines of the outputs.
+const RAISED: usize = 0;
+const GO: usize = 1;
+
+/// The first master's output, its line into the core.
+struct First;
+
+impl Producer<Board> for First {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(MASTERS[0]));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.master;
+}
+
+/// The horn's outputs: its line into the core, and its word to the model.
+struct Horn;
+
+impl Producer<Board> for Horn {
+    type Outputs = Outputs<Digital, 2>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(HORN));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.horn;
+}
+
+/// The model's output, its line into the core.
+struct Woken;
+
+impl Producer<Board> for Woken {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(MODEL));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.model;
+}
+
 /// Line `N` into the core: the first master's, the horn's, and the model's.
 struct ToCore<const N: usize>;
 
-impl<const N: usize> Connect<Board> for ToCore<N> {
-    type Value = Level;
-    const FROM: Option<u32> = Some([MASTERS[0], HORN, MODEL][N]);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.lines[N];
-    const INPUT: fn(&mut Toy) -> &mut Input<Level> = |toy| &mut toy.core[N];
+impl<const N: usize> Consumer<Board> for ToCore<N> {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = None;
+    const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.core[N];
 }
 
 /// The horn's word to the model, which wakes at its instant.
 struct Go;
 
-impl Connect<Board> for Go {
-    type Value = Level;
-    const FROM: Option<u32> = Some(HORN);
-    const TO: Option<u32> = Some(MODEL);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.go;
-    const INPUT: fn(&mut Toy) -> &mut Input<Level> = |toy| &mut toy.armed;
-    const REACTION: fn(&mut Toy, &mut View<'_>, Change<Level>) =
+impl Consumer<Board> for Go {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(MODEL));
+    const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.armed;
+    const REACTION: fn(&mut Toy, &mut View<'_>, Change<Digital>) =
         |_, view, change| view.wake_at(Some(change.at));
 }
 
 /// The bus whose first master wakes at 100 ps and each 100 ps after, and whose line `by` raises from 300 ps on; the
 /// second master due at 300, the model, where it is `by`, at 300, else never.
 fn board(by: By) -> Bus<Board> {
-    let low = || Output::new(Level::Low);
     let mut bus = Bus::new(Toy {
         log: Vec::new(),
         from: 300,
         by,
-        lines: [low(), low(), low()],
-        core: [Input::new(Level::Low); 3],
-        go: low(),
-        armed: Input::new(Level::Low),
+        master: Outputs::new([Digital::LOW]),
+        horn: Outputs::new([Digital::LOW; 2]),
+        model: Outputs::new([Digital::LOW]),
+        core: [Input::new(Digital::LOW); 3],
+        armed: Input::new(Digital::LOW),
     });
     let mut arm = |base, at| {
         bus.write(word(base), at, || Instant::from_ps(0))

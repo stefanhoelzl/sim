@@ -49,6 +49,8 @@ const CHANNELS: usize = 8;
 pub(crate) const LISTENS: usize = 0;
 /// The interrupt line of channel 0; the other channels' and the 2D unit's follow it.
 pub(crate) const LINE0: usize = 3;
+/// The lines of its outputs.
+pub(crate) const LINES: usize = LINE0 + CHANNELS + 1;
 /// The bytes of a channel's registers, and the 2D unit's first one.
 const CHANNEL: u32 = 0x20;
 const UNIT: u32 = 0x100;
@@ -266,7 +268,7 @@ pub(crate) struct BenchDma {
     /// Those of `REQ` 5 to 7: the wraps of `BenchCounter` 0 to 2.
     pub(crate) wraps: [Input<Digital>; 3],
     /// Its outputs: three from [`LISTENS`] on, and nine from [`LINE0`] on.
-    pub(crate) outs: Outputs<Digital, { LINE0 + CHANNELS + 1 }>,
+    pub(crate) outs: Outputs<Digital, LINES>,
     /// The transfers as the framework has them: a channel's each, and the 2D unit's.
     transfers: Transfers<{ CHANNELS + 1 }>,
     /// What a wake-up does at its end beside its slot, one word so that an eager beat tests it once: a bit for each
@@ -287,7 +289,7 @@ impl Default for BenchDma {
             cycle: LastCycle::default(),
             levels: [Input::new(Digital::LOW); 4],
             wraps: [Input::new(Digital::LOW); 3],
-            outs: Outputs::new([Digital::LOW; LINE0 + CHANNELS + 1]),
+            outs: Outputs::new([Digital::LOW; LINES]),
             transfers: Transfers::default(),
             // #[gamma::skip(literal.int_increment, reason = "the framework is told once more that channel 0 is in no block")]
             left: 0,

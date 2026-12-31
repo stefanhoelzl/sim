@@ -10,13 +10,13 @@ use sim::memory::{
     Access, BusFault, Bytes, Chip, Connection, Interceptor, Master, Model, Shape, Step, Target,
     TransferPlan, Transfers, View, Width,
 };
-use sim::signal::{Change, Level};
+use sim::signal::{Change, Digital};
 use sim::time::{Clock, CycleAt, Instant};
 
 use super::super::toy::{Regs, at, plain, word, words};
 use super::{
-    CHANNELS, Channel, DMA, RAM, Request, Rig, Slot, Source, WORDS, arrivals, edge, last_slot,
-    source,
+    CHANNELS, Channel, DMA, RAM, Request, Rig, Sends, Slot, Source, WORDS, arrivals, edge,
+    last_slot, source,
 };
 
 /// The slots granted in turn to `ring`, the first `len` of it, the channels ready at its start.
@@ -127,7 +127,7 @@ impl Board {
             }
         }
         let first = self.source.asks(self.grid, self.slot + 1);
-        round.short = first != (self.source.request.value() == Level::High);
+        round.short = first != (self.source.request.value() == Digital::HIGH);
         round.writes = self.channels.map(|channel| channel.held.is_some());
         self.round = round;
         for n in 0..CHANNELS {
@@ -346,7 +346,7 @@ impl Rig for Board {
         self.channels[n].left - self.round.written(n, self.transfers.moved(n))
     }
 
-    fn on_request(&mut self, view: &mut View<'_>, change: Change<Level>) {
+    fn on_request(&mut self, view: &mut View<'_>, change: Change<Digital>) {
         self.renew(view, change.at);
     }
 
@@ -376,7 +376,7 @@ impl Chip for Board {
         source(),
         plain::<Self, { 4 * WORDS }>(RAM),
     ];
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Request>()];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Sends, 0, Request>()];
     const MODELS: &'static [Model<Self>] = &[arrivals()];
     const MASTERS: &'static [Master<Self>] = &[Master {
         target: DMA,

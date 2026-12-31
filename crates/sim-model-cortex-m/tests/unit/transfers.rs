@@ -12,7 +12,7 @@ use sim::memory::{
     Access, Bus, BusFault, Bytes, CallbackRange, Chip, Interceptor, Master, MemoryView, Shape,
     Step, Target, Transfer, TransferPlan, Transfers, View, Width,
 };
-use sim::signal::Input;
+use sim::signal::{Digital, Input};
 use sim::time::{Clock, CycleAt, Freq, Instant};
 use sim_arch_armv8m::Fpu;
 use sim_engine::__private::stats;
@@ -68,7 +68,7 @@ impl Job {
 struct Toy {
     flash: Rom<0x1000>,
     ram: Ram<RAM_SIZE>,
-    clock: Input<Clock>,
+    clock: Input<Digital>,
     jobs: Vec<Job>,
     /// The job that runs, the units that the master made, the first unit's instant, and one that a wake-up starts.
     job: Option<Job>,
@@ -244,7 +244,7 @@ impl<const LISTED: bool> Chip for Board<LISTED> {
 
 impl<const LISTED: bool> CortexMChip for Board<LISTED> {
     const FPU: Fpu = Fpu::NONE;
-    const CLOCK: fn(&Toy) -> &Input<Clock> = |toy| &toy.clock;
+    const CLOCK: fn(&Toy) -> &Input<Digital> = |toy| &toy.clock;
 }
 
 /// What a machine starts from: the program at the entry, the code at places of the RAM and of the flash, and the jobs.

@@ -496,7 +496,7 @@ fn a_count_whose_product_passes_2_to_the_64_is_exact() {
 fn asked_before_the_last_change(hz: u64, follows: bool) {
     let core = CoreClock::new(clock(160_000_000, 0).0);
     let at = |n| AccessInstant::new(&core, CycleAt::new(n));
-    let after = clock(hz, 0).0;
+    let after = Digital::clock(clock(hz, 0).0);
     let mut edges = Edges::new(after, Instant::from_ps(0));
     edges.change(Change {
         at: at(8).into(),
@@ -553,7 +553,7 @@ fn a_count_asked_from_another_stretch_is_the_count_at_its_instant() {
         CoreClock::PICOSECONDS,
     ];
     let asked = |hz: u64, made: &CoreClock, at: AccessInstant<'_>| {
-        let mut edges = Edges::new(clock(hz, 0).0, Instant::from_ps(0));
+        let mut edges = Edges::new(Digital::clock(clock(hz, 0).0), Instant::from_ps(0));
         edges.follow(made);
         assert_eq!(
             edges.count(at),
@@ -602,7 +602,7 @@ fn counts_are_equal_by_their_counting_whatever_core_asked() {
     };
     let (mhz160, mhz48) = (clock(160_000_000, 0).0, clock(48_000_000, 0).0);
     for own in [mhz160, mhz48] {
-        let fresh = Edges::new(own, Instant::from_ps(0));
+        let fresh = Edges::new(Digital::clock(own), Instant::from_ps(0));
         for core in [mhz160, mhz48] {
             let mut asked = fresh;
             asked.follow(&CoreClock::new(core));
@@ -610,12 +610,9 @@ fn counts_are_equal_by_their_counting_whatever_core_asked() {
             assert_eq!(format!("{asked:?}"), format!("{fresh:?}"));
         }
     }
-    let fresh = Edges::new(mhz160, Instant::from_ps(0));
-    for other in [
-        Edges::new(mhz48, Instant::from_ps(0)),
-        Edges::new(mhz160, Instant::from_ps(1)),
-        Edges::new(mhz160, Instant::from_ps(6_250)),
-    ] {
+    let of = |clock, start| Edges::new(Digital::clock(clock), Instant::from_ps(start));
+    let fresh = of(mhz160, 0);
+    for other in [of(mhz48, 0), of(mhz160, 1), of(mhz160, 6_250)] {
         assert_ne!(other, fresh);
         assert_ne!(hash_of(&other), hash_of(&fresh));
     }

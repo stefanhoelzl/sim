@@ -1,0 +1,45 @@
+error[E0080]: evaluation panicked: a name is one model's
+ --> $RUST/core/src/panic.rs
+  |
+  |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim::memory::All::<Twice>::MODELS` failed here
+  |
+ ::: src/memory.rs
+  |
+  | /                     assert!(
+  | |                         index_of_name(models, Self::NAMES, name, k).is_none(),
+  | |                         "a name is one model's"
+  | |                     );
+  | |_____________________- in this macro invocation
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |         let _ = All::<C>::MODELS;
+  |                 ^^^^^^^^^^^^^^^^
+
+note: the above error was encountered while instantiating `fn sim::memory::Bus::<Twice>::new`
+  --> tests/compile/fail/models_of_one_name.rs:34:13
+   |
+34 |     let _ = Bus::<Twice>::new(());
+   |             ^^^^^^^^^^^^^^^^^^^^^
+
+error[E0080]: evaluation panicked: a name is one model's
+ --> $RUST/core/src/panic.rs
+  |
+  |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim::memory::All::<Both>::MODELS` failed here
+  |
+ ::: src/memory.rs
+  |
+  | /                     assert!(
+  | |                         index_of_name(models, Self::NAMES, name, k).is_none(),
+  | |                         "a name is one model's"
+  | |                     );
+  | |_____________________- in this macro invocation
+
+note: the above error was encountered while instantiating `fn sim::memory::Bus::<Both>::new`
+  --> tests/compile/fail/models_of_one_name.rs:35:13
+   |
+35 |     let _ = Bus::<Both>::new(());
+   |             ^^^^^^^^^^^^^^^^^^^^

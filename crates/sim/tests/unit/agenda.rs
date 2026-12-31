@@ -8,8 +8,8 @@
 use core::num::NonZeroU64;
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, Model, Producer,
-    Shape, Target, Transfer, View, Width,
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, Consumer, MemoryView, Model, ModelId,
+    Producer, Shape, Target, Transfer, View, Width,
 };
 use sim::signal::{Change, Digital, Edges, Input, Outputs};
 use sim::time::{Clock, CycleAt, Freq, Instant, SimDuration};
@@ -172,18 +172,16 @@ struct First;
 
 impl<C: Chip<State = Duo>> Producer<C> for First {
     type Outputs = Outputs<Digital, 1>;
-    const BASE: Option<u32> = Some(0x100);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(0x100));
     const OUTPUTS: fn(&mut Duo) -> &mut Self::Outputs = |d| &mut d.pulse;
 }
 
 /// The first's pulses into the second.
 struct Pulse;
 
-impl<C: Chip<State = Duo>> Connect<C> for Pulse {
+impl<C: Chip<State = Duo>> Consumer<C> for Pulse {
     type Value = Digital;
-    type From = First;
-    const LINE: usize = 0;
-    const TO: Option<u32> = Some(0x200);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(0x200));
     const INPUT: fn(&mut Duo) -> &mut Input<Digital> = |d| &mut d.pulses;
     const REACTION: fn(&mut Duo, &mut View<'_>, Change<Digital>) = |d, view, change| {
         d.seen.push((change.at, d.first, d.second));
@@ -200,17 +198,9 @@ struct Pair;
 impl Chip for Pair {
     type State = Duo;
     const TARGETS: &'static [Target<Duo>] = &[armed(0x100), armed(0x200)];
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Pulse>()];
-    const MODELS: &'static [Model<Duo>] = &[
-        Model {
-            target: 0x100,
-            wake: first,
-        },
-        Model {
-            target: 0x200,
-            wake: second,
-        },
-    ];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<First, 0, Pulse>()];
+    const MODELS: &'static [Model<Duo>] =
+        &[Model::at(&[0x100], first), Model::at(&[0x200], second)];
 }
 
 /// The duo, its models listed second then first.
@@ -219,17 +209,9 @@ struct Swapped;
 impl Chip for Swapped {
     type State = Duo;
     const TARGETS: &'static [Target<Duo>] = &[armed(0x100), armed(0x200)];
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Pulse>()];
-    const MODELS: &'static [Model<Duo>] = &[
-        Model {
-            target: 0x200,
-            wake: second,
-        },
-        Model {
-            target: 0x100,
-            wake: first,
-        },
-    ];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<First, 0, Pulse>()];
+    const MODELS: &'static [Model<Duo>] =
+        &[Model::at(&[0x200], second), Model::at(&[0x100], first)];
 }
 
 /// The duo of chip `C`, both models armed at `s`, woken through `s`, `again` whether the reaction sets the second's
@@ -283,10 +265,8 @@ struct Stuck;
 impl Chip for Stuck {
     type State = Duo;
     const TARGETS: &'static [Target<Duo>] = &[armed(0x100)];
-    const MODELS: &'static [Model<Duo>] = &[Model {
-        target: 0x100,
-        wake: |_, view, at| view.wake_at(Some(at)),
-    }];
+    const MODELS: &'static [Model<Duo>] =
+        &[Model::at(&[0x100], |_, view, at| view.wake_at(Some(at)))];
 }
 
 /// `wake-moves-on`: a wake-up that sets its own slot at its instant panics in a debug build.
@@ -522,32 +502,30 @@ struct Sig {
 struct Tim0;
 impl Producer<Bench> for Tim0 {
     type Outputs = Outputs<Digital, 2>;
-    const BASE: Option<u32> = Some(0x0000);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(0x0000));
     const OUTPUTS: fn(&mut Sig) -> &mut Self::Outputs = |s| &mut s.tim0.outs;
 }
 
 struct Tim3;
 impl Producer<Bench> for Tim3 {
     type Outputs = Outputs<Digital, 2>;
-    const BASE: Option<u32> = Some(0x3000);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(0x3000));
     const OUTPUTS: fn(&mut Sig) -> &mut Self::Outputs = |s| &mut s.tim3.outs;
 }
 
 struct Block;
 impl Producer<Bench> for Block {
     type Outputs = Outputs<Digital, 1>;
-    const BASE: Option<u32> = Some(0x8000);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(0x8000));
     const OUTPUTS: fn(&mut Sig) -> &mut Self::Outputs = |s| &mut s.clk.clock;
 }
 
-/// The connections: `TIM0`'s update into the clock block, its output into `TIM1`; `TIM3`'s update into the clock
+/// The consumers: `TIM0`'s update into the clock block, its output into `TIM1`; `TIM3`'s update into the clock
 /// block; the bus clock into `TIM0`.
 struct Tim0Update;
-impl Connect<Bench> for Tim0Update {
+impl Consumer<Bench> for Tim0Update {
     type Value = Digital;
-    type From = Tim0;
-    const LINE: usize = UPDATE;
-    const TO: Option<u32> = Some(0x8000);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(0x8000));
     const INPUT: fn(&mut Sig) -> &mut Input<Digital> = |s| &mut s.clk.tim0;
     const REACTION: fn(&mut Sig, &mut View<'_>, Change<Digital>) = |s, _, _| {
         if s.clk.sr & 1 != 0 && s.tim0.bus {
@@ -557,11 +535,9 @@ impl Connect<Bench> for Tim0Update {
 }
 
 struct Tim0Output;
-impl Connect<Bench> for Tim0Output {
+impl Consumer<Bench> for Tim0Output {
     type Value = Digital;
-    type From = Tim0;
-    const LINE: usize = OUT;
-    const TO: Option<u32> = Some(0x1000);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(0x1000));
     const INPUT: fn(&mut Sig) -> &mut Input<Digital> = |s| &mut s.tim1.input;
     const REACTION: fn(&mut Sig, &mut View<'_>, Change<Digital>) = |s, _, _| {
         if s.tim1.on {
@@ -575,21 +551,17 @@ impl Connect<Bench> for Tim0Output {
 }
 
 struct Tim3Update;
-impl Connect<Bench> for Tim3Update {
+impl Consumer<Bench> for Tim3Update {
     type Value = Digital;
-    type From = Tim3;
-    const LINE: usize = UPDATE;
-    const TO: Option<u32> = Some(0x8000);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(0x8000));
     const INPUT: fn(&mut Sig) -> &mut Input<Digital> = |s| &mut s.clk.tim3;
     const REACTION: fn(&mut Sig, &mut View<'_>, Change<Digital>) = |s, _, _| s.clk.switch();
 }
 
 struct BusClock;
-impl Connect<Bench> for BusClock {
+impl Consumer<Bench> for BusClock {
     type Value = Digital;
-    type From = Block;
-    const LINE: usize = 0;
-    const TO: Option<u32> = Some(0x0000);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(0x0000));
     const INPUT: fn(&mut Sig) -> &mut Input<Digital> = |s| &mut s.tim0.clock;
     const REACTION: fn(&mut Sig, &mut View<'_>, Change<Digital>) =
         |s, view, change| s.tim0.clocked(view, change);
@@ -655,20 +627,14 @@ impl Chip for Bench {
         },
     ];
     const CONNECTIONS: &'static [Connection<Self>] = &[
-        Connection::of::<Tim0Update>(),
-        Connection::of::<Tim0Output>(),
-        Connection::of::<Tim3Update>(),
-        Connection::of::<BusClock>(),
+        Connection::of::<Tim0, UPDATE, Tim0Update>(),
+        Connection::of::<Tim0, OUT, Tim0Output>(),
+        Connection::of::<Tim3, UPDATE, Tim3Update>(),
+        Connection::of::<Block, 0, BusClock>(),
     ];
     const MODELS: &'static [Model<Sig>] = &[
-        Model {
-            target: 0x0000,
-            wake: |s, view, at| s.tim0.wake(view, at),
-        },
-        Model {
-            target: 0x3000,
-            wake: |s, view, at| s.tim3.wake(view, at),
-        },
+        Model::at(&[0x0000], |s, view, at| s.tim0.wake(view, at)),
+        Model::at(&[0x3000], |s, view, at| s.tim3.wake(view, at)),
     ];
 }
 

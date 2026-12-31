@@ -10,8 +10,7 @@ use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Chip, Interceptor, Master, MemoryView, Shape, Target,
     View,
 };
-use sim::signal::Input;
-use sim::time::Clock;
+use sim::signal::{Digital, Input};
 use sim_arch_armv8m::Fpu;
 use sim_engine::Translator;
 use sim_model_bench::memory::{Flash as Rom, Ram};
@@ -38,7 +37,7 @@ const FPSCR: u32 = 0x9000_0000;
 #[derive(Clone, Debug, PartialEq)]
 struct Sides {
     words: [[u32; 32]; 2],
-    clock: Input<Clock>,
+    clock: Input<Digital>,
 }
 
 /// A window of registers, callbacks both ways, no bytes.
@@ -113,7 +112,7 @@ impl Chip for Beside {
 }
 
 impl CortexMChip for Beside {
-    const CLOCK: fn(&Sides) -> &Input<Clock> = |sides| &sides.clock;
+    const CLOCK: fn(&Sides) -> &Input<Digital> = |sides| &sides.clock;
     const FPU: Fpu = Fpu::FPV5_SINGLE;
 }
 

@@ -1,4 +1,4 @@
-// A model's target names a target's base: a base that no target has doesn't compile once a bus reads the chip
+// Each of a model's bases is a target's base: a base that no target has doesn't compile once a bus reads the chip
 // (specs/architecture/agenda.md, "Decisions").
 use sim::memory::{Bus, Chip, Model, Shape, Target};
 use sim_model_bench::memory::Ram;
@@ -12,7 +12,7 @@ impl Chip for Lone {
         read: sim::memory::read,
         write: sim::memory::write,
     }];
-    const MODELS: &'static [Model<Ram<4>>] = &[Model { target: 0x200, wake: |_, _, _| {} }];
+    const MODELS: &'static [Model<Ram<4>>] = &[Model::at(&[0x200], |_, _, _| {})];
 }
 
 fn main() {

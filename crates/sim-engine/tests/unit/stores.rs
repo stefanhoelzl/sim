@@ -92,10 +92,9 @@ impl Chip for Toy {
         arm(MODEL),
         arm(MASTER),
     ];
-    const MODELS: &'static [Model<Self>] = &[Model {
-        target: MODEL,
-        wake: |_, view, _| view.store(4, Width::W32, 1).expect("its word"),
-    }];
+    const MODELS: &'static [Model<Self>] = &[Model::at(&[MODEL], |_, view, _| {
+        view.store(4, Width::W32, 1).expect("its word");
+    })];
     const MASTERS: &'static [Master<Self>] = &[Master {
         target: MASTER,
         wake: |toy, _, _| next(toy),

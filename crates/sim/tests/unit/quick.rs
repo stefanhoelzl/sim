@@ -4,12 +4,14 @@
 //! clock, by a read's second function. Every expected value is worked out by hand from the toy's registers.
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Change, Chip, Connect, Connection, Counted, General,
-    MemoryView, Model, Shape, Target, Transfer, View, Width,
+    Access, Bus, BusFault, CallbackRange, Change, Chip, Connection, Consumer, Counted, General,
+    MemoryView, Model, ModelId, Producer, Shape, Target, Transfer, View, Width,
 };
-use sim::signal::{Change as Moved, Edges, Input, Level, Output};
+use sim::signal::{Change as Moved, Digital, Edges, Input, Level, Outputs};
 use sim::time::{AccessInstant, Clock, CoreClock, CycleAt, Freq, Instant, SimDuration};
 use sim_test_support::allocations;
+
+use crate::signals::flip;
 
 /// The source, whose every access is a callback; and the sink of its line, whose reaction stores into its bytes.
 const SOURCE: u32 = 0x100;
@@ -39,10 +41,9 @@ type Seen = (u64, u32, Width, Option<u32>);
 struct Toy {
     seen: Vec<Seen>,
     sunk: Vec<u64>,
-    line: Output<Level>,
-    core: Output<Level>,
-    sink: Input<Level>,
-    core_in: Input<Level>,
+    lines: Outputs<Digital, 2>,
+    sink: Input<Digital>,
+    core_in: Input<Digital>,
 }
 
 /// The source's window, `BACKED` of its bytes backed: none, or all.
@@ -95,14 +96,13 @@ fn touched(
     toy.seen.push((at, offset, access.width(), value));
     let does = offset & !REFUSED;
     if does == LINE || does == BOTH {
-        let level = toy.line.value();
-        toy.line.set(!level);
+        flip(&mut toy.lines, TO_SINK);
     }
     if does == SLOT || does == BOTH {
         view.wake_at(Some(access.instant() + SimDuration::from_ps(10)));
     }
     if does == CORE {
-        toy.core.set(Level::High);
+        toy.lines.set(TO_CORE, Digital::HIGH);
     }
     if offset & REFUSED != 0 {
         return Err(BusFault::new());
@@ -129,23 +129,33 @@ impl<const BACKED: u32> Chip for Board<BACKED> {
             write: |_, view, access, value| sim::memory::write(&mut Sink, view, access, value),
         },
     ];
-    const CONNECTIONS: &'static [Connection<Self>] =
-        &[Connection::of::<ToSink>(), Connection::of::<ToCore>()];
-    const MODELS: &'static [Model<Toy>] = &[Model {
-        target: SOURCE,
-        wake: |_, _, _| {},
-    }];
+    const CONNECTIONS: &'static [Connection<Self>] = &[
+        Connection::of::<Sources, TO_SINK, ToSink>(),
+        Connection::of::<Sources, TO_CORE, ToCore>(),
+    ];
+    const MODELS: &'static [Model<Toy>] = &[Model::at(&[SOURCE], |_, _, _| {})];
+}
+
+/// The lines of the outputs.
+const TO_SINK: usize = 0;
+const TO_CORE: usize = 1;
+
+/// The source's outputs: its line into the sink, and the one into the core.
+struct Sources;
+
+impl<const BACKED: u32> Producer<Board<BACKED>> for Sources {
+    type Outputs = Outputs<Digital, 2>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(SOURCE));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.lines;
 }
 
 struct ToSink;
 
-impl<const BACKED: u32> Connect<Board<BACKED>> for ToSink {
-    type Value = Level;
-    const FROM: Option<u32> = Some(SOURCE);
-    const TO: Option<u32> = Some(SINK);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.line;
-    const INPUT: fn(&mut Toy) -> &mut Input<Level> = |toy| &mut toy.sink;
-    const REACTION: fn(&mut Toy, &mut View<'_>, Moved<Level>) = |toy, view, change| {
+impl<const BACKED: u32> Consumer<Board<BACKED>> for ToSink {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(SINK));
+    const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.sink;
+    const REACTION: fn(&mut Toy, &mut View<'_>, Moved<Digital>) = |toy, view, change| {
         toy.sunk.push(change.at.as_ps());
         view.store(0, Width::W32, 1).expect("its word");
     };
@@ -153,23 +163,20 @@ impl<const BACKED: u32> Connect<Board<BACKED>> for ToSink {
 
 struct ToCore;
 
-impl<const BACKED: u32> Connect<Board<BACKED>> for ToCore {
-    type Value = Level;
-    const FROM: Option<u32> = Some(SOURCE);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.core;
-    const INPUT: fn(&mut Toy) -> &mut Input<Level> = |toy| &mut toy.core_in;
+impl<const BACKED: u32> Consumer<Board<BACKED>> for ToCore {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = None;
+    const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.core_in;
 }
 
 /// The bus, no slot before its run's end.
 fn board<const BACKED: u32>() -> Bus<Board<BACKED>> {
-    let low = Output::new(Level::Low);
     let mut bus = Bus::new(Toy {
         seen: Vec::new(),
         sunk: Vec::new(),
-        line: low,
-        core: low,
-        sink: Input::new(Level::Low),
-        core_in: Input::new(Level::Low),
+        lines: Outputs::new([Digital::LOW; 2]),
+        sink: Input::new(Digital::LOW),
+        core_in: Input::new(Digital::LOW),
     });
     bus.end_run_at(END);
     bus
@@ -224,7 +231,7 @@ type Left = (
     core::ops::Range<u64>,
     bool,
     Option<Instant>,
-    (Vec<Seen>, Vec<u64>, Level),
+    (Vec<Seen>, Vec<u64>, Digital),
 );
 
 fn left<const BACKED: u32>(bus: &mut Bus<Board<BACKED>>, answer: Answer) -> Left {
@@ -258,7 +265,7 @@ fn expected(does: u32, width: Width, refused: bool, write: bool) -> Left {
     let toy = (
         vec![(400, offset, width, write.then_some(bits))],
         vec![400; usize::from(line)],
-        Level::from(does == CORE),
+        Level::from(does == CORE).into(),
     );
     let record = if line { 0x200..0x204 } else { 0..0 };
     let head = slot.then_some(Instant::from_ps(410));
@@ -423,10 +430,7 @@ impl Chip for Counts {
             Ok(())
         },
     }];
-    const MODELS: &'static [Model<Counter>] = &[Model {
-        target: COUNTER,
-        wake: |_, _, _| {},
-    }];
+    const MODELS: &'static [Model<Counter>] = &[Model::at(&[COUNTER], |_, _, _| {})];
     const COUNTS: &'static [Counted<Counter>] = &[Counted {
         target: COUNTER,
         edges: |c| &mut c.edges,
@@ -444,7 +448,7 @@ fn clock(hz: u64, ps: u64) -> Clock {
 /// The bus of the count of `clock` from instant 0, and the core's clock of 160 MHz from there.
 fn counts(clock_of_count: Clock) -> (Bus<Counts>, CoreClock) {
     let mut bus = Bus::new(Counter {
-        edges: Edges::new(clock_of_count, Instant::from_ps(0)),
+        edges: Edges::new(Digital::clock(clock_of_count), Instant::from_ps(0)),
         written: None,
     });
     bus.end_run_at(Instant::MAX);

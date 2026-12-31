@@ -10,11 +10,11 @@
 //! range.
 
 use sim::memory::{
-    Access, AddressRange, Bus, BusFault, Bytes, CallbackRange, Chip, Connect, Connection,
-    Interceptor, Master, MemoryView, Model, Shape, Step, Target, TransferPlan, Transfers, View,
-    WakeUntil,
+    Access, AddressRange, Bus, BusFault, Bytes, CallbackRange, Chip, Connection, Consumer,
+    Interceptor, Master, MemoryView, Model, ModelId, Producer, Shape, Step, Target, TransferPlan,
+    Transfers, View, WakeUntil,
 };
-use sim::signal::{Change, Input, Level, Output};
+use sim::signal::{Change, Digital, Input, Outputs};
 use sim::time::{Instant, SimDuration};
 
 use super::toy::{
@@ -205,15 +205,12 @@ struct Toy {
     now: Instant,
     phase: u8,
     doing: Doing,
-    switch: Output<Level>,
-    bell: Output<Level>,
-    called: Output<Level>,
-    begin: Output<Level>,
-    nudge: Output<Level>,
-    ring: Output<Level>,
-    done: Output<Level>,
-    inputs: [Input<Level>; 6],
-    core: Input<Level>,
+    switch: Outputs<Digital, 1>,
+    bell: Outputs<Digital, 1>,
+    mail: Outputs<Digital, 2>,
+    copier: Outputs<Digital, 3>,
+    inputs: [Input<Digital>; 6],
+    core: Input<Digital>,
     log: Vec<Entry>,
     /// The lazy transfers so far, in number.
     lazies: u32,
@@ -399,8 +396,8 @@ impl Toy {
             ..copier
         };
         match self.signal {
-            Some(Signal::Line) if c == 0 && next == UNITS => flip(&mut self.nudge),
-            Some(Signal::Model) if c == 0 && next == UNITS => flip(&mut self.ring),
+            Some(Signal::Line) if c == 0 && next == UNITS => flip(&mut self.copier, NUDGE),
+            Some(Signal::Model) if c == 0 && next == UNITS => flip(&mut self.copier, RING),
             _ => {}
         }
         self.doing = Doing::Read;
@@ -413,7 +410,7 @@ impl Toy {
         self.copiers[c].on = false;
         self.note(self.now, What::Ended(c), self.copiers[c].moved);
         if c == 0 {
-            self.done.set(Level::High);
+            self.copier.set(DONE, Digital::HIGH);
         }
     }
 
@@ -533,7 +530,7 @@ const TARGETS: &[Target<Toy>] = &[
         shape: Shape::of::<Regs<4>>(),
         read: |_, _, _| Ok(0),
         write: |toy, _, _, _| {
-            flip(&mut toy.switch);
+            flip(&mut toy.switch, 0);
             Ok(())
         },
     },
@@ -542,14 +539,14 @@ const TARGETS: &[Target<Toy>] = &[
         shape: Shape::of::<Regs<4>>(),
         read: |_, _, _| Ok(0),
         write: |toy, _, _, _| {
-            flip(&mut toy.bell);
+            flip(&mut toy.bell, 0);
             Ok(())
         },
     },
 ];
 
 /// The first copier's reaction to a line.
-fn react(toy: &mut Toy, view: &mut View<'_>, change: Change<Level>) {
+fn react(toy: &mut Toy, view: &mut View<'_>, change: Change<Digital>) {
     let moved = toy.moved(0);
     match toy.reaction {
         Reaction::Stop => toy.copiers[0].write(STOP, view, change.at, &mut toy.transfers[0]),
@@ -577,13 +574,11 @@ struct Done;
 /// A line from `$from` to `$to`, the chip's output `$output` and its input `$input`, with a reaction.
 macro_rules! line {
     ($name:ident: $from:ident to $to:ident, $output:ident, $input:literal, $reaction:expr) => {
-        impl<C: Chip<State = Toy>> Connect<C> for $name {
-            type Value = Level;
-            const FROM: Option<u32> = Some($from);
-            const TO: Option<u32> = Some($to);
-            const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.$output;
-            const INPUT: fn(&mut Toy) -> &mut Input<Level> = |toy| &mut toy.inputs[$input];
-            const REACTION: fn(&mut Toy, &mut View<'_>, Change<Level>) = $reaction;
+        impl<C: Chip<State = Toy>> Consumer<C> for $name {
+            type Value = Digital;
+            const MODEL: Option<ModelId> = Some(ModelId::Target($to));
+            const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.inputs[$input];
+            const REACTION: fn(&mut Toy, &mut View<'_>, Change<Digital>) = $reaction;
         }
     };
 }
@@ -598,18 +593,60 @@ line!(Rung: BELL to MAIL, bell, 3, |_, view, change| view.wake_at(Some(change.at
 line!(Nudged: COPIER to COPIER, nudge, 4, react);
 line!(Ringing: COPIER to MAIL, ring, 5, |_, view, change| view.wake_at(Some(change.at)));
 
-impl<C: Chip<State = Toy>> Connect<C> for Done {
-    type Value = Level;
-    const FROM: Option<u32> = Some(COPIER);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.done;
-    const INPUT: fn(&mut Toy) -> &mut Input<Level> = |toy| &mut toy.core;
+/// The lines of the outputs.
+const CALLED: usize = 0;
+const BEGIN: usize = 1;
+const NUDGE: usize = 0;
+const RING: usize = 1;
+const DONE: usize = 2;
+
+/// The model's outputs: a call of the copier, and its start.
+struct FromMail;
+
+impl<C: Chip<State = Toy>> Producer<C> for FromMail {
+    type Outputs = Outputs<Digital, 2>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(MAIL));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.mail;
+}
+
+/// The first copier's outputs: its nudge of itself, its ring of the model, and its end, to the core.
+struct Copier0;
+
+impl<C: Chip<State = Toy>> Producer<C> for Copier0 {
+    type Outputs = Outputs<Digital, 3>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(COPIER));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.copier;
+}
+
+/// The switch's output, its line.
+struct Switch;
+
+impl<C: Chip<State = Toy>> Producer<C> for Switch {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(SWITCH));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.switch;
+}
+
+/// The bell's output, its line.
+struct Bell;
+
+impl<C: Chip<State = Toy>> Producer<C> for Bell {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(BELL));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.bell;
+}
+
+impl<C: Chip<State = Toy>> Consumer<C> for Done {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = None;
+    const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.core;
 }
 
 /// The model's wake-up.
 fn woken(toy: &mut Toy, _: &mut View<'_>, now: Instant) {
     match toy.woken {
-        Woken::Calls => flip(&mut toy.called),
-        Woken::Begins => flip(&mut toy.begin),
+        Woken::Calls => flip(&mut toy.mail, CALLED),
+        Woken::Begins => flip(&mut toy.mail, BEGIN),
     }
     toy.note(now, What::Woke, 0);
 }
@@ -649,18 +686,15 @@ impl<const ORDER: u8> Chip for Board<ORDER> {
     type State = Toy;
     const TARGETS: &'static [Target<Toy>] = TARGETS;
     const CONNECTIONS: &'static [Connection<Self>] = &[
-        Connection::of::<Called>(),
-        Connection::of::<Begun>(),
-        Connection::of::<Nudged>(),
-        Connection::of::<Ringing>(),
-        Connection::of::<Done>(),
-        Connection::of::<Switched>(),
-        Connection::of::<Rung>(),
+        Connection::of::<FromMail, CALLED, Called>(),
+        Connection::of::<FromMail, BEGIN, Begun>(),
+        Connection::of::<Copier0, NUDGE, Nudged>(),
+        Connection::of::<Copier0, RING, Ringing>(),
+        Connection::of::<Copier0, DONE, Done>(),
+        Connection::of::<Switch, 0, Switched>(),
+        Connection::of::<Bell, 0, Rung>(),
     ];
-    const MODELS: &'static [Model<Toy>] = &[Model {
-        target: MAIL,
-        wake: woken,
-    }];
+    const MODELS: &'static [Model<Toy>] = &[Model::at(&[MAIL], woken)];
     const MASTERS: &'static [Master<Toy>] = match ORDER {
         0 => &[ONE, master::<0>(COPIER), master::<1>(SECOND)],
         1 => &[master::<0>(COPIER), ONE, master::<1>(SECOND)],
@@ -905,13 +939,10 @@ impl Cell {
             now: ps(0),
             phase: 0,
             doing: Doing::Read,
-            switch: Output::new(Level::Low),
-            bell: Output::new(Level::Low),
-            called: Output::new(Level::Low),
-            begin: Output::new(Level::Low),
-            nudge: Output::new(Level::Low),
-            ring: Output::new(Level::Low),
-            done: Output::new(Level::Low),
+            switch: Outputs::new([Digital::LOW]),
+            bell: Outputs::new([Digital::LOW]),
+            mail: Outputs::new([Digital::LOW; 2]),
+            copier: Outputs::new([Digital::LOW; 3]),
             inputs: [low(), low(), low(), low(), low(), low()],
             core: low(),
             log: vec![],
@@ -938,7 +969,7 @@ impl Cell {
 struct Played {
     log: Vec<Entry>,
     looks: Vec<[Vec<u32>; 4]>,
-    end: (Level, [u32; 2]),
+    end: (Digital, [u32; 2]),
 }
 
 /// The words of the four memories.
@@ -1085,7 +1116,7 @@ fn act<C: Chip<State = Toy>>(bus: &mut Bus<C>, cell: &Cell) {
         Actor::HostDrive => {
             bus.advance(now);
             bus.wake(now);
-            bus.drive(|toy| flip(&mut toy.switch));
+            bus.drive(|toy| flip(&mut toy.switch, 0));
             return;
         }
         _ => return,

@@ -2,13 +2,14 @@
 //! (specs/architecture/agenda.md, "The check on the callback path"): every answer of a watched target, a model's and a
 //! producer's, with no slot before the run's end and with one, a wake-up before the callback, an access past the
 //! window, and an access over a region shorter than the layout (`region-is-the-layout`); the models' `Clone` and
-//! `Debug`.
+//! `Debug`, and the helpers the compiler runs on a chip's models.
 
 use core::cell::Cell;
 
 use super::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, Model, Producer,
-    Shape, Target, Transfer, View, Width,
+    Access, All, Bus, BusFault, CallbackRange, Chip, Connection, Consumer, MAX_TARGETS, MemoryView,
+    Model, ModelId, Models, NO_MODEL, NO_PLACE, Owner, Producer, Shape, Target, Transfer, View,
+    Width, consumer_of, hash_of, index_of_name, owner_of, rank_of, same,
 };
 use crate::signal::{Change, Digital, Input, Level, Outputs};
 use crate::time::Instant;
@@ -103,7 +104,7 @@ struct FromRegs;
 
 impl<C: Chip<State = State>> Producer<C> for FromRegs {
     type Outputs = Outputs<Digital, 1>;
-    const BASE: Option<u32> = Some(PRODUCER);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(PRODUCER));
     const OUTPUTS: fn(&mut State) -> &mut Self::Outputs = |s| &mut s.line;
 }
 
@@ -111,11 +112,9 @@ impl<C: Chip<State = State>> Producer<C> for FromRegs {
 /// model at the change's instant where the level is high.
 struct Line;
 
-impl Connect<Watch> for Line {
+impl Consumer<Watch> for Line {
     type Value = Digital;
-    type From = FromRegs;
-    const LINE: usize = 0;
-    const TO: Option<u32> = Some(CONSUMER);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(CONSUMER));
     const INPUT: fn(&mut State) -> &mut Input<Digital> = |s| &mut s.seen;
     const REACTION: fn(&mut State, &mut View<'_>, Change<Digital>) = |_, view, change| {
         let high = change.after == Digital::HIGH;
@@ -129,32 +128,28 @@ impl Connect<Watch> for Line {
 /// The producer's line into the core.
 struct CoreLine;
 
-impl Connect<Watch> for CoreLine {
+impl Consumer<Watch> for CoreLine {
     type Value = Digital;
-    type From = FromRegs;
-    const LINE: usize = 0;
+    const MODEL: Option<ModelId> = None;
     const INPUT: fn(&mut State) -> &mut Input<Digital> = |s| &mut s.core;
 }
 
-/// The chip: a model's target, a producer's, and a consumer's with a model.
+/// The chip: a model's target, a producer's, and a consumer's with a model, and a model with a name.
 struct Watch;
 
 impl Chip for Watch {
     type State = State;
     const TARGETS: &'static [Target<State>] = &[regs(MODEL), regs(PRODUCER), regs(CONSUMER)];
-    const CONNECTIONS: &'static [Connection<Self>] =
-        &[Connection::of::<Line>(), Connection::of::<CoreLine>()];
+    const CONNECTIONS: &'static [Connection<Self>] = &[
+        Connection::of::<FromRegs, 0, Line>(),
+        Connection::of::<FromRegs, 0, CoreLine>(),
+    ];
     const MODELS: &'static [Model<State>] = &[
-        Model {
-            target: MODEL,
-            wake: |_, view, _| {
-                let _ = view.store(8, Width::W32, 0xA);
-            },
-        },
-        Model {
-            target: CONSUMER,
-            wake: |s, _, _| s.woken += 1,
-        },
+        Model::at(&[MODEL], |_, view, _| {
+            let _ = view.store(8, Width::W32, 0xA);
+        }),
+        Model::at(&[CONSUMER], |s, _, _| s.woken += 1),
+        Model::named("idle", |_, _, _| {}),
     ];
 }
 
@@ -162,11 +157,9 @@ impl Chip for Watch {
 /// no run: its reaction stores the line's level into the consumer's word at 4.
 struct Quiet;
 
-impl Connect<Unwatched> for Quiet {
+impl Consumer<Unwatched> for Quiet {
     type Value = Digital;
-    type From = FromRegs;
-    const LINE: usize = 0;
-    const TO: Option<u32> = Some(CONSUMER);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(CONSUMER));
     const INPUT: fn(&mut State) -> &mut Input<Digital> = |s| &mut s.seen;
     const REACTION: fn(&mut State, &mut View<'_>, Change<Digital>) = |_, view, change| {
         let _ = view.store(4, Width::W32, u32::from(change.after == Digital::HIGH));
@@ -179,7 +172,7 @@ struct Unwatched;
 impl Chip for Unwatched {
     type State = State;
     const TARGETS: &'static [Target<State>] = &[regs(PRODUCER), regs(CONSUMER)];
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Quiet>()];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<FromRegs, 0, Quiet>()];
 }
 
 /// The state at reset.
@@ -342,15 +335,140 @@ fn a_watched_access_over_a_region_shorter_than_the_layout_faults() {
     }
 }
 
-/// A model clones and shows its target; a target of the regs at a base.
+/// A model clones and shows its target or its name; the named model wakes into nothing; a target of the regs at a base.
 #[test]
 fn a_model_clones_and_shows_its_target() {
+    (Watch::MODELS[2].wake)(&mut reset(), &mut View::of(&mut []), Instant::from_ps(0));
     assert_eq!(regs(MODEL).base, MODEL);
     let model = Watch::MODELS[0];
     #[expect(clippy::clone_on_copy, reason = "the test of the hand-written Clone")]
     let cloned = model.clone();
-    assert_eq!(cloned.target, MODEL);
-    assert_eq!(format!("{model:?}"), "Model { target: 256, .. }");
+    assert_eq!(
+        format!("{model:?} {cloned:?}"),
+        "Model { ids: [Target(256)], .. } Model { ids: [Target(256)], .. }"
+    );
+    let wake = Watch::MODELS[2].wake;
+    assert_eq!(
+        [
+            Watch::MODELS[2],
+            Model::named("net", wake),
+            Model::at(&[MODEL, CONSUMER], wake)
+        ]
+        .map(|model| format!("{model:?}")),
+        [
+            "Model { ids: [Name(\"idle\")], .. }",
+            "Model { ids: [Name(\"net\")], .. }",
+            "Model { ids: [Target(256), Target(768)], .. }"
+        ]
+    );
+}
+
+/// The helpers the compiler runs on the names of a chip's models: names compared, a model found by its name among the
+/// first of a list, and what a reaction reaches of a target's model, of a model with a name, and of the core.
+#[test]
+fn a_model_is_found_by_its_name() {
+    assert_eq!(
+        ["net1", "net2", "met1", "net", ""].map(|name| same("net1", name)),
+        [true, false, false, false, false]
+    );
+    assert_eq!(
+        [("idle", 3), ("idle", 2), ("busy", 3)].map(|(name, count)| index_of_name(
+            Watch::MODELS,
+            All::<Watch>::NAMES,
+            name,
+            count
+        )),
+        [Some(2), None, None]
+    );
+    // Hashes as FNV-1a's published test vectors, and all equal: then the bytes tell the names apart.
+    assert_eq!(
+        ["", "a", "foobar"].map(hash_of),
+        [
+            0xCBF2_9CE4_8422_2325,
+            0xAF63_DC4C_8601_EC8C,
+            0x8594_4171_F739_67E8
+        ]
+    );
+    let equal = |name| index_of_name(Watch::MODELS, &[hash_of(name); MAX_TARGETS], name, 3);
+    assert_eq!(["idle", "busy"].map(equal), [Some(2), None]);
+    // The place of a model with a name is past every target, by its index in the list; the rank is one more.
+    let idle = Some(ModelId::Name("idle"));
+    let others = [
+        ModelId::Name("busy"),
+        ModelId::Target(CONSUMER),
+        ModelId::Target(0x400),
+    ];
+    assert_eq!(rank_of::<Watch>(idle), MAX_TARGETS + 3);
+    assert_eq!(
+        others.map(|id| rank_of::<Watch>(Some(id))),
+        [usize::MAX, 3, usize::MAX]
+    );
+    // The producer has no model in the list, so its place is its own target's, and it has no slot.
+    let [producer, consumer] = [PRODUCER, CONSUMER].map(|base| Some(ModelId::Target(base)));
+    assert_eq!(
+        [None, producer, consumer, idle].map(|to| {
+            let Owner { place, slot, base } = owner_of::<Watch>(to);
+            (usize::from(place), slot, base)
+        }),
+        [
+            (usize::from(NO_PLACE), NO_MODEL, 0),
+            (1, NO_MODEL, PRODUCER),
+            (2, 1, CONSUMER),
+            (MAX_TARGETS + 2, 2, 0)
+        ]
+    );
+    assert_eq!(
+        [None, idle, consumer].map(consumer_of::<Watch>),
+        [(u16::MAX, (0, 0)), (u16::MAX, (0, 0)), (2, (0x20, 0x10))]
+    );
+}
+
+/// The table of a chip's models, as the compiler makes it: with no model each target is a place of its own; a model of
+/// two targets has the place of the first it names, and each of the two has its slot.
+#[test]
+fn the_table_of_models_holds_each_target_s_slot_and_place() {
+    let none = Models::unlisted();
+    assert_eq!(
+        (&none.of_target[..3], &none.places[..3]),
+        (&[NO_MODEL; 3][..], &[0, 1, 2][..])
+    );
+    let table = none
+        .with_place(0, MAX_TARGETS)
+        .with_targets(Watch::TARGETS, &[CONSUMER, MODEL], 1);
+    assert_eq!(
+        (&table.of_target[..3], &table.places[..3]),
+        (&[1, NO_MODEL, 1][..], &[2, 1, 2][..])
+    );
+    assert_eq!(
+        [0, 1, 2].map(|model: usize| usize::from(table.place[model])),
+        [MAX_TARGETS, 2, usize::from(NO_PLACE)]
+    );
+}
+
+/// A master has its target's place and its own slot, behind the models'.
+#[test]
+fn the_table_of_models_holds_a_master_s_slot_and_place() {
+    let table = Models::unlisted()
+        .with_targets(Watch::TARGETS, &[CONSUMER, MODEL], 0)
+        .with_master(Watch::TARGETS, PRODUCER, 1);
+    assert_eq!(
+        (&table.of_target[..3], &table.places[..3], &table.place[..2]),
+        (&[0, 1, 0][..], &[2, 1, 2][..], &[2, 1][..])
+    );
+}
+
+/// A master at a base that no target has is an error of the chip's author, which the compiler reports.
+#[test]
+#[should_panic(expected = "a master's target is the base of a target")]
+fn a_master_at_no_target_s_base_panics() {
+    let _ = Models::unlisted().with_master(Watch::TARGETS, 0x400, 0);
+}
+
+/// A model at a base that no target has is an error of the chip's author, which the compiler reports.
+#[test]
+#[should_panic(expected = "a model's target is the base of a target")]
+fn a_model_at_no_target_s_base_panics() {
+    let _ = Models::unlisted().with_targets(Watch::TARGETS, &[MODEL, 0x400], 0);
 }
 
 /// A target with connections on a chip whose accesses end no run takes the leaf with a delivery: a write that sets the

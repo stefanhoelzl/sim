@@ -179,7 +179,8 @@ Tests and coverage: see [testing](testing.md).
     `Bus::drive`, each wave a value of a fixed size; the tests are `deliveries_allocate_nothing` in
     `crates/sim/tests/unit/allocations.rs`, `waves_of_either_size_allocate_nothing` in
     `crates/sim/tests/unit/waves.rs`, and the core's runs across changes of its clock input
-    `runs_across_changes_of_the_core_s_clock_allocate_nothing` in `crates/sim-model-cortex-m/tests/unit/clock_input.rs`.
+    `runs_across_changes_of_the_core_s_clock_allocate_nothing` in `crates/sim-model-cortex-m/tests/unit/clock_input.rs`,
+    and those of a board's nets `deliveries_through_nets_allocate_nothing` in its `board.rs`.
   - the bus's routes (`sim`): the page table's lookup and the tables of functions by route, the reads, writes, fetches,
     `Code::fetch_held`, and `TargetId::holding` of a chip once its first bus exists; the test is `routes_allocate_nothing`
     in `crates/sim/tests/unit/pages.rs`.

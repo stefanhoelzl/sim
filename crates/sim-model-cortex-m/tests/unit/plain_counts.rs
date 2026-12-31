@@ -5,10 +5,10 @@
 //! callback saw, and every access is made once.
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, Counted, MemoryView, Shape,
-    Target, View,
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, Consumer, Counted, MemoryView, ModelId,
+    Producer, Shape, Target, View,
 };
-use sim::signal::{Edges, Input, Output};
+use sim::signal::{Digital, Edges, Input, Outputs};
 use sim::time::{AccessInstant, Clock, Freq, Instant};
 use sim_arch_armv8m::Fpu;
 use sim_engine::Translator;
@@ -26,8 +26,9 @@ const SWITCH: u32 = 0x4000_2000;
 const CORE: [u64; 2] = [160_000_000, 48_000_000];
 
 /// The clock of `hz` anchored at 0.
-fn clock(hz: u64) -> Clock {
-    Clock::new(Freq::from_hz(hz).expect("a frequency"), Instant::from_ps(0))
+fn clock(hz: u64) -> Digital {
+    let freq = Freq::from_hz(hz).expect("a frequency");
+    Digital::clock(Clock::new(freq, Instant::from_ps(0)))
 }
 
 /// The direction of an access.
@@ -85,7 +86,7 @@ impl MemoryView for Counter {
 /// The switch of the core's clock: a write gives the core its other one.
 #[derive(Clone, Debug, PartialEq)]
 struct Switch {
-    core: Output<Clock>,
+    core: Outputs<Digital, 1>,
 }
 
 impl MemoryView for Switch {
@@ -99,8 +100,8 @@ impl MemoryView for Switch {
 
     fn write(&mut self, _: &mut View<'_>, _: usize, _: Access, _: u32) -> Result<(), BusFault> {
         let [one, other] = CORE.map(clock);
-        let now = self.core.value();
-        self.core.set(if now == one { other } else { one });
+        let now = self.core.values()[0];
+        self.core.set(0, if now == one { other } else { one });
         Ok(())
     }
 }
@@ -111,7 +112,7 @@ struct Counting {
     flash: sim_model_bench::memory::Flash<0x1000>,
     counters: [Counter; 2],
     switch: Switch,
-    clock: Input<Clock>,
+    clock: Input<Digital>,
 }
 
 /// The target of counter `N`.
@@ -141,14 +142,22 @@ const TARGETS: [Target<Counting>; 4] = [
     },
 ];
 
+/// The switch's output, the core's clock.
+struct Switched;
+
+impl<C: Chip<State = Counting>> Producer<C> for Switched {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(SWITCH));
+    const OUTPUTS: fn(&mut Counting) -> &mut Self::Outputs = |c| &mut c.switch.core;
+}
+
 /// The switch's clock into the core's clock input, on either chip.
 struct CoreClock;
 
-impl<C: Chip<State = Counting>> Connect<C> for CoreClock {
-    type Value = Clock;
-    const FROM: Option<u32> = Some(SWITCH);
-    const OUTPUT: fn(&Counting) -> &Output<Clock> = |c| &c.switch.core;
-    const INPUT: fn(&mut Counting) -> &mut Input<Clock> = |c| &mut c.clock;
+impl<C: Chip<State = Counting>> Consumer<C> for CoreClock {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = None;
+    const INPUT: fn(&mut Counting) -> &mut Input<Digital> = |c| &mut c.clock;
 }
 
 /// The chip that lists the first counter's count, and the one that lists none.
@@ -158,7 +167,7 @@ struct ListsNone;
 impl Chip for Lists {
     type State = Counting;
     const TARGETS: &'static [Target<Counting>] = &TARGETS;
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<CoreClock>()];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Switched, 0, CoreClock>()];
     const COUNTS: &'static [Counted<Counting>] = &[Counted {
         target: LISTED,
         edges: |c| &mut c.counters[0].edges,
@@ -168,17 +177,17 @@ impl Chip for Lists {
 impl Chip for ListsNone {
     type State = Counting;
     const TARGETS: &'static [Target<Counting>] = &TARGETS;
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<CoreClock>()];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Switched, 0, CoreClock>()];
 }
 
 impl CortexMChip for Lists {
     const FPU: Fpu = Fpu::NONE;
-    const CLOCK: fn(&Counting) -> &Input<Clock> = |c| &c.clock;
+    const CLOCK: fn(&Counting) -> &Input<Digital> = |c| &c.clock;
 }
 
 impl CortexMChip for ListsNone {
     const FPU: Fpu = Fpu::NONE;
-    const CLOCK: fn(&Counting) -> &Input<Clock> = |c| &c.clock;
+    const CLOCK: fn(&Counting) -> &Input<Digital> = |c| &c.clock;
 }
 
 /// The turns of the program.
@@ -210,7 +219,7 @@ fn core<C: CortexMChip<State = Counting>>(hz: u64) -> CortexM<C> {
         flash: sim_model_bench::memory::Flash,
         counters: [counter.clone(), counter],
         switch: Switch {
-            core: Output::new(clock(CORE[0])),
+            core: Outputs::new([clock(CORE[0])]),
         },
         clock: Input::new(clock(CORE[0])),
     });

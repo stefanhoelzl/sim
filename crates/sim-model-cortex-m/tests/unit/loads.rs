@@ -4,15 +4,15 @@
 //! refused; and random programs in RAM that a master rewrites, functions of a seed, one run against runs in slices.
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connection, Master, MemoryView, Shape, Step,
-    Target, Transfer, View, Width,
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, Master, MemoryView, ModelId, Producer,
+    Shape, Step, Target, Transfer, View, Width,
 };
-use sim::signal::{Input, Level, Output};
-use sim::time::{Clock, Instant, SimDuration};
+use sim::signal::{Digital, Input, Outputs};
+use sim::time::{Instant, SimDuration};
 use sim_arch_armv8m::Fpu;
 use sim_engine::Translator;
 use sim_model_bench::memory::{Flash as Rom, Ram};
-use sim_model_cortex_m::{CortexM, CortexMChip, Interrupt, Line, Lines};
+use sim_model_cortex_m::{CortexM, CortexMChip, Line, Lines};
 
 use crate::agenda::{imm, ldr, mov32, str};
 use crate::random_sleeps::Draws;
@@ -50,9 +50,9 @@ struct Toy {
     targets: Vec<u32>,
     value: u32,
     log: Vec<Did>,
-    line: Output<Level>,
+    line: Outputs<Digital, 1>,
     lines: Lines,
-    clock: Input<Clock>,
+    clock: Input<Digital>,
 }
 
 /// The device's window: callbacks both ways, no bytes.
@@ -91,7 +91,7 @@ fn load(toy: &mut Toy, view: &mut View<'_>, access: Access) -> Result<u32, BusFa
             _ => Some(draws.below(60_000)),
         };
         if draws.below(11) == 0 {
-            toy.line.set(Level::High);
+            toy.line.set(0, Digital::HIGH);
         }
     }
     if let Some(delay) = start {
@@ -108,9 +108,9 @@ fn store(toy: &mut Toy, view: &mut View<'_>, access: Access, value: u32) -> Resu
     let ps = access.instant().as_ps();
     toy.log.push((0x80 | access.offset(), ps, value));
     match access.offset() {
-        LOWER => toy.line.set(Level::Low),
+        LOWER => toy.line.set(0, Digital::LOW),
         REFUSE => {
-            toy.line.set(Level::High);
+            toy.line.set(0, Digital::HIGH);
             if let Some(draws) = &mut toy.draws
                 && draws.below(2) == 0
             {
@@ -176,7 +176,7 @@ impl Chip for Board {
             write: store,
         },
     ];
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line<DeviceLine>>()];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Device, 0, Line<0>>()];
     const MASTERS: &'static [Master<Toy>] = &[Master {
         target: DEVICE,
         wake,
@@ -189,17 +189,18 @@ impl Chip for Board {
 
 impl CortexMChip for Board {
     const FPU: Fpu = Fpu::NONE;
-    const CLOCK: fn(&Toy) -> &Input<Clock> = |toy| &toy.clock;
+    const CLOCK: fn(&Toy) -> &Input<Digital> = |toy| &toy.clock;
     const INTERRUPTS: u16 = 1;
     const LINES: Option<fn(&mut Toy) -> &mut Lines> = Some(|toy| &mut toy.lines);
 }
 
-struct DeviceLine;
+/// The device's output, its interrupt line.
+struct Device;
 
-impl Interrupt<Board> for DeviceLine {
-    const NUMBER: u16 = 0;
-    const FROM: Option<u32> = Some(DEVICE);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.line;
+impl Producer<Board> for Device {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(DEVICE));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.line;
 }
 
 /// The machine with `code` at [`CODE`], entered from `entry` in the flash with r4 the device; the `HardFault` handler
@@ -218,7 +219,7 @@ fn machine(
         targets,
         value,
         log: Vec::new(),
-        line: Output::new(Level::Low),
+        line: Outputs::new([Digital::LOW]),
         lines: Lines::new(),
         clock: clock(),
     });

@@ -17,8 +17,8 @@ use sim::memory::{
     Access, AddressRange, Bus, BusFault, Bytes, CallbackRange, Chip, Interceptor, Master,
     MemoryView, Shape, Step, Target, Transfer, View, Width,
 };
-use sim::signal::Input;
-use sim::time::{Clock, Instant};
+use sim::signal::{Digital, Input};
+use sim::time::Instant;
 use sim_arch_armv8m::Fpu;
 use sim_engine::Translator;
 use sim_model_bench::memory::{Flash as Rom, Ram};
@@ -229,7 +229,7 @@ struct Toy {
     opens: bool,
     /// The interceptors called, in their order, by the copier's number, while the test asks for them.
     order: Option<Vec<usize>>,
-    clock: Input<Clock>,
+    clock: Input<Digital>,
 }
 
 impl Toy {
@@ -338,7 +338,7 @@ impl Chip for Board {
 }
 
 impl CortexMChip for Board {
-    const CLOCK: fn(&Toy) -> &Input<Clock> = |toy| &toy.clock;
+    const CLOCK: fn(&Toy) -> &Input<Digital> = |toy| &toy.clock;
     const FPU: Fpu = Fpu::FPV5_SINGLE;
 }
 

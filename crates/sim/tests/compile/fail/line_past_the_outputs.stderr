@@ -2,12 +2,12 @@ error[E0080]: evaluation panicked: a connection's LINE is a line of its producer
  --> $RUST/core/src/panic.rs
   |
   |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
-  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim::memory::Connection::<Wired>::of::<Third>::{constant#0}` failed here
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim::memory::Connection::<Wired>::of::<Lines, 2, Seen>::{constant#0}` failed here
   |
  ::: src/memory.rs
   |
   | /             assert!(
-  | |                 W::LINE < <<W::From as Producer<C>>::Outputs as OutputSet>::LINES,
+  | |                 LINE < <P::Outputs as OutputSet>::LINES,
   | |                 "a connection's LINE is a line of its producer's outputs"
   | |             );
   | |_____________- in this macro invocation
@@ -17,14 +17,14 @@ note: erroneous constant encountered
   |
   | /         const {
   | |             assert!(
-  | |                 W::LINE < <<W::From as Producer<C>>::Outputs as OutputSet>::LINES,
+  | |                 LINE < <P::Outputs as OutputSet>::LINES,
   | |                 "a connection's LINE is a line of its producer's outputs"
   | |             );
   | |         }
   | |_________^
 
 note: erroneous constant encountered
-  --> tests/compile/fail/line_past_the_outputs.rs:31:54
+  --> tests/compile/fail/line_past_the_outputs.rs:30:54
    |
-31 |     const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Third>()];
-   |                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+30 |     const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Lines, 2, Seen>()];
+   |                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -2,10 +2,10 @@
 //! shows, since a count without them is right and slower (specs/architecture/signals.md, "A count at an access").
 
 use super::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, Counted, MemoryView, Shape,
-    Target, Transfer, View, Width,
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, Consumer, Counted, MemoryView, ModelId,
+    Producer, Shape, Target, Transfer, View, Width,
 };
-use crate::signal::{Change, Edges, Input, Level, Output};
+use crate::signal::{Change, Digital, Edges, Input, Outputs};
 use crate::time::{AccessInstant, Clock, CoreClock, CycleAt, Freq, Instant};
 
 /// The base of the target whose count the chip lists, and of the one it doesn't.
@@ -24,7 +24,7 @@ fn clock(hz: u64, anchor: u64) -> Clock {
 #[derive(Clone, Debug, PartialEq)]
 struct Counter {
     edges: Edges,
-    line: Output<Level>,
+    line: Outputs<Digital, 1>,
 }
 
 impl MemoryView for Counter {
@@ -50,7 +50,7 @@ impl MemoryView for Counter {
         access: Access,
         _: u32,
     ) -> Result<(), BusFault> {
-        let after = clock(120_000_000, 0);
+        let after = Digital::clock(clock(120_000_000, 0));
         self.edges.change(Change {
             at: access.instant().into(),
             before: after,
@@ -64,17 +64,25 @@ impl MemoryView for Counter {
 #[derive(Clone, Debug, PartialEq)]
 struct Pair {
     counters: [Counter; 2],
-    core: [Input<Level>; 2],
+    core: [Input<Digital>; 2],
+}
+
+/// The output of counter `N`, its line.
+struct Counting<const N: usize>;
+
+impl<const N: usize> Producer<PairChip> for Counting<N> {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target([LISTED, OTHER][N]));
+    const OUTPUTS: fn(&mut Pair) -> &mut Self::Outputs = |p| &mut p.counters[N].line;
 }
 
 /// The line of counter `N` into the core, so that its target's accesses take the general path.
 struct Line<const N: usize>;
 
-impl<const N: usize> Connect<PairChip> for Line<N> {
-    type Value = Level;
-    const FROM: Option<u32> = Some([LISTED, OTHER][N]);
-    const OUTPUT: fn(&Pair) -> &Output<Level> = |p| &p.counters[N].line;
-    const INPUT: fn(&mut Pair) -> &mut Input<Level> = |p| &mut p.core[N];
+impl<const N: usize> Consumer<PairChip> for Line<N> {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = None;
+    const INPUT: fn(&mut Pair) -> &mut Input<Digital> = |p| &mut p.core[N];
 }
 
 /// The target of counter `N`, a constant.
@@ -95,8 +103,10 @@ struct PairChip;
 impl Chip for PairChip {
     type State = Pair;
     const TARGETS: &'static [Target<Pair>] = &[At::<0>::TARGET, At::<1>::TARGET];
-    const CONNECTIONS: &'static [Connection<Self>] =
-        &[Connection::of::<Line<0>>(), Connection::of::<Line<1>>()];
+    const CONNECTIONS: &'static [Connection<Self>] = &[
+        Connection::of::<Counting<0>, 0, Line<0>>(),
+        Connection::of::<Counting<1>, 0, Line<1>>(),
+    ];
     const COUNTS: &'static [Counted<Pair>] = &[Counted {
         target: LISTED,
         edges: |p| &mut p.counters[0].edges,
@@ -106,12 +116,12 @@ impl Chip for PairChip {
 /// The bus of two counts of `clock` from instant 0.
 fn bus(clock: Clock) -> Bus<PairChip> {
     let counter = Counter {
-        edges: Edges::new(clock, Instant::from_ps(0)),
-        line: Output::new(Level::Low),
+        edges: Edges::new(Digital::clock(clock), Instant::from_ps(0)),
+        line: Outputs::new([Digital::LOW]),
     };
     Bus::new(Pair {
         counters: [counter.clone(), counter],
-        core: [Input::new(Level::Low); 2],
+        core: [Input::new(Digital::LOW); 2],
     })
 }
 

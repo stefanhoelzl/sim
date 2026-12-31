@@ -3,10 +3,10 @@
 //! the first copier, and a flash whose write stores a second word too.
 
 use sim::memory::{
-    Access, AddressRange, Bus, BusFault, Bytes, CallbackRange, Chip, Connect, Connection,
-    Interceptor, Master, MemoryView, Model, Shape, Step, Target, View, Width,
+    Access, AddressRange, Bus, BusFault, Bytes, CallbackRange, Chip, Connection, Consumer,
+    Interceptor, Master, MemoryView, Model, ModelId, Producer, Shape, Step, Target, View, Width,
 };
-use sim::signal::{Change, Input, Level, Output};
+use sim::signal::{Change, Digital, Input, Outputs};
 use sim::time::{Instant, SimDuration};
 
 use super::super::toy::{
@@ -239,10 +239,10 @@ struct Toy {
     task: Task,
     reading: bool,
     halted: Order,
-    halt: Output<Level>,
-    halt_in: Input<Level>,
-    switch: Output<Level>,
-    switch_in: Input<Level>,
+    halt: Outputs<Digital, 1>,
+    halt_in: Input<Digital>,
+    switch: Outputs<Digital, 1>,
+    switch_in: Input<Digital>,
     log: Vec<(u64, What, u32)>,
     /// The lazy transfers, in number.
     sets: u32,
@@ -329,7 +329,7 @@ const TARGETS: &[Target<Toy>] = &[
         shape: Shape::of::<Regs<4>>(),
         read: |_, _, _| Ok(0),
         write: |toy, _, _, _| {
-            flip(&mut toy.switch);
+            flip(&mut toy.switch, 0);
             Ok(())
         },
     },
@@ -339,7 +339,7 @@ const TARGETS: &[Target<Toy>] = &[
         read: |_, _, _| Ok(0),
         write: |toy, _, _, number| {
             toy.halted = listed(&toy.orders, number);
-            flip(&mut toy.halt);
+            flip(&mut toy.halt, 0);
             Ok(())
         },
     },
@@ -349,27 +349,41 @@ const TARGETS: &[Target<Toy>] = &[
 /// The switch's line into the model, whose reaction sums its bytes and wakes it there; the halt's into the first copier,
 /// whose reaction gives it an order.
 struct Switched;
+/// The switch's output, its line.
+struct Switch;
+
+impl<C: Chip<State = Toy>> Producer<C> for Switch {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(SWITCH));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.switch;
+}
+
+/// The halt's output, its line.
+struct Halt;
+
+impl<C: Chip<State = Toy>> Producer<C> for Halt {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(HALT));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.halt;
+}
+
 struct Halted;
 
-impl<C: Chip<State = Toy>> Connect<C> for Switched {
-    type Value = Level;
-    const FROM: Option<u32> = Some(SWITCH);
-    const TO: Option<u32> = Some(MAIL);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.switch;
-    const INPUT: fn(&mut Toy) -> &mut Input<Level> = |toy| &mut toy.switch_in;
-    const REACTION: fn(&mut Toy, &mut View<'_>, Change<Level>) = |toy, view, change| {
+impl<C: Chip<State = Toy>> Consumer<C> for Switched {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(MAIL));
+    const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.switch_in;
+    const REACTION: fn(&mut Toy, &mut View<'_>, Change<Digital>) = |toy, view, change| {
         toy.log.push((change.at.as_ps(), What::Reacted, sum(view)));
         view.wake_at(Some(change.at));
     };
 }
 
-impl<C: Chip<State = Toy>> Connect<C> for Halted {
-    type Value = Level;
-    const FROM: Option<u32> = Some(HALT);
-    const TO: Option<u32> = Some(COPIERS[0]);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.halt;
-    const INPUT: fn(&mut Toy) -> &mut Input<Level> = |toy| &mut toy.halt_in;
-    const REACTION: fn(&mut Toy, &mut View<'_>, Change<Level>) =
+impl<C: Chip<State = Toy>> Consumer<C> for Halted {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(COPIERS[0]));
+    const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.halt_in;
+    const REACTION: fn(&mut Toy, &mut View<'_>, Change<Digital>) =
         |toy, view, change| toy.copiers[0].take(toy.halted, view, change.at);
 }
 
@@ -422,22 +436,21 @@ struct Board<const PLACE: u8>;
 impl<const PLACE: u8> Chip for Board<PLACE> {
     type State = Toy;
     const TARGETS: &'static [Target<Toy>] = TARGETS;
-    const MODELS: &'static [Model<Toy>] = &[Model {
-        target: MAIL,
-        wake: |toy, view, now| {
-            toy.log.push((now.as_ps(), What::Woke, sum(view)));
-            let stored = u32::try_from(now.as_ps()).expect("a short run");
-            view.store(12, Width::W32, stored)
-                .expect("a word of the mail");
-        },
-    }];
+    const MODELS: &'static [Model<Toy>] = &[Model::at(&[MAIL], |toy, view, now| {
+        toy.log.push((now.as_ps(), What::Woke, sum(view)));
+        let stored = u32::try_from(now.as_ps()).expect("a short run");
+        view.store(12, Width::W32, stored)
+            .expect("a word of the mail");
+    })];
     const MASTERS: &'static [Master<Toy>] = match PLACE {
         0 => &[ONE, master::<0>(), master::<1>()],
         1 => &[master::<0>(), ONE, master::<1>()],
         _ => &[master::<1>(), master::<0>(), ONE],
     };
-    const CONNECTIONS: &'static [Connection<Self>] =
-        &[Connection::of::<Switched>(), Connection::of::<Halted>()];
+    const CONNECTIONS: &'static [Connection<Self>] = &[
+        Connection::of::<Switch, 0, Switched>(),
+        Connection::of::<Halt, 0, Halted>(),
+    ];
     const INTERCEPTORS: &'static [Interceptor<Toy>] = &[interceptor::<1>(), interceptor::<0>()];
 }
 
@@ -538,9 +551,9 @@ fn chip<const PLACE: u8>(numbers: &mut Numbers, lazy: bool) -> Bus<Board<PLACE>>
         },
         reading: false,
         halted: Order::Stop,
-        halt: Output::new(Level::Low),
+        halt: Outputs::new([Digital::LOW]),
         halt_in: low(),
-        switch: Output::new(Level::Low),
+        switch: Outputs::new([Digital::LOW]),
         switch_in: low(),
         log: vec![],
         sets: 0,

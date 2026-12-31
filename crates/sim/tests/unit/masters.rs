@@ -5,12 +5,14 @@
 //! scripts.
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Change, Chip, Connect, Connection, Counted, Master,
-    MemoryView, Model, Shape, Step, Target, Transfer, View, Width,
+    Access, Bus, BusFault, CallbackRange, Change, Chip, Connection, Consumer, Counted, Master,
+    MemoryView, Model, ModelId, Producer, Shape, Step, Target, Transfer, View, Width,
 };
-use sim::signal::{Change as Moved, Edges, Input, Level, Output};
+use sim::signal::{Change as Moved, Digital, Edges, Input, Outputs};
 use sim::time::{AccessInstant, Clock, CoreClock, CycleAt, Freq, Instant, SimDuration};
 use sim_test_support::allocations;
+
+use crate::signals::flip;
 
 /// The registers of the three masters, of the model, of the FIFO, and of the counter; the RAM; and an address that no
 /// window holds.
@@ -72,12 +74,11 @@ struct Toy {
     wakes: Vec<(usize, u64)>,
     answers: Vec<(u64, Result<u32, BusFault>)>,
     ticks: u32,
-    line: Output<Level>,
-    line_in: Input<Level>,
-    request: Output<Level>,
-    asked: Input<Level>,
-    filled: Output<Level>,
-    full: Input<Level>,
+    line: Outputs<Digital, 1>,
+    line_in: Input<Digital>,
+    fifo: Outputs<Digital, 2>,
+    asked: Input<Digital>,
+    full: Input<Digital>,
     taken: Vec<(u64, u32)>,
     edges: Edges,
 }
@@ -199,14 +200,12 @@ const TARGETS: &[Target<Toy>] = &[
         base: FIFO,
         shape: Shape::of::<Word<true>>(),
         read: |toy, _, _| {
-            let asks = toy.request.value();
-            toy.request.set(!asks);
+            flip(&mut toy.fifo, ASKS);
             Ok(ITEM)
         },
         write: |toy, _, access, value| {
             toy.taken.push((access.instant().as_ps(), value));
-            let filled = toy.filled.value();
-            toy.filled.set(!filled);
+            flip(&mut toy.fifo, FILLED);
             Ok(())
         },
     },
@@ -222,35 +221,53 @@ const TARGETS: &[Target<Toy>] = &[
 ];
 
 /// The reaction of the model to its two lines: it counts 10, stores into its own `OWN`, and wakes at the change's instant.
-fn react(toy: &mut Toy, view: &mut View<'_>, change: Moved<Level>) {
+fn react(toy: &mut Toy, view: &mut View<'_>, change: Moved<Digital>) {
     toy.ticks += 10;
     view.store(OWN, Width::W32, toy.ticks).expect("its bytes");
     view.wake_at(Some(change.at));
 }
 
+/// The lines of the outputs.
+const ASKS: usize = 0;
+const FILLED: usize = 1;
+
+/// The first master's output, its line.
+struct First;
+
+impl<C: Chip<State = Toy>> Producer<C> for First {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(DMA[0]));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.line;
+}
+
+/// The FIFO's outputs: its request, at a read of it, and its line at a write.
+struct Fifo;
+
+impl<C: Chip<State = Toy>> Producer<C> for Fifo {
+    type Outputs = Outputs<Digital, 2>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(FIFO));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.fifo;
+}
+
 /// The first master's line into the model.
 struct Line;
 
-impl<C: Chip<State = Toy>> Connect<C> for Line {
-    type Value = Level;
-    const FROM: Option<u32> = Some(DMA[0]);
-    const TO: Option<u32> = Some(TICK);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.line;
-    const INPUT: fn(&mut Toy) -> &mut Input<Level> = |toy| &mut toy.line_in;
-    const REACTION: fn(&mut Toy, &mut View<'_>, Moved<Level>) = react;
+impl<C: Chip<State = Toy>> Consumer<C> for Line {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(TICK));
+    const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.line_in;
+    const REACTION: fn(&mut Toy, &mut View<'_>, Moved<Digital>) = react;
 }
 
 /// The FIFO's request, at a read of it, into the first master, whose reaction stores into its `OWN` and wakes it at the
 /// change's instant.
 struct Request;
 
-impl<C: Chip<State = Toy>> Connect<C> for Request {
-    type Value = Level;
-    const FROM: Option<u32> = Some(FIFO);
-    const TO: Option<u32> = Some(DMA[0]);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.request;
-    const INPUT: fn(&mut Toy) -> &mut Input<Level> = |toy| &mut toy.asked;
-    const REACTION: fn(&mut Toy, &mut View<'_>, Moved<Level>) = |_, view, change| {
+impl<C: Chip<State = Toy>> Consumer<C> for Request {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(DMA[0]));
+    const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.asked;
+    const REACTION: fn(&mut Toy, &mut View<'_>, Moved<Digital>) = |_, view, change| {
         view.store(OWN, Width::W32, 1).expect("its bytes");
         view.wake_at(Some(change.at));
     };
@@ -259,13 +276,11 @@ impl<C: Chip<State = Toy>> Connect<C> for Request {
 /// The FIFO's level, at a write of it, into the model.
 struct Filled;
 
-impl<C: Chip<State = Toy>> Connect<C> for Filled {
-    type Value = Level;
-    const FROM: Option<u32> = Some(FIFO);
-    const TO: Option<u32> = Some(TICK);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.filled;
-    const INPUT: fn(&mut Toy) -> &mut Input<Level> = |toy| &mut toy.full;
-    const REACTION: fn(&mut Toy, &mut View<'_>, Moved<Level>) = react;
+impl<C: Chip<State = Toy>> Consumer<C> for Filled {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(TICK));
+    const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.full;
+    const REACTION: fn(&mut Toy, &mut View<'_>, Moved<Digital>) = react;
 }
 
 /// Master `n`'s acts at `at`, up to the next transfer or the script's end.
@@ -274,8 +289,7 @@ fn act(toy: &mut Toy, view: &mut View<'_>, at: Instant, n: usize) -> Option<Step
         match toy.scripts[n].remove(0) {
             Act::Issue(step) => return Some(step),
             Act::Toggle => {
-                let line = toy.line.value();
-                toy.line.set(!line);
+                flip(&mut toy.line, 0);
             }
             Act::Store => view.store(OWN, Width::W32, 1).expect("its bytes"),
             Act::Sleep(delay) => view.wake_at(Some(at + SimDuration::from_ps(delay))),
@@ -301,13 +315,10 @@ const fn master<const N: usize>() -> Master<Toy> {
 }
 
 /// The model's wake-up: one more, stored.
-const TICKS: Model<Toy> = Model {
-    target: TICK,
-    wake: |toy, view, _| {
-        toy.ticks += 1;
-        view.store(KEPT, Width::W32, toy.ticks).expect("its bytes");
-    },
-};
+const TICKS: Model<Toy> = Model::at(&[TICK], |toy, view, _| {
+    toy.ticks += 1;
+    view.store(KEPT, Width::W32, toy.ticks).expect("its bytes");
+});
 
 const COUNTS: &[Counted<Toy>] = &[Counted {
     target: COUNT,
@@ -321,9 +332,9 @@ impl Chip for Listed {
     type State = Toy;
     const TARGETS: &'static [Target<Toy>] = TARGETS;
     const CONNECTIONS: &'static [Connection<Self>] = &[
-        Connection::of::<Line>(),
-        Connection::of::<Request>(),
-        Connection::of::<Filled>(),
+        Connection::of::<First, 0, Line>(),
+        Connection::of::<Fifo, ASKS, Request>(),
+        Connection::of::<Fifo, FILLED, Filled>(),
     ];
     const MODELS: &'static [Model<Toy>] = &[TICKS];
     const MASTERS: &'static [Master<Toy>] = &[master::<0>(), master::<1>(), master::<2>()];
@@ -337,9 +348,9 @@ impl Chip for Turned {
     type State = Toy;
     const TARGETS: &'static [Target<Toy>] = TARGETS;
     const CONNECTIONS: &'static [Connection<Self>] = &[
-        Connection::of::<Line>(),
-        Connection::of::<Request>(),
-        Connection::of::<Filled>(),
+        Connection::of::<First, 0, Line>(),
+        Connection::of::<Fifo, ASKS, Request>(),
+        Connection::of::<Fifo, FILLED, Filled>(),
     ];
     const MODELS: &'static [Model<Toy>] = &[TICKS];
     const MASTERS: &'static [Master<Toy>] = &[master::<2>(), master::<1>(), master::<0>()];
@@ -351,20 +362,18 @@ struct Echoed;
 
 struct Echo;
 
-impl Connect<Echoed> for Echo {
-    type Value = Level;
-    const FROM: Option<u32> = Some(DMA[0]);
-    const TO: Option<u32> = Some(DMA[0]);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.line;
-    const INPUT: fn(&mut Toy) -> &mut Input<Level> = |toy| &mut toy.asked;
-    const REACTION: fn(&mut Toy, &mut View<'_>, Moved<Level>) =
+impl Consumer<Echoed> for Echo {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(DMA[0]));
+    const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.asked;
+    const REACTION: fn(&mut Toy, &mut View<'_>, Moved<Digital>) =
         |_, view, change| view.wake_at(Some(change.at));
 }
 
 impl Chip for Echoed {
     type State = Toy;
     const TARGETS: &'static [Target<Toy>] = TARGETS;
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Echo>()];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<First, 0, Echo>()];
     const MASTERS: &'static [Master<Toy>] = &[master::<0>()];
 }
 
@@ -375,20 +384,18 @@ fn clock() -> Clock {
 
 /// The bus whose masters run `scripts`.
 fn chip<C: Chip<State = Toy>>(scripts: [&[Act]; 3]) -> Bus<C> {
-    let low = Output::new(Level::Low);
     Bus::new(Toy {
         scripts: scripts.map(<[Act]>::to_vec),
         wakes: Vec::new(),
         answers: Vec::new(),
         ticks: 0,
-        line: low,
-        line_in: Input::new(Level::Low),
-        request: low,
-        asked: Input::new(Level::Low),
-        filled: low,
-        full: Input::new(Level::Low),
+        line: Outputs::new([Digital::LOW]),
+        line_in: Input::new(Digital::LOW),
+        fifo: Outputs::new([Digital::LOW; 2]),
+        asked: Input::new(Digital::LOW),
+        full: Input::new(Digital::LOW),
         taken: Vec::new(),
-        edges: Edges::new(clock(), ps(0)),
+        edges: Edges::new(Digital::clock(clock()), ps(0)),
     })
 }
 
@@ -562,7 +569,7 @@ fn a_refused_write_answers_a_fault_and_leaves_the_read_s_effect() {
     let bus = ran(&script, 500);
     let values: Vec<_> = bus.state().answers.iter().map(|answer| answer.1).collect();
     assert_eq!(values, [Ok(ITEM), refused, refused, refused]);
-    assert_eq!(bus.state().request.value(), Level::High);
+    assert_eq!(bus.state().fifo.values()[ASKS], Digital::HIGH);
 }
 
 // ---- the slot ----

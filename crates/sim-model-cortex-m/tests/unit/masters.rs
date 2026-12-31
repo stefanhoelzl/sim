@@ -7,15 +7,15 @@
 
 use sim::CoreState;
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connection, Master, MemoryView, Shape, Step,
-    Target, Transfer, View, Width,
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, Master, MemoryView, ModelId, Producer,
+    Shape, Step, Target, Transfer, View, Width,
 };
-use sim::signal::{Input, Level, Output};
-use sim::time::{Clock, Instant, SimDuration};
+use sim::signal::{Digital, Input, Outputs};
+use sim::time::{Instant, SimDuration};
 use sim_arch_armv8m::Fpu;
 use sim_engine::Translator;
 use sim_model_bench::memory::{Flash as Rom, Ram};
-use sim_model_cortex_m::{CortexM, CortexMChip, Interrupt, Line, Lines};
+use sim_model_cortex_m::{CortexM, CortexMChip, Line, Lines};
 
 mod stops;
 
@@ -63,9 +63,9 @@ struct Toy {
     wakes: Vec<u64>,
     answers: Vec<Result<u32, BusFault>>,
     log: Vec<(u64, u32)>,
-    line: Output<Level>,
+    line: Outputs<Digital, 1>,
     lines: Lines,
-    clock: Input<Clock>,
+    clock: Input<Digital>,
 }
 
 /// The device's window: callbacks both ways, no bytes.
@@ -96,7 +96,7 @@ fn store(toy: &mut Toy, view: &mut View<'_>, access: Access, value: u32) -> Resu
     let at = access.instant() + SimDuration::from_ps(u64::from(value));
     match access.offset() {
         START => view.wake_at(Some(at)),
-        LINE => toy.line.set(Level::High),
+        LINE => toy.line.set(0, Digital::HIGH),
         LOG => toy.log.push((access.instant().as_ps(), value)),
         _ => {
             if value == 0 {
@@ -168,7 +168,7 @@ impl Chip for Lone {
 
 impl CortexMChip for Lone {
     const FPU: Fpu = Fpu::NONE;
-    const CLOCK: fn(&Toy) -> &Input<Clock> = |toy| &toy.clock;
+    const CLOCK: fn(&Toy) -> &Input<Digital> = |toy| &toy.clock;
 }
 
 /// The same with the device's line into the core's interrupt 0.
@@ -177,23 +177,24 @@ struct Lined;
 impl Chip for Lined {
     type State = Toy;
     const TARGETS: &'static [Target<Toy>] = TARGETS;
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line<DeviceLine>>()];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<FromDevice, 0, Line<0>>()];
     const MASTERS: &'static [Master<Toy>] = MASTERS;
 }
 
 impl CortexMChip for Lined {
     const FPU: Fpu = Fpu::NONE;
-    const CLOCK: fn(&Toy) -> &Input<Clock> = |toy| &toy.clock;
+    const CLOCK: fn(&Toy) -> &Input<Digital> = |toy| &toy.clock;
     const INTERRUPTS: u16 = 1;
     const LINES: Option<fn(&mut Toy) -> &mut Lines> = Some(|toy| &mut toy.lines);
 }
 
-struct DeviceLine;
+/// The device's output, its interrupt line.
+struct FromDevice;
 
-impl Interrupt<Lined> for DeviceLine {
-    const NUMBER: u16 = 0;
-    const FROM: Option<u32> = Some(DEVICE);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.line;
+impl Producer<Lined> for FromDevice {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(DEVICE));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.line;
 }
 
 /// The machine of `C` with `code` at [`CODE`], entered with r4 the device, at cycle 7: two MOVW, two MOVT, and a BX of
@@ -209,7 +210,7 @@ fn machine<C: CortexMChip<State = Toy>>(code: &[u16], fault: u16, to: u32) -> Co
         wakes: Vec::new(),
         answers: Vec::new(),
         log: Vec::new(),
-        line: Output::new(Level::Low),
+        line: Outputs::new([Digital::LOW]),
         lines: Lines::new(),
         clock: clock(),
     });

@@ -104,6 +104,7 @@ use crate::signal::{self, Edges, Input, Marks, OutputSet, Value};
 use crate::time::{AccessInstant, Instant};
 
 mod agenda;
+mod board;
 #[cfg(test)]
 mod counted;
 #[cfg(test)]
@@ -123,6 +124,7 @@ mod watched;
 #[cfg(test)]
 mod wired;
 
+pub use board::{Board, OnChip};
 pub use intercept::{AddressRange, Bytes, Interceptor};
 pub use master::{Master, Step};
 pub use transfers::{TransferPlan, Transfers};
@@ -415,13 +417,14 @@ pub trait Chip: 'static {
     type State: Clone + Debug + PartialEq + 'static;
     /// The targets.
     const TARGETS: &'static [Target<Self::State>];
-    /// The connections between the chip's models, none by default, in the order of their producers' bases, the
-    /// producers with no target first. A list out of that order, with a base that no target has, or of more than
-    /// [`MAX_CONNECTIONS`] connections doesn't compile.
+    /// The connections between the chip's models, none by default, in the order of their producers: those with no
+    /// model first, then those with a target, by the base of their model's first target, then those with a name, in
+    /// the order of [`MODELS`](Chip::MODELS). A list out of that order or of more than [`MAX_CONNECTIONS`] connections
+    /// doesn't compile.
     const CONNECTIONS: &'static [Connection<Self>] = &[];
-    /// The chip's models that have a slot in its agenda, none by default. A model whose `target` no target has, two
-    /// models of one target, or more than [`MAX_TARGETS`] models don't compile. The chip's masters ([`Chip::MASTERS`])
-    /// count toward that limit.
+    /// The chip's models that have a slot in its agenda, a name, or several targets, none by default. A model at no
+    /// base or at one that no target has, two models of one target or of one name, or more than [`MAX_TARGETS`] models
+    /// don't compile. The chip's masters ([`Chip::MASTERS`]) count toward that limit.
     const MODELS: &'static [Model<Self::State>] = &[];
     /// The chip's masters beside its cores, none by default, in the order in which they run where several are due at
     /// one instant. A master has a slot in the agenda, as a model has. A master whose `target` no target has, one whose
@@ -447,7 +450,7 @@ pub trait Chip: 'static {
 ///
 /// ```
 /// use sim::memory::Counted;
-/// use sim::signal::Edges;
+/// use sim::signal::{Digital, Edges};
 /// use sim::time::{Clock, Freq, Instant};
 ///
 /// /// A chip's state with a timer's count.
@@ -457,7 +460,7 @@ pub trait Chip: 'static {
 ///
 /// const TICKS: Counted<Board> = Counted { target: 0x4000_0000, edges: |board| &mut board.ticks };
 /// let clock = Clock::new(Freq::from_hz(48_000_000)?, Instant::from_ps(0));
-/// let mut board = Board { ticks: Edges::new(clock, Instant::from_ps(0)) };
+/// let mut board = Board { ticks: Edges::new(Digital::clock(clock), Instant::from_ps(0)) };
 /// assert_eq!((TICKS.edges)(&mut board).count(Instant::from_ps(62_500)), 3);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -485,13 +488,13 @@ impl<S> Debug for Counted<S> {
     }
 }
 
-/// A model of a chip with a slot in the chip's agenda: the instant of its next wake-up, which its operations set
-/// through the view they get ([`View::wake_at`]), and its wake-up at that instant.
+/// A model with a slot in the agenda: the instant of its next wake-up, which its operations set through the view they
+/// get ([`View::wake_at`]), and its wake-up at that instant.
 ///
 /// The model merges its own timers into its one slot, and handles everything due when it wakes. Its callbacks, its
-/// reactions, and its wake-up get views that hold its slot: a callback of `target`, a reaction of a connection whose
-/// `TO` is `target`, and its wake-up, which gets the view of `target`'s bytes. The slot is empty when the wake-up
-/// starts and at [`Bus::new`]. A temporary crate interface, until the public API for building machines.
+/// reactions, and its wake-up get views that hold its slot: a callback of one of its targets, and a reaction of a
+/// [`Consumer`] that names the model by one of its targets or by its name. The slot is empty when the wake-up starts
+/// and at [`Bus::new`]. A temporary crate interface, until the public API for building machines.
 ///
 /// ```
 /// use sim::memory::{Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Model, Shape, Target, Transfer, View, Width};
@@ -532,7 +535,7 @@ impl<S> Debug for Counted<S> {
 ///         read: sim::memory::read,
 ///         write: sim::memory::write,
 ///     }];
-///     const MODELS: &'static [Model<OneShot>] = &[Model { target: 0x100, wake: fire }];
+///     const MODELS: &'static [Model<OneShot>] = &[Model::at(&[0x100], fire)];
 /// }
 ///
 /// let mut bus = Bus::<Board>::new(OneShot);
@@ -547,13 +550,37 @@ impl<S> Debug for Counted<S> {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub struct Model<S> {
-    /// The base of the model's target in [`Chip::TARGETS`], whose views hold its slot.
-    pub target: u32,
-    /// The wake-up at the slot's instant, with the view of the target's bytes.
-    pub wake: fn(&mut S, &mut View<'_>, Instant),
+    /// The model's targets or its name.
+    ids: Ids,
+    /// The wake-up at the slot's instant, with the view of the first target's bytes.
+    wake: fn(&mut S, &mut View<'_>, Instant),
 }
 
-// Clone, Copy, and Debug by hand, with no bound on `S`, as `Connection`'s: the debug output names the target.
+/// How a chip's list names a model: by the bases of its targets, at least one, or by its name.
+#[derive(Clone, Copy)]
+enum Ids {
+    Targets(&'static [u32]),
+    Name(&'static str),
+}
+
+impl<S> Model<S> {
+    /// The one model of the targets at `bases`: they share its slot and its outputs. Its wake-up's view holds the bytes
+    /// of the first of `bases`. No base, or one of no target, doesn't compile.
+    #[must_use]
+    pub const fn at(bases: &'static [u32], wake: fn(&mut S, &mut View<'_>, Instant)) -> Self {
+        let ids = Ids::Targets(bases);
+        Self { ids, wake }
+    }
+
+    /// A model with no target, such as an external model or a net; its views hold no bytes.
+    #[must_use]
+    pub const fn named(name: &'static str, wake: fn(&mut S, &mut View<'_>, Instant)) -> Self {
+        let ids = Ids::Name(name);
+        Self { ids, wake }
+    }
+}
+
+// Clone, Copy, and Debug by hand, with no bound on `S`, as `Connection`'s: the debug output names the model.
 impl<S> Clone for Model<S> {
     fn clone(&self) -> Self {
         *self
@@ -564,10 +591,23 @@ impl<S> Copy for Model<S> {}
 
 impl<S> Debug for Model<S> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let ids: Vec<ModelId> = match self.ids {
+            Ids::Targets(bases) => bases.iter().map(|&base| ModelId::Target(base)).collect(),
+            Ids::Name(name) => vec![ModelId::Name(name)],
+        };
         f.debug_struct("Model")
-            .field("target", &self.target)
+            .field("ids", &ids)
             .finish_non_exhaustive()
     }
+}
+
+/// How an end of a connection names its model.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ModelId {
+    /// The base of one of its targets.
+    Target(u32),
+    /// Its name ([`Model::named`]).
+    Name(&'static str),
 }
 
 /// A target of a chip as its author describes it: its window's base, the shape of its model, and the functions of the
@@ -597,32 +637,30 @@ impl<S> Copy for Target<S> {}
 
 /// The outputs of one model of the chip `C`: the one place that names them.
 ///
-/// `BASE` names the model's target in [`Chip::TARGETS`]: the bus delivers along the connections from the producer after
-/// each callback of that target that set a line of them, and only along those of the lines set, since only a set line
-/// can change an input. A producer has one base, and a base one producer: a debug build's [`Bus::new`] panics for a
-/// second one.
+/// `MODEL` names the model: the bus delivers along the connections from the producer after each operation of that model
+/// that set a line of them, a callback of any of its targets, a reaction, or its wake-up, and only along those of the
+/// lines set, since only a set line can change an input. A model has one set of outputs, whichever of its targets
+/// names it: a debug build's [`Bus::new`] panics for a second one.
 pub trait Producer<C: Chip> {
     /// The outputs' type: an [`Outputs`](crate::signal::Outputs) of the producer's value type and count of lines.
     type Outputs: OutputSet;
-    /// The base of its target; `None` for a producer with no target, whose lines only host code sets ([`Bus::drive`]).
-    const BASE: Option<u32>;
+    /// Its model; `None` for a producer with no model, whose lines only host code sets ([`Bus::drive`]).
+    const MODEL: Option<ModelId>;
     /// The outputs in the chip's state.
     const OUTPUTS: fn(&mut C::State) -> &mut Self::Outputs;
 }
 
-/// A connection of the chip `C` as its author describes it: from a line of a producer's outputs to a consumer's input
-/// of the same value type, and the consumer's reaction to a change.
+/// A consumer's end of a connection, named once, as [`Producer`] names a producer's: an input of the chip `C`, and its
+/// model's reaction to a change.
 ///
-/// [`From`](Connect::From) and [`LINE`](Connect::LINE) name the producer and its line, and [`INPUT`](Connect::INPUT)
-/// reaches the consumer's end in the chip's state, both of the value type [`Value`](Connect::Value), so that a
-/// connection of two value types doesn't compile, nor does a line that the producer doesn't have. `TO` names the
-/// consumer's target, whose [`View`] the reaction gets, and whose outputs the reaction may set. A base that no target
-/// has doesn't compile. The chip lists the connection in [`Chip::CONNECTIONS`] as [`Connection::of`] of its type.
+/// [`INPUT`](Consumer::INPUT) reaches the input in the chip's state, and [`MODEL`](Consumer::MODEL) names the model,
+/// whose [`View`] the reaction gets, and whose outputs the reaction may set. [`Connection::of`] connects a line of a
+/// producer to it. An input has one connection: a debug build's [`Bus::new`] panics for a second one.
 ///
 /// ```
 /// use sim::memory::{
-///     Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, Producer, Shape, Target,
-///     Transfer, View, Width,
+///     Access, Bus, BusFault, CallbackRange, Chip, Connection, Consumer, MemoryView, ModelId, Producer, Shape,
+///     Target, Transfer, View, Width,
 /// };
 /// use sim::signal::{Change, Digital, Input, Level, Outputs};
 /// use sim::time::Instant;
@@ -689,18 +727,16 @@ pub trait Producer<C: Chip> {
 ///
 /// impl Producer<Board> for FromSwitch {
 ///     type Outputs = Outputs<Digital, 1>;
-///     const BASE: Option<u32> = Some(0x100);
+///     const MODEL: Option<ModelId> = Some(ModelId::Target(0x100));
 ///     const OUTPUTS: fn(&mut Board) -> &mut Self::Outputs = |b| &mut b.switch.outs;
 /// }
 ///
-/// /// The switch's line into the lamp.
-/// struct Line;
+/// /// The lamp's line.
+/// struct ToLamp;
 ///
-/// impl Connect<Board> for Line {
+/// impl Consumer<Board> for ToLamp {
 ///     type Value = Digital;
-///     type From = FromSwitch;
-///     const LINE: usize = 0;
-///     const TO: Option<u32> = Some(0x200);
+///     const MODEL: Option<ModelId> = Some(ModelId::Target(0x200));
 ///     const INPUT: fn(&mut Board) -> &mut Input<Digital> = |b| &mut b.lamp.line;
 ///     const REACTION: fn(&mut Board, &mut View<'_>, Change<Digital>) = |b, view, change| b.lamp.on_line(view, change);
 /// }
@@ -721,7 +757,7 @@ pub trait Producer<C: Chip> {
 ///             write: |b: &mut Board, view, access, value| sim::memory::write(&mut b.lamp, view, access, value),
 ///         },
 ///     ];
-///     const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line>()];
+///     const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<FromSwitch, 0, ToLamp>()];
 /// }
 ///
 /// let switch = Switch { outs: Outputs::new([Digital::LOW]) };
@@ -747,28 +783,23 @@ pub trait Producer<C: Chip> {
 /// assert_eq!(bus.state().lamp.line.last().at, ps(3_000));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub trait Connect<C: Chip> {
+pub trait Consumer<C: Chip> {
     /// The signal's value type.
     type Value: Value;
-    /// The producer, of the same value type.
-    type From: Producer<C, Outputs: OutputSet<Value = Self::Value>>;
-    /// The line of the producer's outputs, by its index.
-    const LINE: usize;
-    /// The base of the consumer's target, whose bytes the reaction's view holds; `None`, the default, for a consumer
-    /// with no target, such as the core, whose reaction gets a view of no bytes and whose changes reach no further.
-    const TO: Option<u32> = None;
-    /// The consumer's input in the chip's state.
+    /// Its model: for a [`Target`](ModelId::Target), the one whose bytes the reaction's view holds; `None` for the
+    /// core, whose reaction gets a view of no bytes and whose changes end its run and reach no further.
+    const MODEL: Option<ModelId>;
+    /// The input in the chip's state.
     const INPUT: fn(&mut C::State) -> &mut Input<Self::Value>;
-    /// The consumer's reaction to a change, which its input holds already, with the view of its target's bytes; none
-    /// by default.
+    /// The model's reaction to a change, which its input holds already; none by default.
     const REACTION: fn(&mut C::State, &mut View<'_>, signal::Change<Self::Value>) = |_, _, _| {};
 }
 
 /// A connection in [`Chip::CONNECTIONS`]: the delivery that the bus runs along it, which [`Connection::of`] makes from
-/// a [`Connect`] type, its value type erased into a function pointer.
+/// a [`Producer`]'s line and a [`Consumer`], their value type erased into function pointers.
 ///
 /// The bus delivers the changes of one instant in waves. The first wave holds the connections of the lines that an
-/// operation set: those of its target's outputs after a callback, every connection after [`Bus::new`] and
+/// operation set: those of its model's outputs after a callback, every connection after [`Bus::new`] and
 /// [`Bus::drive`]. First, each connection of the wave compares its line's value with its input's, and where they
 /// differ, the input takes the change at the bus's instant: no reaction of the wave has run yet, so every input takes
 /// the value its producer's operation ended with. Then the reactions to those changes run, in the list's order. The
@@ -776,25 +807,41 @@ pub trait Connect<C: Chip> {
 /// input. An equal value is no change, so that a loop of models ends where nothing changes; a loop whose values never
 /// settle never ends, as a ring oscillator doesn't. The list's order decides only the order of one wave's reactions.
 pub struct Connection<C: Chip + ?Sized> {
-    /// The base of the producer's target, `Producer::BASE`.
-    from: Option<u32>,
-    /// The line of the producer's outputs, `Connect::LINE`.
+    /// The producer's model, `Producer::MODEL`.
+    from: Option<ModelId>,
+    /// The line of the producer's outputs.
     line: usize,
-    /// The base of the consumer's target, `Connect::TO`.
-    to: Option<u32>,
+    /// The rank of the producer's model in the list's order ([`rank_of`]).
+    rank: u16,
+    /// The consumer's model, `Consumer::MODEL`.
+    to: Option<ModelId>,
     /// The index of the consumer's target in the description, `u16::MAX` for none, and the place of its bytes in the
     /// region: the reaction's view.
     consumer: (u16, (u32, u32)),
+    /// What a reaction reaches of the consumer's model.
+    owner: Owner,
     /// The commit: the input takes the line's value at the instant where they differ; whether it did.
     commit: fn(&mut C::State, Instant) -> bool,
     /// The marks of the producer's outputs.
     marks: fn(&mut C::State) -> Marks<'_>,
-    /// The reaction to the input's last change, with the view of the consumer's bytes; the connections of the lines that
-    /// it set of its model's outputs go into the next wave, the last argument.
-    react: fn(&mut C::State, &mut View<'_>, &mut [u64]),
+    /// The reaction to the input's last change, with the view of the consumer's bytes.
+    react: fn(&mut C::State, &mut View<'_>),
+    /// The address of the input, by which two connections reach one.
+    input: fn(&mut C::State) -> usize,
 }
 
-// Clone, Copy, and Debug by hand, with no bound on `C`: the debug output names the two bases.
+/// What a reaction reaches of its consumer's model.
+#[derive(Clone, Copy)]
+struct Owner {
+    /// The model's place in the wiring, [`NO_PLACE`] for the core: the outputs whose lines a reaction sets.
+    place: u16,
+    /// The model's index in the list, [`NO_MODEL`] for none: the slot that the reaction's view holds.
+    slot: u16,
+    /// The base of the consumer's target, 0 for none: where the view's bytes lie on the bus.
+    base: u32,
+}
+
+// Clone, Copy, and Debug by hand, with no bound on `C`: the debug output names the two models.
 impl<C: Chip + ?Sized> Clone for Connection<C> {
     fn clone(&self) -> Self {
         *self
@@ -813,51 +860,109 @@ impl<C: Chip + ?Sized> Debug for Connection<C> {
 }
 
 impl<C: Chip> Connection<C> {
-    /// The connection that `W` describes.
+    /// From line `LINE` of the producer `P` to the consumer `K`, of one value type.
+    ///
+    /// A line that the producer doesn't have doesn't compile, nor does a model that the chip doesn't have, by a
+    /// target's base or by a name.
     #[must_use]
-    pub const fn of<W: Connect<C>>() -> Self {
+    pub const fn of<P, const LINE: usize, K>() -> Self
+    where
+        K: Consumer<C>,
+        P: Producer<C, Outputs: OutputSet<Value = K::Value>>,
+    {
         // compile-time: the line is one of the producer's, so that a commit reads it (specs/architecture/signals.md,
         // "Decisions").
         const {
             assert!(
-                W::LINE < <<W::From as Producer<C>>::Outputs as OutputSet>::LINES,
+                LINE < <P::Outputs as OutputSet>::LINES,
                 "a connection's LINE is a line of its producer's outputs"
             );
         }
+        // compile-time: a producer's MODEL is one of the chip's, so that the bus delivers along it after that model's
+        // operations (specs/architecture/signals.md, "Decisions").
+        let rank = const {
+            let rank = rank_of::<C>(P::MODEL);
+            assert!(
+                rank != usize::MAX,
+                "a producer's MODEL is the base of a target or the name of a model"
+            );
+            narrow(rank)
+        };
+        // compile-time: a consumer's MODEL is one of the chip's, so that its reaction's view is that target's bytes and
+        // holds that model's slot (specs/architecture/signals.md, "Decisions").
+        const {
+            assert!(
+                placed::<C>(K::MODEL),
+                "a consumer's MODEL is the base of a target or the name of a model"
+            );
+        }
+        let consumer = const { consumer_of::<C>(K::MODEL) };
         Self {
-            from: <W::From as Producer<C>>::BASE,
-            line: W::LINE,
-            to: W::TO,
-            consumer: consumer_of::<C>(W::TO),
-            commit: commit::<C, W>,
-            marks: marks::<C, W::From>,
-            react: react::<C, W>,
+            from: P::MODEL,
+            line: LINE,
+            rank,
+            to: K::MODEL,
+            consumer,
+            owner: const { owner_of::<C>(K::MODEL) },
+            commit: commit::<C, P, LINE, K>,
+            marks: marks::<C, P>,
+            react: react::<C, K>,
+            input: input::<C, K>,
         }
     }
 }
 
-/// The index of the target of `C` at the base `to`, a connection's consumer's, and the place of its bytes in the
-/// region; `u16::MAX` and no bytes where it has none, which [`All::WIRING`] rejects but for a consumer with no target.
-const fn consumer_of<C: Chip>(to: Option<u32>) -> (u16, (u32, u32)) {
+/// The index of the target of `C` that a connection's consumer names, and the place of its bytes in the region;
+/// `u16::MAX` and no bytes where it names none.
+const fn consumer_of<C: Chip>(to: Option<ModelId>) -> (u16, (u32, u32)) {
     let index = match to {
-        Some(base) => index_of(C::TARGETS, base),
-        None => None,
+        Some(ModelId::Target(base)) => index_of(C::TARGETS, base),
+        Some(ModelId::Name(_)) | None => None,
     };
     let layout = &All::<C>::LAYOUT;
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "below MAX_TARGETS, which KEYS asserts, so it fits 16 bits"
-    )]
     match index {
-        Some(index) => (index as u16, (layout.at[index], layout.len[index])),
+        Some(index) => (narrow(index), (layout.at[index], layout.len[index])),
         None => (u16::MAX, (0, 0)),
     }
 }
 
-/// The commit of the connection `W` at `at`: its input takes its line's value where they differ; whether it did.
-fn commit<C: Chip, W: Connect<C>>(state: &mut C::State, at: Instant) -> bool {
-    let value = *(<W::From as Producer<C>>::OUTPUTS)(state).line(W::LINE);
-    (W::INPUT)(state).take(&value, at)
+/// What a reaction reaches of the model `to` of `C`, one that [`placed`] finds.
+const fn owner_of<C: Chip>(to: Option<ModelId>) -> Owner {
+    let models = All::<C>::MODELS;
+    match to {
+        None => Owner {
+            place: NO_PLACE,
+            slot: NO_MODEL,
+            base: 0,
+        },
+        Some(ModelId::Target(base)) => {
+            let index = consumer_of::<C>(to).0 as usize;
+            Owner {
+                place: models.places[index],
+                slot: models.of_target[index],
+                base,
+            }
+        }
+        Some(ModelId::Name(_)) => {
+            let place = rank_of::<C>(to) - 1;
+            Owner {
+                place: narrow(place),
+                slot: narrow(place - MAX_TARGETS),
+                base: 0,
+            }
+        }
+    }
+}
+
+/// The commit of the connection from the line `LINE` of `P` to `K` at `at`: its input takes the line's value where they
+/// differ; whether it did.
+fn commit<C: Chip, P, const LINE: usize, K>(state: &mut C::State, at: Instant) -> bool
+where
+    K: Consumer<C>,
+    P: Producer<C, Outputs: OutputSet<Value = K::Value>>,
+{
+    let value = *(P::OUTPUTS)(state).line(LINE);
+    (K::INPUT)(state).take(&value, at)
 }
 
 /// The marks of the producer `P`'s outputs.
@@ -865,13 +970,15 @@ fn marks<C: Chip, P: Producer<C>>(state: &mut C::State) -> Marks<'_> {
     (P::OUTPUTS)(state).marked()
 }
 
-/// The reaction of the connection `W` to its input's last change, with `view`, and the connections of the lines that it
-/// set of its consumer's outputs, into `next`.
-fn react<C: Chip, W: Connect<C>>(state: &mut C::State, view: &mut View<'_>, next: &mut [u64]) {
-    let change = (W::INPUT)(state).last();
-    (W::REACTION)(state, view, change);
-    // A consumer with no target, the core, starts no wave.
-    gather::<C>(state, const { consumer_of::<C>(W::TO).0 as usize }, next);
+/// The reaction of the consumer `K` to its input's last change, with `view`.
+fn react<C: Chip, K: Consumer<C>>(state: &mut C::State, view: &mut View<'_>) {
+    let change = (K::INPUT)(state).last();
+    (K::REACTION)(state, view, change);
+}
+
+/// The address of the consumer `K`'s input.
+fn input<C: Chip, K: Consumer<C>>(state: &mut C::State) -> usize {
+    core::ptr::from_mut((K::INPUT)(state)).addr()
 }
 
 /// A model's constants as a target holds them: the size of its window, the bytes the bus holds for it, and its callback
@@ -1235,15 +1342,15 @@ impl<C: Chip> All<C> {
 
 /// The chip's connections as the bus delivers along them, computed by the compiler from its list, which it checks.
 struct Wiring {
-    /// The connections from each target, by the target's index in the description: the first, and past the last; the
-    /// list is sorted by producer, so that they are one range.
-    from: [(u16, u16); MAX_TARGETS],
+    /// The connections from each model, by its place: the first, and past the last; the list is sorted by producer, so
+    /// that they are one range.
+    from: [(u16, u16); PLACES],
     /// Whether each target, by its index, is the consumer of a connection: its reactions' views are its bytes.
     consumed: [bool; MAX_TARGETS],
-    /// The words of marks of each target's outputs that have a line with a connection, by the target's index: the first
+    /// The words of marks of each model's outputs that have a line with a connection, by the model's place: the first
     /// in `words`, and past the last.
-    marked: [(u16, u16); MAX_TARGETS],
-    /// The words of marks, target after target.
+    marked: [(u16, u16); PLACES],
+    /// The words of marks, model after model.
     words: [Marked; MAX_CONNECTIONS],
     /// The first connection of each line that has one: those of a word of `words` one after the other, by line.
     heads: [u16; MAX_CONNECTIONS],
@@ -1252,7 +1359,14 @@ struct Wiring {
     next: [u16; MAX_CONNECTIONS],
 }
 
-/// A word of marks of a target's outputs that has a line with a connection.
+/// The places of a chip's models in its wiring: a model of targets has the index of its first one in the description, a
+/// target that no model lists its own, and a model with a name [`MAX_TARGETS`] and its index in the list.
+const PLACES: usize = 2 * MAX_TARGETS;
+
+/// The place of no model: past [`PLACES`].
+const NO_PLACE: u16 = u16::MAX;
+
+/// A word of marks of a model's outputs that has a line with a connection.
 #[derive(Clone, Copy)]
 struct Marked {
     /// The lines of the word that have a connection.
@@ -1317,9 +1431,9 @@ const fn place_of(line: usize) -> (u32, u32) {
 impl Wiring {
     /// The wiring of no connection.
     const EMPTY: Self = Self {
-        from: [(0, 0); MAX_TARGETS],
+        from: [(0, 0); PLACES],
         consumed: [false; MAX_TARGETS],
-        marked: [(0, 0); MAX_TARGETS],
+        marked: [(0, 0); PLACES],
         words: [Marked {
             lines: 0,
             word: 0,
@@ -1329,15 +1443,16 @@ impl Wiring {
         next: [NO_CONNECTION; MAX_CONNECTIONS],
     };
 
-    /// The wiring with the marks of the target `target`, whose connections in `list` are in `from`: `words` and `heads`
-    /// are the entries of the targets before it. One pass over its connections finds each word, and one chains them.
+    /// The wiring with the marks of the model at `place`, whose connections in `list` are in `from`: `words` and
+    /// `heads` are the entries of the models before it. One pass over its connections finds each word, and one chains
+    /// them.
     const fn with_marks<C: Chip>(
         mut self,
         list: &[Connection<C>],
-        target: usize,
+        place: usize,
         (mut words, mut heads): (u16, u16),
     ) -> (Self, (u16, u16)) {
-        let range = self.from[target];
+        let range = self.from[place];
         let (first, mut from) = (words, 0);
         while let Some(marked) = Marked::next(list, range, from, heads) {
             self = self.chained(list, range, marked);
@@ -1351,7 +1466,7 @@ impl Wiring {
             heads += lines;
             from = marked.word + 1;
         }
-        self.marked[target] = (first, words);
+        self.marked[place] = (first, words);
         (self, (words, heads))
     }
 
@@ -1389,39 +1504,114 @@ const fn index_of<S>(targets: &[Target<S>], base: u32) -> Option<usize> {
     None
 }
 
+/// An index of a target, a model, or a connection, or a model's place or rank, in the 16 bits of the tables.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "at most PLACES or MAX_CONNECTIONS, 1024 both, which the wiring's and the models' checks assert"
+)]
+const fn narrow(index: usize) -> u16 {
+    index as u16
+}
+
 /// The range of connections `first` to `past` with the connection `at` after it: `at` alone where it is empty.
 const fn extended((first, past): (u16, u16), at: u16) -> (u16, u16) {
     (if first == past { at } else { first }, at + 1)
 }
 
-/// The rank of a connection's producer, the target of `targets` at the base `from`: 0 for no target, its index plus 1
-/// for a target's, `usize::MAX` where no target has the base.
-const fn rank_of<S>(targets: &[Target<S>], from: Option<u32>) -> usize {
+/// The place of the model `id` of `C`; none where the chip has no such model.
+const fn place_of_model<C: Chip>(id: ModelId) -> Option<usize> {
+    match id {
+        ModelId::Target(base) => match index_of(C::TARGETS, base) {
+            Some(index) => Some(All::<C>::MODELS.places[index] as usize),
+            None => None,
+        },
+        ModelId::Name(name) => {
+            match index_of_name(C::MODELS, All::<C>::NAMES, name, C::MODELS.len()) {
+                Some(index) => Some(MAX_TARGETS + index),
+                None => None,
+            }
+        }
+    }
+}
+
+/// The index of the model named `name` among the first `count` of `models`, whose names' hashes are `hashes`; none
+/// where none has the name. The bytes are compared only where the hashes are equal: the compiler limits the steps of a
+/// constant, and a list can have [`MAX_TARGETS`] long names that differ in a few bytes.
+const fn index_of_name<S>(
+    models: &[Model<S>],
+    hashes: &[u64; MAX_TARGETS],
+    name: &str,
+    count: usize,
+) -> Option<usize> {
+    let hash = hash_of(name);
+    let mut index = 0;
+    while index < count {
+        if hashes[index] == hash
+            && let Ids::Name(other) = models[index].ids
+            && same(name, other)
+        {
+            return Some(index);
+        }
+        index += 1;
+    }
+    None
+}
+
+/// The hash of a name: FNV-1a over its bytes, 64 bits.
+const fn hash_of(name: &str) -> u64 {
+    let bytes = name.as_bytes();
+    let mut hash = 0xCBF2_9CE4_8422_2325;
+    let mut k = 0;
+    while k < bytes.len() {
+        hash = (hash ^ bytes[k] as u64).wrapping_mul(0x100_0000_01B3);
+        k += 1;
+    }
+    hash
+}
+
+/// Whether two names are equal.
+const fn same(one: &str, other: &str) -> bool {
+    let (one, other) = (one.as_bytes(), other.as_bytes());
+    let mut left = one.len();
+    if left != other.len() {
+        return false;
+    }
+    while left > 0 {
+        left -= 1;
+        if one[left] != other[left] {
+            return false;
+        }
+    }
+    true
+}
+
+/// The rank of a connection's producer in a list's order: 0 for no model, its model's place plus 1, `usize::MAX` where
+/// `C` has no such model.
+const fn rank_of<C: Chip>(from: Option<ModelId>) -> usize {
     match from {
         None => 0,
-        Some(base) => match index_of(targets, base) {
-            Some(index) => index + 1,
+        Some(id) => match place_of_model::<C>(id) {
+            Some(place) => place + 1,
             None => usize::MAX,
         },
     }
 }
 
-/// Whether a connection's consumer, at the base `to`, is no target or a target of `targets`.
-const fn placed<S>(targets: &[Target<S>], to: Option<u32>) -> bool {
+/// Whether a connection's consumer has no model, the core, or one of `C`.
+const fn placed<C: Chip>(to: Option<ModelId>) -> bool {
     match to {
         None => true,
-        Some(base) => index_of(targets, base).is_some(),
+        Some(id) => place_of_model::<C>(id).is_some(),
     }
 }
 
 impl<C: Chip> All<C> {
-    /// The wiring of `C`: at most [`MAX_CONNECTIONS`] connections, each producer's `BASE` and each `TO` a target's
-    /// base, in the order of their producers' bases, the producers with no target first. A reference to a constant, so
-    /// that a delivery reads its entries in place.
+    /// The wiring of `C`: at most [`MAX_CONNECTIONS`] connections, in the order of their producers ([`rank_of`]). A
+    /// reference to a constant, so that a delivery reads its entries in place.
     const WIRING: &'static Wiring = &{
         // The description's checks first, so that a description's error comes with its own message.
         let _ = Self::LAYOUT;
-        let (targets, list) = (C::TARGETS, C::CONNECTIONS);
+        let list = C::CONNECTIONS;
         // compile-time: the list fits the waves' sets of MAX_CONNECTIONS bits (specs/architecture/signals.md,
         // "Decisions").
         assert!(
@@ -1429,91 +1619,62 @@ impl<C: Chip> All<C> {
             "a chip lists at most 1024 connections"
         );
         let mut wiring = Wiring::EMPTY;
-        // The rank of the last connection's producer: 0 for none, else its index plus 1.
+        // The rank of the last connection's producer.
         let mut last = 0;
         let mut k = 0;
         while k < list.len() {
-            let Connection { from, to, .. } = list[k];
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "below MAX_CONNECTIONS, asserted above, so it fits 16 bits"
-            )]
-            let at = k as u16;
-            let rank = rank_of(targets, from);
-            // compile-time: a producer's BASE is a target's base, so that the bus delivers along it after that
-            // target's callbacks (specs/architecture/signals.md, "Decisions").
-            assert!(
-                rank != usize::MAX,
-                "a producer's BASE is the base of a target"
-            );
-            // compile-time: a connection's TO is a target's base, so that its reaction's view is that target's bytes
-            // (specs/architecture/signals.md, "Decisions").
-            assert!(
-                placed(targets, to),
-                "a connection's TO is the base of a target"
-            );
-            // compile-time: the list is sorted by producer, those with no target first, so that a target's connections
+            let Connection { rank, consumer, .. } = list[k];
+            // compile-time: the list is sorted by producer, those with no model first, so that a model's connections
             // are one constant range (specs/architecture/signals.md, "Decisions").
             assert!(
                 last <= rank,
-                "a chip's connections are in the order of their producers' bases, the producers with no target first"
+                "a chip's connections are in the order of their producers: no model, a target's by its base, a name"
             );
-            if let Some(base) = to
-                && let Some(index) = index_of(targets, base)
-            {
-                wiring.consumed[index] = true;
+            if (consumer.0 as usize) < MAX_TARGETS {
+                wiring.consumed[consumer.0 as usize] = true;
             }
             if rank > 0 {
-                wiring.from[rank - 1] = extended(wiring.from[rank - 1], at);
+                let place = rank as usize - 1;
+                wiring.from[place] = extended(wiring.from[place], narrow(k));
             }
             last = rank;
             k += 1;
         }
-        let (mut places, mut target) = ((0, 0), 0);
-        while target < targets.len() {
-            (wiring, places) = wiring.with_marks(list, target, places);
-            target += 1;
+        let (mut places, mut place) = ((0, 0), 0);
+        while place < PLACES {
+            // A model with no connection has no word: the copy of the wiring for it would cost the compiler time.
+            if wiring.from[place].0 < wiring.from[place].1 {
+                (wiring, places) = wiring.with_marks(list, place, places);
+            }
+            place += 1;
         }
         wiring
     };
 
-    /// The models and the masters of `C` as its agenda holds them, the models' slots first: at most [`MAX_TARGETS`]
-    /// together, each `target` a target's base, no two of one target. A reference to a constant, so that a wake-up
-    /// reads its entries in place.
+    /// The models and the masters of `C` as its agenda and its wiring hold them, the models' slots first: at most
+    /// [`MAX_TARGETS`] together, each model at a base or more, each a target's, or with a name, each master's `target` a
+    /// target's base, no two of one target or one name. A reference to a constant, so that a wake-up reads its entries in
+    /// place.
     const MODELS: &'static Models = &{
-        let (targets, models) = (C::TARGETS, C::MODELS);
+        let models = C::MODELS;
         // compile-time: a model's slot is a leaf of the agenda's tree, its index 16 bits (specs/architecture/agenda.md,
         // "Decisions").
         assert!(models.len() <= MAX_TARGETS, "a chip has at most 512 models");
-        let mut table = Models {
-            of_target: [NO_MODEL; MAX_TARGETS],
-            target: [NO_MODEL; MAX_TARGETS],
-        };
+        let mut table = Models::unlisted();
         let mut k = 0;
         while k < models.len() {
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "below MAX_TARGETS, asserted above and by KEYS, so they fit 16 bits"
-            )]
-            let (model, target) = {
-                let index = index_of(targets, models[k].target);
-                // compile-time: a model's target is a target's base, so that its callbacks' views hold its slot
-                // (specs/architecture/agenda.md, "Decisions").
-                assert!(index.is_some(), "a model's target is the base of a target");
-                let index = match index {
-                    Some(index) => index,
-                    None => 0,
-                };
-                // compile-time: a target has one model, so that its views hold one slot (specs/architecture/agenda.md,
-                // "Decisions").
-                assert!(
-                    table.of_target[index] == NO_MODEL,
-                    "a target has at most one model"
-                );
-                (k as u16, index as u16)
+            table = match models[k].ids {
+                Ids::Targets(bases) => table.with_targets(C::TARGETS, bases, k),
+                Ids::Name(name) => {
+                    // compile-time: a name is one model's, so that a connection's end names one (specs/architecture/
+                    // agenda.md, "Decisions").
+                    assert!(
+                        index_of_name(models, Self::NAMES, name, k).is_none(),
+                        "a name is one model's"
+                    );
+                    table.with_place(k, MAX_TARGETS + k)
+                }
             };
-            table.of_target[target as usize] = model;
-            table.target[k] = target;
             k += 1;
         }
         let masters = C::MASTERS;
@@ -1524,29 +1685,26 @@ impl<C: Chip> All<C> {
             "a chip has at most 512 models and masters together"
         );
         while k < models.len() + masters.len() {
-            let index = index_of(targets, masters[k - models.len()].target);
-            // compile-time: a master's target is a target's base, so that its callbacks' views hold its slot
-            // (specs/architecture/agenda.md, "Decisions").
-            assert!(index.is_some(), "a master's target is the base of a target");
-            let index = match index {
-                Some(index) => index,
-                None => 0,
-            };
-            // compile-time: a target has one slot, a model's or a master's (specs/architecture/agenda.md, "Decisions").
-            assert!(
-                table.of_target[index] == NO_MODEL,
-                "a target has at most one model or master"
-            );
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "below MAX_TARGETS, asserted above and by KEYS, so they fit 16 bits"
-            )]
-            let (slot, target) = (k as u16, index as u16);
-            table.of_target[index] = slot;
-            table.target[k] = target;
+            table = table.with_master(C::TARGETS, masters[k - models.len()].target, k);
             k += 1;
         }
         table
+    };
+
+    /// The hash of each model's name, by the model's index in the list, 0 for a model of targets: only the compiler
+    /// reads it.
+    const NAMES: &'static [u64; MAX_TARGETS] = &{
+        let models = C::MODELS;
+        let mut hashes = [0; MAX_TARGETS];
+        let mut k = 0;
+        // MODELS reports a list past the bound with its own message.
+        while k < models.len() && k < MAX_TARGETS {
+            if let Ids::Name(name) = models[k].ids {
+                hashes[k] = hash_of(name);
+            }
+            k += 1;
+        }
+        hashes
     };
 
     /// The interceptors of `C`, checked. On a chip that lists none it names no other constant of the description.
@@ -1597,7 +1755,7 @@ impl<C: Chip> All<C> {
         };
         let mut k = 0;
         while k < targets.len() {
-            let (first, past) = Self::WIRING.from[k];
+            let (first, past) = Self::WIRING.from[Self::MODELS.places[k] as usize];
             let connected = first < past || Self::WIRING.consumed[k];
             places.targets[k] = Place {
                 base: targets[k].base,
@@ -1649,7 +1807,7 @@ impl<C: Chip> All<C> {
         counts
     };
 
-    /// Whether the bus delivers to a consumer with no target, the core: a connection whose `TO` is none.
+    /// Whether the bus delivers to a consumer with no model, the core.
     const TO_CORE: bool = {
         let list = C::CONNECTIONS;
         let mut to_core = false;
@@ -1747,13 +1905,94 @@ struct Intercepting<C: Chip> {
 /// The slot of no model and no master.
 const NO_MODEL: u16 = u16::MAX;
 
-/// The chip's models and masters as its agenda holds them, computed by the compiler from their lists, which it checks: a
-/// model's slot is its index in its list, a master's follows the models'.
+/// The chip's models and masters as its agenda and its wiring hold them, computed by the compiler from their lists, which
+/// it checks: a model's slot is its index in its list, a master's follows the models'.
 struct Models {
     /// Per target, by its index in the description: the slot of its model or its master, [`NO_MODEL`] for none.
     of_target: [u16; MAX_TARGETS],
-    /// Per slot: the index of its target in the description, [`NO_MODEL`] past the last slot.
-    target: [u16; MAX_TARGETS],
+    /// Per target, by its index in the description: its model's place ([`PLACES`]).
+    places: [u16; MAX_TARGETS],
+    /// Per slot: the place of its model or its master, the index of its first target, whose bytes its wake-up's view
+    /// holds, or past every target for a model with a name; [`NO_PLACE`] past the last slot.
+    place: [u16; MAX_TARGETS],
+}
+
+impl Models {
+    /// The table of no model: each target is a place of its own.
+    const fn unlisted() -> Self {
+        let mut places = [0; MAX_TARGETS];
+        let mut index = 0;
+        while index < MAX_TARGETS {
+            places[index] = narrow(index);
+            index += 1;
+        }
+        Self {
+            of_target: [NO_MODEL; MAX_TARGETS],
+            places,
+            place: [NO_PLACE; MAX_TARGETS],
+        }
+    }
+
+    /// The table with the model `model` of the list at `place`.
+    const fn with_place(mut self, model: usize, place: usize) -> Self {
+        self.place[model] = narrow(place);
+        self
+    }
+
+    /// The table with the model `model` of the list, the one of the targets of `targets` at `bases`: its place is the
+    /// first one's.
+    const fn with_targets<S>(mut self, targets: &[Target<S>], bases: &[u32], model: usize) -> Self {
+        // compile-time: a model has a target or a name, so that a connection's end can name it (specs/architecture/
+        // agenda.md, "Decisions").
+        assert!(!bases.is_empty(), "a model is at a base or has a name");
+        let mut k = 0;
+        while k < bases.len() {
+            // compile-time: each of a model's bases is a target's, so that the target's callbacks' views hold its slot
+            // (specs/architecture/agenda.md, "Decisions").
+            let index = match index_of(targets, bases[k]) {
+                Some(index) => index,
+                None => usize::MAX,
+            };
+            assert!(
+                index != usize::MAX,
+                "a model's target is the base of a target"
+            );
+            // compile-time: a target has one model, so that its views hold one slot (specs/architecture/agenda.md,
+            // "Decisions").
+            assert!(
+                self.of_target[index] == NO_MODEL,
+                "a target has at most one model"
+            );
+            if k == 0 {
+                self = self.with_place(model, index);
+            }
+            self.of_target[index] = narrow(model);
+            self.places[index] = self.place[model];
+            k += 1;
+        }
+        self
+    }
+
+    /// The table with the master whose target is the one of `targets` at `base` in the slot `slot`.
+    const fn with_master<S>(mut self, targets: &[Target<S>], base: u32, slot: usize) -> Self {
+        // compile-time: a master's target is a target's base, so that its callbacks' views hold its slot
+        // (specs/architecture/agenda.md, "Decisions").
+        let index = match index_of(targets, base) {
+            Some(index) => index,
+            None => usize::MAX,
+        };
+        assert!(
+            index != usize::MAX,
+            "a master's target is the base of a target"
+        );
+        // compile-time: a target has one slot, a model's or a master's (specs/architecture/agenda.md, "Decisions").
+        assert!(
+            self.of_target[index] == NO_MODEL,
+            "a target has at most one model or master"
+        );
+        self.of_target[index] = narrow(slot);
+        self.with_place(slot, index)
+    }
 }
 
 /// The words of a wave of a chip with more than 64 connections: a bit for each of [`MAX_CONNECTIONS`].
@@ -1770,10 +2009,10 @@ fn mark(wave: &mut [u64], (first, past): (u16, u16)) {
     }
 }
 
-/// Whether an operation set a line that has a connection, of the outputs of the target `target` of `C`.
+/// Whether an operation set a line that has a connection, of the outputs of the model at `place` of `C`.
 #[inline]
-fn marked<C: Chip>(state: &mut C::State, target: usize) -> bool {
-    marked_words::<C>(All::<C>::WIRING, target).is_some_and(|(words, connection)| {
+fn marked<C: Chip>(state: &mut C::State, place: usize) -> bool {
+    marked_words::<C>(All::<C>::WIRING, place).is_some_and(|(words, connection)| {
         let marks = (connection.marks)(state);
         words
             .iter()
@@ -1781,12 +2020,12 @@ fn marked<C: Chip>(state: &mut C::State, target: usize) -> bool {
     })
 }
 
-/// Moves the marks of the lines that an operation set, of the outputs of the target `target` of `C`, into `wave`: the
+/// Moves the marks of the lines that an operation set, of the outputs of the model at `place` of `C`, into `wave`: the
 /// connections of those lines.
 #[inline]
-fn gather<C: Chip>(state: &mut C::State, target: usize, wave: &mut [u64]) {
+fn gather<C: Chip>(state: &mut C::State, place: usize, wave: &mut [u64]) {
     let wiring = All::<C>::WIRING;
-    let Some((words, connection)) = marked_words::<C>(wiring, target) else {
+    let Some((words, connection)) = marked_words::<C>(wiring, place) else {
         return;
     };
     let mut marks = (connection.marks)(state);
@@ -1803,36 +2042,44 @@ fn gather<C: Chip>(state: &mut C::State, target: usize, wave: &mut [u64]) {
     }
 }
 
-/// Whether the connections from each target of `C` reach the marks of one producer's outputs.
-fn one_producer_per_base<C: Chip>(state: &mut C::State) -> bool {
+/// Whether the connections from each model of `C` reach the marks of one producer's outputs.
+fn one_producer_per_model<C: Chip>(state: &mut C::State) -> bool {
     let mut last = None;
     C::CONNECTIONS.iter().all(|connection| {
-        let of = (connection.from, (connection.marks)(state).address());
-        let one = connection.from.is_none()
-            || last.is_none_or(|last: (_, _)| last.0 != of.0 || last == of);
+        let of = (connection.rank, (connection.marks)(state).address());
+        let one =
+            connection.rank == 0 || last.is_none_or(|last: (_, _)| last.0 != of.0 || last == of);
         last = Some(of);
         one
     })
 }
 
-/// The words of marks of the target `target` of `C` that have a line with a connection, and one of its connections, by
-/// which the bus reaches the marks; none for a target with no connection, or no target.
+/// Whether each input that a connection of `C` reaches has one alone.
+fn one_connection_per_input<C: Chip>(state: &mut C::State) -> bool {
+    let list = C::CONNECTIONS.iter();
+    let mut inputs: Vec<usize> = list.map(|connection| (connection.input)(state)).collect();
+    inputs.sort_unstable();
+    inputs.windows(2).all(|pair| pair[0] != pair[1])
+}
+
+/// The words of marks of the model at `place` of `C` that have a line with a connection, and one of its connections, by
+/// which the bus reaches the marks; none for a model with no connection, or no model.
 fn marked_words<C: Chip>(
     wiring: &'static Wiring,
-    target: usize,
+    place: usize,
 ) -> Option<(&'static [Marked], &'static Connection<C>)> {
-    let from = wiring.from.get(target)?.0;
+    let from = wiring.from.get(place)?.0;
     C::CONNECTIONS
         .get(usize::from(from))
         .and_then(|connection| {
-            let (first, past) = wiring.marked[target];
+            let (first, past) = wiring.marked[place];
             let words = wiring.words.get(usize::from(first)..usize::from(past));
             words.map(|words| (words, connection))
         })
 }
 
 /// What a delivery did: whether an input changed, the hull of the addresses its reactions stored, and whether it
-/// changed an input of a consumer with no target, the core.
+/// changed an input of a consumer with no model, the core.
 struct Delivered {
     changed: bool,
     stored: Hull,
@@ -1905,8 +2152,8 @@ impl Hull {
     }
 }
 
-/// A delivery at an instant along the connections of the lines that an operation set of the outputs of a target, by its
-/// index: [`deliver`] for the words of the chip's waves.
+/// A delivery at an instant along the connections of the lines that an operation set of the outputs of a model, by its
+/// place: [`deliver`] for the words of the chip's waves.
 type Delivery<C> = for<'a> fn(Reach<'a, <C as Chip>::State>, usize, Instant) -> Delivered;
 
 /// A delivery at an instant along every connection: [`deliver_every`] for the words of the chip's waves.
@@ -1915,40 +2162,38 @@ type DeliverEvery<C> = for<'a> fn(Reach<'a, <C as Chip>::State>, Instant) -> Del
 /// The wake-ups of an instant's models, from the first due there: [`wake_instant`] for the words of the chip's waves.
 type WakeInstant<C> = for<'a> fn(Reach<'a, <C as Chip>::State>, (usize, Instant)) -> Woke;
 
-impl<C: Chip> All<C> {
-    /// Whether a wave of `C` is one word, picked by the compiler: at most 64 connections; else it is [`WORDS`].
-    const ONE_WORD: bool = C::CONNECTIONS.len() <= 64;
-    /// The delivery of `C`.
-    const DELIVER: Delivery<C> = if Self::ONE_WORD {
-        deliver::<C, 1>
-    } else {
-        deliver::<C, WORDS>
-    };
-    /// The delivery of `C` along every connection.
-    const DELIVER_EVERY: DeliverEvery<C> = if Self::ONE_WORD {
-        deliver_every::<C, 1>
-    } else {
-        deliver_every::<C, WORDS>
-    };
-    /// The wake-ups of an instant's models of `C`.
-    const WAKE_INSTANT: WakeInstant<C> = if Self::ONE_WORD {
-        wake_instant::<C, 1>
-    } else {
-        wake_instant::<C, WORDS>
+/// The function `$of` of `C` for the words of its waves, picked by the compiler: one for at most 64 connections, two for
+/// at most 128, such as a chip's and its board's, else [`WORDS`].
+macro_rules! by_words {
+    ($of:ident) => {
+        match C::CONNECTIONS.len() {
+            0..=64 => $of::<C, 1>,
+            65..=128 => $of::<C, 2>,
+            _ => $of::<C, WORDS>,
+        }
     };
 }
 
-/// Delivers at `at` along the connections of the marked lines of the target `target` of `C`, the first wave, and the
+impl<C: Chip> All<C> {
+    /// The delivery of `C`.
+    const DELIVER: Delivery<C> = by_words!(deliver);
+    /// The delivery of `C` along every connection.
+    const DELIVER_EVERY: DeliverEvery<C> = by_words!(deliver_every);
+    /// The wake-ups of an instant's models of `C`.
+    const WAKE_INSTANT: WakeInstant<C> = by_words!(wake_instant);
+}
+
+/// Delivers at `at` along the connections of the marked lines of the model at `place` of `C`, the first wave, and the
 /// waves after it, each of `W` words, over the chip's `state`, `region`, the layout's bytes, and `agenda`, whose slots
 /// the reactions' views hold: what it did. Out of every leaf's line, so that a leaf's frame holds no wave.
 #[inline(never)]
 fn deliver<C: Chip, const W: usize>(
     (state, region, agenda): Reach<'_, C::State>,
-    target: usize,
+    place: usize,
     at: Instant,
 ) -> Delivered {
     let mut wave = [0; W];
-    gather::<C>(state, target, &mut wave);
+    gather::<C>(state, place, &mut wave);
     waves::<C, W>((state, region, agenda), wave, at)
 }
 
@@ -1970,20 +2215,20 @@ fn deliver_every<C: Chip, const W: usize>(
     waves::<C, W>((state, region, agenda), wave, at)
 }
 
-/// The delivery at `at` along the connections of the lines that an operation set of the outputs of the target `target`;
+/// The delivery at `at` along the connections of the lines that an operation set of the outputs of the model at `place`;
 /// none where it set none, since only a set line can change an input; the bus's `now` the instant where an input
 /// changed.
 #[inline]
 fn delivered<C: Chip>(
     (state, region, agenda): Reach<'_, C::State>,
-    target: usize,
+    place: usize,
     at: Instant,
     now: &mut Instant,
 ) -> Delivered {
-    if !marked::<C>(state, target) {
+    if !marked::<C>(state, place) {
         return Delivered::NONE;
     }
-    let delivered = (All::<C>::DELIVER)((state, region, agenda), target, at);
+    let delivered = (All::<C>::DELIVER)((state, region, agenda), place, at);
     if delivered.changed {
         *now = (*now).max(at);
     }
@@ -2015,7 +2260,7 @@ fn waves<C: Chip, const W: usize>(
 }
 
 /// The commit of each connection of `wave` at `at`, in the list's order: the connections whose inputs didn't change
-/// leave the wave; whether an input of a consumer with no target, the core, changed.
+/// leave the wave; whether an input of a consumer with no model, the core, changed.
 #[inline]
 fn commit_wave<C: Chip, const W: usize>(
     state: &mut C::State,
@@ -2047,7 +2292,6 @@ fn react_wave<C: Chip, const W: usize>(
     wave: &[u64; W],
     at: Instant,
 ) -> (Hull, [u64; W]) {
-    let models = All::<C>::MODELS;
     let (mut stored, mut next) = (Hull::EMPTY, [0; W]);
     for (word, &set) in wave.iter().enumerate() {
         let mut bits = set;
@@ -2055,32 +2299,29 @@ fn react_wave<C: Chip, const W: usize>(
             let k = 64 * word + bits.trailing_zeros() as usize;
             bits &= bits - 1;
             let connection = &C::CONNECTIONS[k];
-            let (target, (offset, len)) = connection.consumer;
-            // A consumer with no target, u16::MAX, has no model and starts no wave.
-            let model = models.of_target.get(usize::from(target)).copied();
-            // #[gamma::skip(fallback.unwrap_or_to_default, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
-            // #[gamma::skip(expr.decrement, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
-            let model = model.unwrap_or(NO_MODEL);
+            let ((_, (offset, len)), owner) = (connection.consumer, connection.owner);
             if All::<C>::INTERCEPTS
                 && let Some(on) = intercepting::<C>(agenda)
             {
-                let through = agenda.through(usize::from(model), at);
+                let slot = usize::from(owner.slot);
+                let through = agenda.through(slot, at);
                 let reach = (&mut *state, &mut *region, &mut *agenda);
-                (on.own)(reach, usize::from(model), through);
+                (on.own)(reach, slot, through);
             }
-            let mut view = View::in_region(region, offset, len).holding(agenda.slots(), model);
-            (connection.react)(state, &mut view, &mut next);
-            // #[gamma::skip(literal.int_increment, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
-            stored = stored.join(Hull::of(connection.to.unwrap_or(0), view.changed()));
+            let mut view = View::in_region(region, offset, len).holding(agenda.slots(), owner.slot);
+            (connection.react)(state, &mut view);
+            stored = stored.join(Hull::of(owner.base, view.changed()));
             // invariant-not-enforced: wake-not-before-now (specs/architecture/agenda.md): a reaction at `at` sets its
             // model's slot at or after `at`.
             debug_assert!(
                 agenda
                     .slots()
-                    .get(usize::from(model))
+                    .get(usize::from(owner.slot))
                     .is_none_or(|slot| slot >= at),
                 "a reaction sets its model's slot at or after its instant"
             );
+            // A reaction sets lines of its model's outputs; the core, at no place, starts no wave.
+            gather::<C>(state, usize::from(owner.place), &mut next);
         }
     }
     (stored, next)
@@ -2308,10 +2549,22 @@ fn model_at<C: Chip>(agenda: &Agenda, at: Instant) -> Option<usize> {
 struct Slot<C, const S: usize>(PhantomData<C>);
 
 impl<C: Chip, const S: usize> Slot<C, S> {
-    /// The index of its target.
-    const TARGET: usize = All::<C>::MODELS.target[S] as usize;
-    /// The base of its target.
-    const BASE: u32 = C::TARGETS[Self::TARGET].base;
+    /// The place of its model or its master in the wiring: the index of its first target, or past every target for a model
+    /// with a name.
+    const PLACE: usize = All::<C>::MODELS.place[S] as usize;
+    /// The base of its first target, 0 for none.
+    const BASE: u32 = if Self::PLACE < MAX_TARGETS {
+        C::TARGETS[Self::PLACE].base
+    } else {
+        0
+    };
+    /// The offset of that target's bytes in the region, and their length: none for a model with no target.
+    const BYTES: (u32, u32) = if Self::PLACE < MAX_TARGETS {
+        let layout = &All::<C>::LAYOUT;
+        (layout.at[Self::PLACE], layout.len[Self::PLACE])
+    } else {
+        (0, 0)
+    };
     /// The slot, as a view holds it.
     #[expect(
         clippy::cast_possible_truncation,
@@ -2319,12 +2572,11 @@ impl<C: Chip, const S: usize> Slot<C, S> {
     )]
     const SLOT: u16 = S as u16;
 
-    /// The view of its target's bytes in `region`, which holds the slot in `agenda`.
+    /// The view of its first target's bytes in `region`, which holds the slot in `agenda`.
     #[inline]
     fn view<'a>(region: &'a mut [u8], agenda: &'a mut Agenda) -> View<'a> {
-        let layout = &All::<C>::LAYOUT;
-        View::in_region(region, layout.at[Self::TARGET], layout.len[Self::TARGET])
-            .holding(agenda.slots(), Self::SLOT)
+        let (at, len) = Self::BYTES;
+        View::in_region(region, at, len).holding(agenda.slots(), Self::SLOT)
     }
 }
 
@@ -2378,7 +2630,7 @@ fn wake_model<C: Chip, const W: usize, const S: usize>(
         !due(slots.get(S), at),
         "a wake-up sets its own slot after its instant, or empties it"
     );
-    gather::<C>(state, Slot::<C, S>::TARGET, wave);
+    gather::<C>(state, Slot::<C, S>::PLACE, wave);
     own
 }
 
@@ -2414,9 +2666,12 @@ impl<C: Chip, const I: usize> Leaf<C, I> {
     /// The offset of the target's bytes in the region, and their length.
     const AT: u32 = All::<C>::LAYOUT.at[I];
     const LEN: u32 = All::<C>::LAYOUT.len[I];
-    /// The connections from the target, the first and past the last: a constant range of the list.
-    const FROM: (u16, u16) = All::<C>::WIRING.from[I];
-    /// Whether the bus delivers after the target's callbacks: a target with no connection compiles to a leaf without.
+    /// The place of the target's model in the wiring.
+    const PLACE: usize = All::<C>::MODELS.places[I] as usize;
+    /// The connections from the target's model, the first and past the last: a constant range of the list.
+    const FROM: (u16, u16) = All::<C>::WIRING.from[Self::PLACE];
+    /// Whether the bus delivers after the target's callbacks: a target whose model has no connection compiles to a leaf
+    /// without.
     const WIRED: bool = Self::FROM.0 < Self::FROM.1;
     /// The end of a watched access after the target's callback, picked by the compiler: with a delivery where it has
     /// connections.
@@ -2964,7 +3219,7 @@ fn own_first<C: Chip, const I: usize>(parts: &mut Parts<'_, C::State>, access: A
 /// an output, a slot before the end, or a range of an interceptor.
 #[inline]
 fn is_left<C: Chip, const I: usize>(state: &mut C::State, agenda: &Agenda) -> bool {
-    marked::<C>(state, I) | agenda.moved
+    marked::<C>(state, Leaf::<C, I>::PLACE) | agenda.moved
 }
 
 /// The quick write of a plain leaf `I`, as [`read_quick`].
@@ -3169,7 +3424,7 @@ fn ending_wired<C: Chip, const I: usize>(
     access: Access<'_>,
 ) -> Read {
     // #[gamma::skip(cond.always_true, reason = "the general end taken where the quick one would do: with no output set it delivers nothing")]
-    if marked::<C>(parts.state, I) {
+    if marked::<C>(parts.state, Leaf::<C, I>::PLACE) {
         return delivering::<C, I>(parts, done, own, access);
     }
     *parts.changed = Hull::of(Leaf::<C, I>::TARGET.base, own.clone()).range();
@@ -3357,7 +3612,7 @@ fn finished<C: Chip, const I: usize, T>(
     let (base, id) = (Leaf::<C, I>::TARGET.base, Leaf::<C, I>::ID);
     after_callback::<C, I>(agenda, access);
     let at = access.instant().into();
-    let delivered = delivered::<C>((state, region, agenda), I, at, now);
+    let delivered = delivered::<C>((state, region, agenda), Leaf::<C, I>::PLACE, at, now);
     let stored = woke.stored.join(delivered.stored);
     *changed = Hull::of(base, own.clone()).join(stored).range();
     let core = woke.core | delivered.core;
@@ -3533,7 +3788,7 @@ impl<C: Chip> Bus<C> {
     pub const WAKES: bool = !C::MODELS.is_empty() || !C::MASTERS.is_empty();
 
     /// Whether an access of a target may end the core's run early: the chip has a model, a master ([`Bus::WAKES`]), or a
-    /// connection to a consumer with no target, the core. Where not, no leaf and no helper of a target tests for it;
+    /// connection to a consumer with no model, the core. Where not, no leaf and no helper of a target tests for it;
     /// the blocks' code has the path all the same where the core's architecture answers registers itself
     /// ([`Translate::OWN`](crate::Translate::OWN)).
     pub const ENDS_RUNS: bool = Self::WAKES || All::<C>::TO_CORE;
@@ -3545,12 +3800,12 @@ impl<C: Chip> Bus<C> {
     /// but it ends the run ([`Change::ends_run`]), and the next one's check of the code finds the change; so it
     /// doesn't count here, and a chip pays nothing in its loads for a master.
     pub const READS_CHANGE: bool = {
-        let (targets, wiring) = (C::TARGETS, All::<C>::WIRING);
+        let (targets, wiring, models) = (C::TARGETS, All::<C>::WIRING, All::<C>::MODELS);
         let (mut reads, mut produces, mut consumes) = (false, false, false);
         let mut index = 0;
         while index < targets.len() {
             let target = &targets[index];
-            let (from, to) = (wiring.from[index], index);
+            let (from, to) = (wiring.from[models.places[index] as usize], index);
             let mut k = 0;
             while k < target.shape.ranges.len() {
                 let read = target.shape.ranges[k].read;
@@ -3586,11 +3841,17 @@ impl<C: Chip> Bus<C> {
             now: Instant::from_ps(0),
             agenda: Agenda::new(C::MODELS.len() + C::MASTERS.len(), Table::of::<C>()),
         };
-        // invariant-not-enforced: one-producer-per-base (specs/architecture/signals.md): the bus takes the marks of a
-        // target's outputs through one of its connections, so all of them have one producer.
+        // invariant-not-enforced: one-producer-per-model (specs/architecture/signals.md): the bus takes the marks of a
+        // model's outputs through one of its connections, so all of them have one producer.
         debug_assert!(
-            one_producer_per_base::<C>(&mut bus.state),
-            "a base has one producer"
+            one_producer_per_model::<C>(&mut bus.state),
+            "a model has one set of outputs"
+        );
+        // invariant-not-enforced: one-connection-per-input (specs/architecture/signals.md): two connections into one
+        // input would each give it their own line's value.
+        debug_assert!(
+            one_connection_per_input::<C>(&mut bus.state),
+            "an input has one connection"
         );
         bus.deliver_all();
         bus
@@ -3951,7 +4212,7 @@ impl<C: Chip> Bus<C> {
     ///         Target { base: 0x100, shape: Shape::of::<Alarm>(), read: sim::memory::read, write: sim::memory::write },
     ///         Target { base: 0x200, shape: Shape::of::<Alarm>(), read: sim::memory::read, write: sim::memory::write },
     ///     ];
-    ///     const MODELS: &'static [Model<Alarm>] = &[Model { target: 0x100, wake: |_, _, _| {} }];
+    ///     const MODELS: &'static [Model<Alarm>] = &[Model::at(&[0x100], |_, _, _| {})];
     /// }
     ///
     /// let mut bus = Bus::<Board>::new(Alarm);
@@ -4022,7 +4283,7 @@ impl<C: Chip> Bus<C> {
     ///         Target { base: 0x100, shape: Shape::of::<Alarm>(), read: sim::memory::read, write: sim::memory::write },
     ///         Target { base: 0x200, shape: Shape::of::<Alarm>(), read: sim::memory::read, write: sim::memory::write },
     ///     ];
-    ///     const MODELS: &'static [Model<Alarm>] = &[Model { target: 0x100, wake: |_, _, _| {} }];
+    ///     const MODELS: &'static [Model<Alarm>] = &[Model::at(&[0x100], |_, _, _| {})];
     /// }
     ///
     /// let mut bus = Bus::<Board>::new(Alarm);
@@ -4248,8 +4509,8 @@ impl<C: Chip> Debug for Bus<C> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Access, Bus, BusFault, CallbackRange, Chip, MapAccess, MemoryView, Shape, Target, Transfer,
-        View, Width,
+        Access, Bus, BusFault, CallbackRange, Chip, MapAccess, MemoryView, ModelId, Shape, Target,
+        Transfer, View, Width,
     };
     use crate::time::Instant;
 
@@ -4322,18 +4583,16 @@ mod tests {
 
     impl super::Producer<PairChip> for FromPair {
         type Outputs = crate::signal::Outputs<crate::signal::Digital, 1>;
-        const BASE: Option<u32> = Some(0x100);
+        const MODEL: Option<ModelId> = Some(ModelId::Target(0x100));
         const OUTPUTS: fn(&mut Pair) -> &mut Self::Outputs = |p| &mut p.line;
     }
 
     /// The pair's line, from 0x100 to 0x200.
     struct PairLine;
 
-    impl super::Connect<PairChip> for PairLine {
+    impl super::Consumer<PairChip> for PairLine {
         type Value = crate::signal::Digital;
-        type From = FromPair;
-        const LINE: usize = 0;
-        const TO: Option<u32> = Some(0x200);
+        const MODEL: Option<ModelId> = Some(ModelId::Target(0x200));
         const INPUT: fn(&mut Pair) -> &mut crate::signal::Input<crate::signal::Digital> = |p| {
             p.calls += 1;
             &mut p.input
@@ -4370,7 +4629,7 @@ mod tests {
             },
         ];
         const CONNECTIONS: &'static [super::Connection<Self>] =
-            &[super::Connection::of::<PairLine>()];
+            &[super::Connection::of::<FromPair, 0, PairLine>()];
     }
 
     /// A fault at a gap empties the record on a chip with connections ([`Bus::unrouted`]), and an access to the plain
@@ -4455,11 +4714,9 @@ mod tests {
     /// The connection `K` of [`ManyChip`].
     struct Fan<const K: usize>;
 
-    impl<const K: usize> super::Connect<ManyChip> for Fan<K> {
+    impl<const K: usize> super::Consumer<ManyChip> for Fan<K> {
         type Value = crate::signal::Digital;
-        type From = Self;
-        const LINE: usize = 0;
-        const TO: Option<u32> = Some(if K < 130 { 0x300 } else { 0x400 });
+        const MODEL: Option<ModelId> = Some(ModelId::Target(if K < 130 { 0x300 } else { 0x400 }));
         const INPUT: fn(&mut Many) -> &mut crate::signal::Input<crate::signal::Digital> =
             |m| &mut m.inputs[K];
         const REACTION: fn(
@@ -4476,7 +4733,7 @@ mod tests {
 
     impl<const K: usize> super::Producer<ManyChip> for Fan<K> {
         type Outputs = crate::signal::Outputs<crate::signal::Digital, 1>;
-        const BASE: Option<u32> = Some(Self::BASES[Self::PRODUCER]);
+        const MODEL: Option<ModelId> = Some(ModelId::Target(Self::BASES[Self::PRODUCER]));
         const OUTPUTS: fn(&mut Many) -> &mut Self::Outputs = |m| &mut m.lines[Self::PRODUCER];
     }
 
@@ -4521,141 +4778,141 @@ mod tests {
             ManyTarget::<3>::TARGET,
         ];
         const CONNECTIONS: &'static [super::Connection<Self>] = &[
-            super::Connection::of::<Fan<0>>(),
-            super::Connection::of::<Fan<1>>(),
-            super::Connection::of::<Fan<2>>(),
-            super::Connection::of::<Fan<3>>(),
-            super::Connection::of::<Fan<4>>(),
-            super::Connection::of::<Fan<5>>(),
-            super::Connection::of::<Fan<6>>(),
-            super::Connection::of::<Fan<7>>(),
-            super::Connection::of::<Fan<8>>(),
-            super::Connection::of::<Fan<9>>(),
-            super::Connection::of::<Fan<10>>(),
-            super::Connection::of::<Fan<11>>(),
-            super::Connection::of::<Fan<12>>(),
-            super::Connection::of::<Fan<13>>(),
-            super::Connection::of::<Fan<14>>(),
-            super::Connection::of::<Fan<15>>(),
-            super::Connection::of::<Fan<16>>(),
-            super::Connection::of::<Fan<17>>(),
-            super::Connection::of::<Fan<18>>(),
-            super::Connection::of::<Fan<19>>(),
-            super::Connection::of::<Fan<20>>(),
-            super::Connection::of::<Fan<21>>(),
-            super::Connection::of::<Fan<22>>(),
-            super::Connection::of::<Fan<23>>(),
-            super::Connection::of::<Fan<24>>(),
-            super::Connection::of::<Fan<25>>(),
-            super::Connection::of::<Fan<26>>(),
-            super::Connection::of::<Fan<27>>(),
-            super::Connection::of::<Fan<28>>(),
-            super::Connection::of::<Fan<29>>(),
-            super::Connection::of::<Fan<30>>(),
-            super::Connection::of::<Fan<31>>(),
-            super::Connection::of::<Fan<32>>(),
-            super::Connection::of::<Fan<33>>(),
-            super::Connection::of::<Fan<34>>(),
-            super::Connection::of::<Fan<35>>(),
-            super::Connection::of::<Fan<36>>(),
-            super::Connection::of::<Fan<37>>(),
-            super::Connection::of::<Fan<38>>(),
-            super::Connection::of::<Fan<39>>(),
-            super::Connection::of::<Fan<40>>(),
-            super::Connection::of::<Fan<41>>(),
-            super::Connection::of::<Fan<42>>(),
-            super::Connection::of::<Fan<43>>(),
-            super::Connection::of::<Fan<44>>(),
-            super::Connection::of::<Fan<45>>(),
-            super::Connection::of::<Fan<46>>(),
-            super::Connection::of::<Fan<47>>(),
-            super::Connection::of::<Fan<48>>(),
-            super::Connection::of::<Fan<49>>(),
-            super::Connection::of::<Fan<50>>(),
-            super::Connection::of::<Fan<51>>(),
-            super::Connection::of::<Fan<52>>(),
-            super::Connection::of::<Fan<53>>(),
-            super::Connection::of::<Fan<54>>(),
-            super::Connection::of::<Fan<55>>(),
-            super::Connection::of::<Fan<56>>(),
-            super::Connection::of::<Fan<57>>(),
-            super::Connection::of::<Fan<58>>(),
-            super::Connection::of::<Fan<59>>(),
-            super::Connection::of::<Fan<60>>(),
-            super::Connection::of::<Fan<61>>(),
-            super::Connection::of::<Fan<62>>(),
-            super::Connection::of::<Fan<63>>(),
-            super::Connection::of::<Fan<64>>(),
-            super::Connection::of::<Fan<65>>(),
-            super::Connection::of::<Fan<66>>(),
-            super::Connection::of::<Fan<67>>(),
-            super::Connection::of::<Fan<68>>(),
-            super::Connection::of::<Fan<69>>(),
-            super::Connection::of::<Fan<70>>(),
-            super::Connection::of::<Fan<71>>(),
-            super::Connection::of::<Fan<72>>(),
-            super::Connection::of::<Fan<73>>(),
-            super::Connection::of::<Fan<74>>(),
-            super::Connection::of::<Fan<75>>(),
-            super::Connection::of::<Fan<76>>(),
-            super::Connection::of::<Fan<77>>(),
-            super::Connection::of::<Fan<78>>(),
-            super::Connection::of::<Fan<79>>(),
-            super::Connection::of::<Fan<80>>(),
-            super::Connection::of::<Fan<81>>(),
-            super::Connection::of::<Fan<82>>(),
-            super::Connection::of::<Fan<83>>(),
-            super::Connection::of::<Fan<84>>(),
-            super::Connection::of::<Fan<85>>(),
-            super::Connection::of::<Fan<86>>(),
-            super::Connection::of::<Fan<87>>(),
-            super::Connection::of::<Fan<88>>(),
-            super::Connection::of::<Fan<89>>(),
-            super::Connection::of::<Fan<90>>(),
-            super::Connection::of::<Fan<91>>(),
-            super::Connection::of::<Fan<92>>(),
-            super::Connection::of::<Fan<93>>(),
-            super::Connection::of::<Fan<94>>(),
-            super::Connection::of::<Fan<95>>(),
-            super::Connection::of::<Fan<96>>(),
-            super::Connection::of::<Fan<97>>(),
-            super::Connection::of::<Fan<98>>(),
-            super::Connection::of::<Fan<99>>(),
-            super::Connection::of::<Fan<100>>(),
-            super::Connection::of::<Fan<101>>(),
-            super::Connection::of::<Fan<102>>(),
-            super::Connection::of::<Fan<103>>(),
-            super::Connection::of::<Fan<104>>(),
-            super::Connection::of::<Fan<105>>(),
-            super::Connection::of::<Fan<106>>(),
-            super::Connection::of::<Fan<107>>(),
-            super::Connection::of::<Fan<108>>(),
-            super::Connection::of::<Fan<109>>(),
-            super::Connection::of::<Fan<110>>(),
-            super::Connection::of::<Fan<111>>(),
-            super::Connection::of::<Fan<112>>(),
-            super::Connection::of::<Fan<113>>(),
-            super::Connection::of::<Fan<114>>(),
-            super::Connection::of::<Fan<115>>(),
-            super::Connection::of::<Fan<116>>(),
-            super::Connection::of::<Fan<117>>(),
-            super::Connection::of::<Fan<118>>(),
-            super::Connection::of::<Fan<119>>(),
-            super::Connection::of::<Fan<120>>(),
-            super::Connection::of::<Fan<121>>(),
-            super::Connection::of::<Fan<122>>(),
-            super::Connection::of::<Fan<123>>(),
-            super::Connection::of::<Fan<124>>(),
-            super::Connection::of::<Fan<125>>(),
-            super::Connection::of::<Fan<126>>(),
-            super::Connection::of::<Fan<127>>(),
-            super::Connection::of::<Fan<128>>(),
-            super::Connection::of::<Fan<129>>(),
-            super::Connection::of::<Fan<130>>(),
-            super::Connection::of::<Fan<131>>(),
-            super::Connection::of::<Fan<132>>(),
-            super::Connection::of::<Fan<133>>(),
-            super::Connection::of::<Fan<134>>(),
+            super::Connection::of::<Fan<0>, 0, Fan<0>>(),
+            super::Connection::of::<Fan<1>, 0, Fan<1>>(),
+            super::Connection::of::<Fan<2>, 0, Fan<2>>(),
+            super::Connection::of::<Fan<3>, 0, Fan<3>>(),
+            super::Connection::of::<Fan<4>, 0, Fan<4>>(),
+            super::Connection::of::<Fan<5>, 0, Fan<5>>(),
+            super::Connection::of::<Fan<6>, 0, Fan<6>>(),
+            super::Connection::of::<Fan<7>, 0, Fan<7>>(),
+            super::Connection::of::<Fan<8>, 0, Fan<8>>(),
+            super::Connection::of::<Fan<9>, 0, Fan<9>>(),
+            super::Connection::of::<Fan<10>, 0, Fan<10>>(),
+            super::Connection::of::<Fan<11>, 0, Fan<11>>(),
+            super::Connection::of::<Fan<12>, 0, Fan<12>>(),
+            super::Connection::of::<Fan<13>, 0, Fan<13>>(),
+            super::Connection::of::<Fan<14>, 0, Fan<14>>(),
+            super::Connection::of::<Fan<15>, 0, Fan<15>>(),
+            super::Connection::of::<Fan<16>, 0, Fan<16>>(),
+            super::Connection::of::<Fan<17>, 0, Fan<17>>(),
+            super::Connection::of::<Fan<18>, 0, Fan<18>>(),
+            super::Connection::of::<Fan<19>, 0, Fan<19>>(),
+            super::Connection::of::<Fan<20>, 0, Fan<20>>(),
+            super::Connection::of::<Fan<21>, 0, Fan<21>>(),
+            super::Connection::of::<Fan<22>, 0, Fan<22>>(),
+            super::Connection::of::<Fan<23>, 0, Fan<23>>(),
+            super::Connection::of::<Fan<24>, 0, Fan<24>>(),
+            super::Connection::of::<Fan<25>, 0, Fan<25>>(),
+            super::Connection::of::<Fan<26>, 0, Fan<26>>(),
+            super::Connection::of::<Fan<27>, 0, Fan<27>>(),
+            super::Connection::of::<Fan<28>, 0, Fan<28>>(),
+            super::Connection::of::<Fan<29>, 0, Fan<29>>(),
+            super::Connection::of::<Fan<30>, 0, Fan<30>>(),
+            super::Connection::of::<Fan<31>, 0, Fan<31>>(),
+            super::Connection::of::<Fan<32>, 0, Fan<32>>(),
+            super::Connection::of::<Fan<33>, 0, Fan<33>>(),
+            super::Connection::of::<Fan<34>, 0, Fan<34>>(),
+            super::Connection::of::<Fan<35>, 0, Fan<35>>(),
+            super::Connection::of::<Fan<36>, 0, Fan<36>>(),
+            super::Connection::of::<Fan<37>, 0, Fan<37>>(),
+            super::Connection::of::<Fan<38>, 0, Fan<38>>(),
+            super::Connection::of::<Fan<39>, 0, Fan<39>>(),
+            super::Connection::of::<Fan<40>, 0, Fan<40>>(),
+            super::Connection::of::<Fan<41>, 0, Fan<41>>(),
+            super::Connection::of::<Fan<42>, 0, Fan<42>>(),
+            super::Connection::of::<Fan<43>, 0, Fan<43>>(),
+            super::Connection::of::<Fan<44>, 0, Fan<44>>(),
+            super::Connection::of::<Fan<45>, 0, Fan<45>>(),
+            super::Connection::of::<Fan<46>, 0, Fan<46>>(),
+            super::Connection::of::<Fan<47>, 0, Fan<47>>(),
+            super::Connection::of::<Fan<48>, 0, Fan<48>>(),
+            super::Connection::of::<Fan<49>, 0, Fan<49>>(),
+            super::Connection::of::<Fan<50>, 0, Fan<50>>(),
+            super::Connection::of::<Fan<51>, 0, Fan<51>>(),
+            super::Connection::of::<Fan<52>, 0, Fan<52>>(),
+            super::Connection::of::<Fan<53>, 0, Fan<53>>(),
+            super::Connection::of::<Fan<54>, 0, Fan<54>>(),
+            super::Connection::of::<Fan<55>, 0, Fan<55>>(),
+            super::Connection::of::<Fan<56>, 0, Fan<56>>(),
+            super::Connection::of::<Fan<57>, 0, Fan<57>>(),
+            super::Connection::of::<Fan<58>, 0, Fan<58>>(),
+            super::Connection::of::<Fan<59>, 0, Fan<59>>(),
+            super::Connection::of::<Fan<60>, 0, Fan<60>>(),
+            super::Connection::of::<Fan<61>, 0, Fan<61>>(),
+            super::Connection::of::<Fan<62>, 0, Fan<62>>(),
+            super::Connection::of::<Fan<63>, 0, Fan<63>>(),
+            super::Connection::of::<Fan<64>, 0, Fan<64>>(),
+            super::Connection::of::<Fan<65>, 0, Fan<65>>(),
+            super::Connection::of::<Fan<66>, 0, Fan<66>>(),
+            super::Connection::of::<Fan<67>, 0, Fan<67>>(),
+            super::Connection::of::<Fan<68>, 0, Fan<68>>(),
+            super::Connection::of::<Fan<69>, 0, Fan<69>>(),
+            super::Connection::of::<Fan<70>, 0, Fan<70>>(),
+            super::Connection::of::<Fan<71>, 0, Fan<71>>(),
+            super::Connection::of::<Fan<72>, 0, Fan<72>>(),
+            super::Connection::of::<Fan<73>, 0, Fan<73>>(),
+            super::Connection::of::<Fan<74>, 0, Fan<74>>(),
+            super::Connection::of::<Fan<75>, 0, Fan<75>>(),
+            super::Connection::of::<Fan<76>, 0, Fan<76>>(),
+            super::Connection::of::<Fan<77>, 0, Fan<77>>(),
+            super::Connection::of::<Fan<78>, 0, Fan<78>>(),
+            super::Connection::of::<Fan<79>, 0, Fan<79>>(),
+            super::Connection::of::<Fan<80>, 0, Fan<80>>(),
+            super::Connection::of::<Fan<81>, 0, Fan<81>>(),
+            super::Connection::of::<Fan<82>, 0, Fan<82>>(),
+            super::Connection::of::<Fan<83>, 0, Fan<83>>(),
+            super::Connection::of::<Fan<84>, 0, Fan<84>>(),
+            super::Connection::of::<Fan<85>, 0, Fan<85>>(),
+            super::Connection::of::<Fan<86>, 0, Fan<86>>(),
+            super::Connection::of::<Fan<87>, 0, Fan<87>>(),
+            super::Connection::of::<Fan<88>, 0, Fan<88>>(),
+            super::Connection::of::<Fan<89>, 0, Fan<89>>(),
+            super::Connection::of::<Fan<90>, 0, Fan<90>>(),
+            super::Connection::of::<Fan<91>, 0, Fan<91>>(),
+            super::Connection::of::<Fan<92>, 0, Fan<92>>(),
+            super::Connection::of::<Fan<93>, 0, Fan<93>>(),
+            super::Connection::of::<Fan<94>, 0, Fan<94>>(),
+            super::Connection::of::<Fan<95>, 0, Fan<95>>(),
+            super::Connection::of::<Fan<96>, 0, Fan<96>>(),
+            super::Connection::of::<Fan<97>, 0, Fan<97>>(),
+            super::Connection::of::<Fan<98>, 0, Fan<98>>(),
+            super::Connection::of::<Fan<99>, 0, Fan<99>>(),
+            super::Connection::of::<Fan<100>, 0, Fan<100>>(),
+            super::Connection::of::<Fan<101>, 0, Fan<101>>(),
+            super::Connection::of::<Fan<102>, 0, Fan<102>>(),
+            super::Connection::of::<Fan<103>, 0, Fan<103>>(),
+            super::Connection::of::<Fan<104>, 0, Fan<104>>(),
+            super::Connection::of::<Fan<105>, 0, Fan<105>>(),
+            super::Connection::of::<Fan<106>, 0, Fan<106>>(),
+            super::Connection::of::<Fan<107>, 0, Fan<107>>(),
+            super::Connection::of::<Fan<108>, 0, Fan<108>>(),
+            super::Connection::of::<Fan<109>, 0, Fan<109>>(),
+            super::Connection::of::<Fan<110>, 0, Fan<110>>(),
+            super::Connection::of::<Fan<111>, 0, Fan<111>>(),
+            super::Connection::of::<Fan<112>, 0, Fan<112>>(),
+            super::Connection::of::<Fan<113>, 0, Fan<113>>(),
+            super::Connection::of::<Fan<114>, 0, Fan<114>>(),
+            super::Connection::of::<Fan<115>, 0, Fan<115>>(),
+            super::Connection::of::<Fan<116>, 0, Fan<116>>(),
+            super::Connection::of::<Fan<117>, 0, Fan<117>>(),
+            super::Connection::of::<Fan<118>, 0, Fan<118>>(),
+            super::Connection::of::<Fan<119>, 0, Fan<119>>(),
+            super::Connection::of::<Fan<120>, 0, Fan<120>>(),
+            super::Connection::of::<Fan<121>, 0, Fan<121>>(),
+            super::Connection::of::<Fan<122>, 0, Fan<122>>(),
+            super::Connection::of::<Fan<123>, 0, Fan<123>>(),
+            super::Connection::of::<Fan<124>, 0, Fan<124>>(),
+            super::Connection::of::<Fan<125>, 0, Fan<125>>(),
+            super::Connection::of::<Fan<126>, 0, Fan<126>>(),
+            super::Connection::of::<Fan<127>, 0, Fan<127>>(),
+            super::Connection::of::<Fan<128>, 0, Fan<128>>(),
+            super::Connection::of::<Fan<129>, 0, Fan<129>>(),
+            super::Connection::of::<Fan<130>, 0, Fan<130>>(),
+            super::Connection::of::<Fan<131>, 0, Fan<131>>(),
+            super::Connection::of::<Fan<132>, 0, Fan<132>>(),
+            super::Connection::of::<Fan<133>, 0, Fan<133>>(),
+            super::Connection::of::<Fan<134>, 0, Fan<134>>(),
         ];
     }
 
@@ -4770,10 +5027,8 @@ mod tests {
                 write: |(), view, access, value| super::write(&mut Setter, view, access, value),
             },
         ];
-        const MODELS: &'static [super::Model<()>] = &[super::Model {
-            target: 0x200,
-            wake: |(), _, _: Instant| {},
-        }];
+        const MODELS: &'static [super::Model<()>] =
+            &[super::Model::at(&[0x200], |(), _, _: Instant| {})];
     }
 
     /// Two producers of a line each into the other: A at 0x100 with a model, whose write sets its slot the value's
@@ -4787,18 +5042,16 @@ mod tests {
     /// The line of `N` into the other.
     struct RingLine<const N: usize>;
 
-    impl<const N: usize> super::Connect<RingChip> for RingLine<N> {
+    impl<const N: usize> super::Consumer<RingChip> for RingLine<N> {
         type Value = crate::signal::Digital;
-        type From = Self;
-        const LINE: usize = 0;
-        const TO: Option<u32> = Some([0x200, 0x100][N]);
+        const MODEL: Option<ModelId> = Some(ModelId::Target([0x200, 0x100][N]));
         const INPUT: fn(&mut Ring) -> &mut crate::signal::Input<crate::signal::Digital> =
             |r| &mut r.inputs[1 - N];
     }
 
     impl<const N: usize> super::Producer<RingChip> for RingLine<N> {
         type Outputs = crate::signal::Outputs<crate::signal::Digital, 1>;
-        const BASE: Option<u32> = Some([0x100, 0x200][N]);
+        const MODEL: Option<ModelId> = Some(ModelId::Target([0x100, 0x200][N]));
         const OUTPUTS: fn(&mut Ring) -> &mut Self::Outputs = |r| &mut r.lines[N];
     }
 
@@ -4830,13 +5083,11 @@ mod tests {
             },
         ];
         const CONNECTIONS: &'static [super::Connection<Self>] = &[
-            super::Connection::of::<RingLine<0>>(),
-            super::Connection::of::<RingLine<1>>(),
+            super::Connection::of::<RingLine<0>, 0, RingLine<0>>(),
+            super::Connection::of::<RingLine<1>, 0, RingLine<1>>(),
         ];
-        const MODELS: &'static [super::Model<Ring>] = &[super::Model {
-            target: 0x100,
-            wake: |_, _, _: Instant| {},
-        }];
+        const MODELS: &'static [super::Model<Ring>] =
+            &[super::Model::at(&[0x100], |_, _, _: Instant| {})];
     }
 
     /// The ring at reset.

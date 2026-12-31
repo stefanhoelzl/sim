@@ -5,11 +5,12 @@ Read first: [coding guidelines](coding-guidelines.md), the exact clocks of [`sim
 
 Models of one chip interact in two ways: a model answers the bus through its view, and a model produces a signal that
 other models consume, as a clock source feeds its peripherals, a peripheral's interrupt line feeds the core, and a
-timer's trigger feeds another timer. A signal between two models is a `Digital`: high and low over time, known ahead as
-far as its producer knows it. A producer sets a line of its outputs during one of its operations; the chip's
+timer's trigger feeds another timer. A signal between two models is a `Digital`: high and low over time, known ahead
+as far as its producer knows it. A producer sets a line of its outputs during one of its operations; the chip's
 connections, const data of its `Chip` type, deliver the change at the operation's instant to each consumer's input and
-its reaction, which gets its target's `View`. The core is a model like every other: its clock is an input in the chip's
-state. The compiler checks the wiring, which costs nothing where a chip has none.
+its reaction, which gets its target's `View`. The core is a model like every other: its clock is an input in the
+chip's state. A board joins a chip with models outside it, by the same connections ([Boards](#boards)). The compiler
+checks the wiring, which costs nothing where a chip has none.
 
 ```text
  producer's operation at t ──► Outputs::set, a mark ──► waves at t along the marked lines' connections
@@ -21,8 +22,8 @@ state. The compiler checks the wiring, which costs nothing where a chip has none
                                     the next wave at t, until a wave changes no input
 ```
 
-- **producer's operation**: a bus callback of its target, its wake-up at the instant of its slot in the chip's agenda
-  ([agenda](agenda.md#how-it-works)), its reaction to a change of one of its inputs, or host code's drive.
+- **producer's operation**: a bus callback of one of its targets, its wake-up at the instant of its slot in the chip's
+  agenda ([agenda](agenda.md#how-it-works)), its reaction to a change of one of its inputs, or host code's drive.
 - **waves**: the bus's delivery of the changes of one instant, breadth first
   ([The delivery in waves](#the-delivery-in-waves)).
 - **reaction**: the consumer's function of the connection, run once per change it takes.
@@ -38,16 +39,21 @@ state. The compiler checks the wiring, which costs nothing where a chip has none
 - **Outputs** (`Outputs<T, N, W>`): the values of a producer's `N` lines, in its state, with a mark per line, 64 to each
   of `W` words. The producer sets a line during an operation (`Outputs::set`), which marks it. The bus delivers the
   value a line holds when the operation ends; a value set and set back within one operation is no change.
-- **Producer**: a type implementing `Producer<C>`, the one place that names a model's outputs: their type, the base of
-  the model's target (`BASE`, `None` for host code), and the function that reaches them in the chip's state.
+- **Producer**: a type implementing `Producer<C>`, the one place that names a model's outputs: their type, the model
+  (`MODEL`, `None` for host code), and the function that reaches them in the chip's state.
+- **Consumer**: a type implementing `Consumer<C>`, the one place that names an input: its value type, the model
+  (`MODEL`, `None` for the core), the function that reaches the input in the chip's state, and the reaction.
+- **`ModelId`**: how an end names its model: by the base of one of its targets (`Target`), or by its name (`Name`),
+  for a model with no target. A consumer's `Target` is also the one whose bytes its reaction's view holds.
 - **Input** (`Input<T>`): the consumer's copy of its producer's signal as delivered, its last change, and the whole
   signal it held before every change at that change's instant. Only the chip's connections change it.
 - **Change** (`sim::signal::Change<T>`): the instant of the operation, the signal before, and the signal after. A
   signal equal to the input's is no change.
-- **Connection**: a type implementing `Connect<C>`: its value type, its `Producer` and the producer's line (`From`,
-  `LINE`), the consumer's target by base (`TO`, `None` for a model with no target), and function constants that reach
-  the input and the reaction in the chip's state. `Connection::of` erases it to the function pointers of the
-  framework's delivery; the chip lists them in `Chip::CONNECTIONS`.
+- **Connection**: from a line of a producer to a consumer of the same value type, `Connection::of::<P, LINE, K>()`,
+  which erases the two ends to the function pointers of the framework's delivery; the chip lists its connections in
+  `Chip::CONNECTIONS`.
+- **External model, net, board**: a model outside the chip; an external line, itself a model, which joins the outputs
+  that drive it to one signal; and the chip, its external models, and its nets as one machine (`Board`).
 - **Sample**: `Input::sample` at `t` sees the level from just before `t`, as a flop samples the value from before its
   edge; a sample sees a change at `t` from `t + 1 ps` on.
 - **Edge input, clock input**: the two ways a consumer reads a change, its own choice
@@ -88,17 +94,22 @@ A producer makes one of five signals, on the ticks of a `Clock`:
 
 ### The delivery in waves
 - **Where it runs.** After a callback of a target, the leaf delivers along the connections of the lines that it set.
-  The chip sorts the list by producer as it sorts the description by base, so a target's connections are a constant
-  range of it (`Wiring::from`). A target with no connection compiles to a leaf with no delivery. The leaf delivers
-  before it returns the callback's fault, so that a callback that sets a value and then refuses still delivers.
-- **Only along the lines an operation set.** After a callback, the bus reaches the marks of the target's outputs through
-  one of its connections, and delivers nothing where no line with a connection has a mark (`marked`), since only a set
-  line can change an input. Else it takes the marks (`gather`): `Wiring` holds, per target, the words of marks that have
-  a line with a connection, each with a mask of those lines, the first connection of each line, and the next
-  connection of the same line of each connection. So the cost follows the lines set and their connections, not the
-  target's connections. A mark of a line with no connection stays, and nothing reads it.
+  The chip sorts the list by producer as it sorts the description by base, so a model's connections are a constant
+  range of it (`Wiring::from`). A target whose model has no connection compiles to a leaf with no delivery. The leaf
+  delivers before it returns the callback's fault, so that a callback that sets a value and then refuses still
+  delivers.
+- **One place per model.** A model has one place in the wiring, whichever of its targets an operation goes to: the
+  index of its first target, or one past every target for a model with a name. The place leads to its marks and its
+  connections, as its index in `Chip::MODELS` leads to its slot. A master's place is its target's. A target that no
+  `Model` and no `Master` lists is a place of its own, without a slot.
+- **Only along the lines an operation set.** After a callback, the bus reaches the marks of the model's outputs
+  through one of its connections, and delivers nothing where no line with a connection has a mark (`marked`), since
+  only a set line can change an input. Else it takes the marks (`gather`): `Wiring` holds, per model, the words of
+  marks that have a line with a connection, each with a mask of those lines, the first connection of each line, and
+  the next connection of the same line of each connection. So the cost follows the lines set and their connections,
+  not the model's connections. A mark of a line with no connection stays, and nothing reads it.
 - **A wave** is a set of connections, one bit each by its index in the list. The first wave holds the connections of the
-  lines that the target set after a callback, or the woken models after a wake-up, and every connection, whatever the
+  lines that the model set after a callback, or the woken models after a wake-up, and every connection, whatever the
   marks, after `Bus::new` and `Bus::drive` (`deliver_every`).
   The wave first commits: each connection compares its line's value with its input's, and where they differ, the
   input takes the `Change` at the instant (`Input::take`). No reaction of the wave has run yet, so every input holds
@@ -107,8 +118,8 @@ A producer makes one of five signals, on the ticks of a `Clock`:
   that target's model. The connections of the lines that the reactions set make the next wave, at the same instant.
   A wave that changes no input is the last.
 - **The size.** A wave is a value of `W` words, and the delivery one generic function (`waves`), of which the compiler
-  picks the size for the chip: one word for a list of at most 64 connections, else a bit for each of
-  `MAX_CONNECTIONS`. The commit takes bits out of the wave, and the reactions fill the next, so no wave needs
+  picks the size for the chip: one word for a list of at most 64 connections, two for at most 128, else a bit for each
+  of `MAX_CONNECTIONS`. The commit takes bits out of the wave, and the reactions fill the next, so no wave needs
   clearing. The delivery is out of every leaf's line, so that no leaf's frame holds a wave.
 - **The list's order changes no result**, loops included: every input of a wave takes its value before any of the wave's
   reactions runs, and only the next wave reads the lines a reaction sets. The list decides only the order of one
@@ -117,13 +128,40 @@ A producer makes one of five signals, on the ticks of a `Clock`:
 - **A loop of models** ends at the first wave that changes no input, since an equal value is no change; no chip code
   decides whether the bus goes on. A loop that never settles never ends, as a ring oscillator doesn't: the bus counts
   no waves.
-- **A consumer with no target**, the core, gets a view of no bytes, and its changes start no wave; a change committed
-  to it ends the core's run ([agenda](agenda.md#the-early-end)).
-- **Compile-time checks.** The wiring (`All::WIRING`) takes at most `MAX_CONNECTIONS` connections, each producer's
-  `BASE` and each `TO` the base of a target or `None`, in the order of the producers' bases, those with no target
-  first. `Connection::of` takes a `LINE` below the producer's count of lines, and `Outputs::new` at most 64 lines per
-  word of marks. The producer's outputs and `INPUT` hold one `Connect::Value`, so a connection of two value types
-  doesn't compile.
+- **A consumer with no model**, the core, gets a view of no bytes, and its changes start no wave; a change committed
+  to it ends the core's run ([agenda](agenda.md#the-early-end)). A model with a name gets a view of no bytes too,
+  which holds its slot, and its changes start waves and end no run.
+- **Compile-time checks.** `Connection::of` takes a `LINE` below the producer's count of lines, and ends whose `MODEL`
+  is a target's base, the name of a model, or `None`; its error names the connection. The producer's outputs and the
+  consumer's input hold one value type, so a connection of two value types doesn't compile. The wiring (`All::WIRING`)
+  takes at most `MAX_CONNECTIONS` connections, in the order of their producers: those with no model, then those with a
+  target, by the base of their model's first target, then those with a name, in the order of `Chip::MODELS`.
+  `Outputs::new` takes at most 64 lines per word of marks.
+
+### Boards
+A chip's author writes the chip alone and gives the ends of its pins, a `Producer` and a `Consumer` each. A `Board`
+names that chip, and adds the external models and the nets (`Board::MODELS`) and its own connections
+(`Board::CONNECTIONS`). It holds the chip's state in its own, which `Board::chip` and `Board::chip_mut` reach, and
+names the chip's ends through `OnChip`; the core's interrupt lines are ends on every chip, so a board names `Line<N>`
+itself ([interrupts](interrupts.md#interrupt-lines)).
+
+```text
+ Board: chip ─────────► the chip's lists, each entry over the board's state (`Lifted`) ──┐
+        MODELS        ───────────────────────────────────────────────────────────────────┼──► its lists as a Chip
+        CONNECTIONS   ───────────────────────────────────────────────────────────────────┘    (`Merged`)
+```
+
+- **Every board is a chip**: `Board` implements `Chip`, and `CortexMChip` where its chip does, so one bus, one agenda,
+  and one delivery run a chip alone and on a board. Its targets, masters, interceptors, and counts are the
+  chip's, its models the chip's and then its own, and its connections both lists, which the compiler sorts by
+  producer, one producer's the chip's first; the board's list so has any order. A master's slot follows the models of
+  both.
+- **The chip's entries** take the chip's state, so the compiler makes a function over the board's state of each: it
+  reaches the chip's state by `Board::chip_mut` and calls the entry, a constant, so that the call folds away. A chip
+  with models that have a name goes onto a board as any other.
+- **Bounds**: `MAX_TARGETS` holds for the models of the chip and the board together, and `MAX_CONNECTIONS` for their
+  connections. A board's model has a name, one that no model of the chip has, since the targets are the chip's.
+- **A board's lists** start arrays of the least of 16, 64, 256, or the bound's entries that hold them.
 
 ### A reaction's stores
 A reaction stores into its target's view, bytes that firmware reads with no callback. The bus keeps the record of an
@@ -155,7 +193,8 @@ that wakes a model or a master, which may change such bytes too, has ended the r
 
 ### The core's clock
 The core consumes its clock as an `Input<Digital>` in the chip's state, which `CortexMChip::CLOCK` reaches, wired as
-any model's input; the core has no target and no reaction. Every test machine (`TestMachine::reset`) takes its clock.
+any model's input; the core has no `ModelId` and no reaction. Every test machine (`TestMachine::reset`) takes its
+clock.
 
 ```text
  CortexM: clock, segment = CoreClock, its rises from the segment's first one, edges = how many, start, cycles
@@ -261,8 +300,9 @@ cycle, with no instant between, where it has the constants of the core's clock.
   gets there.
 
 ## Guarantees
-- A connection of two value types, a line past its producer's, a base that no target has, a list out of order, more
-  than `MAX_CONNECTIONS` connections, or more lines than marks doesn't compile.
+- A connection of two value types, a line past its producer's, a base that no target has, a name that no model has, a
+  chip's list out of order, more than `MAX_CONNECTIONS` connections, or more lines than marks doesn't compile.
+- A chip gives the same results alone and on a board whose connections change none of its inputs.
 - Every consumer of a change takes it at the instant of the operation that set it; a sample at that instant sees the
   level before it.
 - `Digital`'s answers are exact at every instant, whatever the ticks between, and cost no step per tick.
@@ -277,16 +317,22 @@ cycle, with no instant between, where it has the constants of the core's clock.
   model's state in place, by `Outputs::new` or an assignment of another one, whose marks aren't those of the lines that
   changed. Exit: a change that no consumer takes until the producer's next set of that line, or host code's next drive,
   which delivers along every connection. Tests: none can find a breach from outside; no model replaces its outputs.
-- **`from-is-the-producer`** (`sim` memory.rs, `Producer`): a producer's `BASE` is the base of the target whose model
-  holds its `OUTPUTS`, and a model sets a line only in a callback of that target, in its wake-up, for a master in its
-  `wake` or its `answer`, or in a reaction of a connection whose `TO` is that target. No type carries it: the two are
-  constants of the chip's author, as a target's base and functions are. Exit: the bus delivers a line set elsewhere at
-  the next operation of the target at `BASE`, or never. Tests: none can find a breach from outside; the toy chips and the
+- **`from-is-the-producer`** (`sim` memory.rs, `Producer`): a producer's `MODEL` is the model that holds its
+  `OUTPUTS`, and a model sets a line only in a callback of one of its targets, in its wake-up, for a master in its
+  `wake` or its `answer`, or in a reaction of a consumer whose `MODEL` names it. No type carries it: the two are
+  constants of the author, as a target's base and functions are. Exit: the bus delivers a line set elsewhere at the next
+  operation of the model that `MODEL` names, or never. Tests: none can find a breach from outside; the toy chips and the
   doctests keep it.
-- **`one-producer-per-base`** (`sim` memory.rs, `Bus::new`): the connections from one target name one producer's
-  outputs, since the bus takes the target's marks through one of them. No type carries it: two `Producer` types may
-  name one `BASE`. Exit: a debug build's `Bus::new` panics; a release build delivers no line of the second one after a
-  callback. Tests: `two_producers_of_one_base_panic`.
+- **`one-producer-per-model`** (`sim` memory.rs, `Bus::new`): the connections from one model name one producer's
+  outputs, since the bus takes the model's marks through one of them. No type carries it: two `Producer` types may
+  name one model, by one of its targets or by two. Exit: a debug build's `Bus::new` panics; a release build delivers
+  no line of the second one after an operation. Tests: `two_producers_of_one_base_panic`,
+  `two_producers_at_two_targets_of_one_model_panic`.
+- **`one-connection-per-input`** (`sim` memory.rs, `Bus::new`): an input has one connection, since each connection
+  gives it its own line's value. No type carries it: two `Consumer` types may reach one input, or two connections name
+  one consumer, one the chip's and one the board's. Exit: a debug build's `Bus::new` compares the inputs' addresses
+  and panics; in a release build the input ends with the value of the line that a delivery visits last. Tests:
+  `a_board_s_connection_into_a_connected_input_panics`.
 - **`core-clock-is-periodic`** (`sim-model-cortex-m` lib.rs, `segment_of`): the signal of a core's clock input is a
   level or periodic, since a `Budget` holds one clock, and the rises of a word's bits are no clock's edges. No type
   carries it: a clock input is a `Digital` as any other. Exit: the core panics at its construction or at the run that
@@ -320,9 +366,12 @@ cycle, with no instant between, where it has the constants of the core's clock.
   interrupt line 417 more, the core's next run included.
 
 ## Limits
-- External connections aren't built: pins, lines between chips, a UART's lines, decoders, analog values, and gating
-  ([external connections](../planned/external-connections/README.md)). A target has one producer, so all its outputs
-  are of one value type.
+- An external line carries a `Digital`, and a net joins its ends as its own model says: pads, supplies, pulls, a
+  UART's lines, decoders, and analog values aren't built ([external
+  connections](../planned/external-connections/README.md)). A model has one set of outputs, so all of them are of one
+  value type.
+- A board has one chip.
+- The wake-up of a model with several targets reaches the bytes of the first one only.
 - A clock whose period is 2^64 ps or more, 213 days, stays high after its edge 0: `sim::time` keeps no such period's
   length.
 - An input knows its past back to its last change only, with the signal before it. A clock set to another and back at
@@ -354,18 +403,25 @@ cycle, with no instant between, where it has the constants of the core's clock.
 - A model's outputs are one `Outputs` with a mark per line, for one line too. Why: the bus visits only the connections
   of the lines set, so a write of a port of 16 pins with hundreds of connections costs what it changes; a second
   mechanism for one output saves 33 host instructions per write.
-- `Producer` names a model's outputs, their base, and their count of lines once, and a connection names the producer and
-  a line. Why: the compiler checks the line, and marks and outputs named apart could differ, which would lose changes.
+- `Producer` names a model's outputs, their model, and their count of lines once, `Consumer` an input, its model, and
+  its reaction, and a connection names the two and a line. Why: the compiler checks the line; marks and outputs named
+  apart could differ, which would lose changes; and a board connects to the ends that the chip's author named.
 - An input keeps the whole signal before its last change. Why: that signal moved by itself, and a decoder of a frame cut
   short asks for its levels.
-- The connections are const data of the `Chip` type, each a `Connect` type erased by `Connection::of` to function
-  pointers: no `dyn`, no `unsafe`, no allocation. Why: the compiler knows every connection, the chip names only the
-  ends and the reaction, and changes run inside callbacks, a hot path.
-- The list follows the producers' bases, producers with no target first, checked at compile time with each `BASE` and
-  `TO`. Why: a target's connections are one constant range, and a wrong base would deliver along no range or make a view
-  of no target.
-- One producer per signal; fan-in is a model. Why: inside a chip several sources reach one line only through logic.
-  A route firmware selects is a model's own mux, not a change of the wiring.
+- The connections are const data of the `Chip` type, their ends erased by `Connection::of` to function pointers: no
+  `dyn`, no `unsafe`, no allocation. Why: the compiler knows every connection, the chip names only the ends, and
+  changes run inside callbacks, a hot path.
+- The list follows the producers, checked at compile time with each `MODEL`. Why: a model's connections are one
+  constant range, and a wrong base or name would deliver along no range or make a view of no target.
+- A board is a chip by one blanket implementation, its lists merged by the compiler, not a second bus beside the
+  chip's. Why: one agenda and one delivery order every change, and the chip's code and its cost stay the same as
+  alone.
+- A model with no target has a name, not a base that no window holds. Why: an address would claim a place on the bus,
+  and a wrong name doesn't compile.
+- The compiler sorts a board's connections, while a chip's author sorts the chip's. Why: a board's author doesn't see
+  the chip's list, which the board's go between.
+- One producer per signal; fan-in is a model, on a board a net. Why: inside a chip several sources reach one line only
+  through logic. A route firmware selects is a model's own mux, not a change of the wiring.
 - Latency is the producer's and the consumer's; the wire adds none, and a sample sees the value before the instant.
   Why: so the hardware does it, every delay a register or a synchronizer of a model; no order among models at one
   instant.
@@ -376,8 +432,10 @@ cycle, with no instant between, where it has the constants of the core's clock.
   correct chip, and a cap that stops leaves changes pending past their instant.
 - `MAX_CONNECTIONS`, 1 024, one bit per connection in a wave. Why: an output is a function constant with no index, so
   the list's index marks a wave; 1 024 exceeds the STM32U585's lines.
-- Waves of two sizes, one word and the most, by one generic function. Why: a stable Rust array can't take its length
-  from a generic chip's constant, most chips' lists fit one word, and one form is one thing to test.
+- Waves of three sizes, one word, two, and the most, by one generic function. Why: a stable Rust array can't take its
+  length from a generic chip's constant, most chips' lists fit one word, and one form is one thing to test. A chip's list
+  with its board's fits two: with the bench machine's 88 connections in 16 words, `dmabench`'s windows rise by up to
+  43 %.
 - Two changes of one consumer in one wave reach it in the list's order, under `reactions-are-local`, not as one
   reaction per consumer and wave. Why: as in hardware, the two changes are simultaneous, and their order is the
   model's own matter.

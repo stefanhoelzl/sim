@@ -4,14 +4,14 @@
 //! encodings were checked with the pinned `arm-none-eabi-as`.
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connection, MemoryView, Model, Producer, Shape,
-    Target, View,
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, MemoryView, Model, ModelId, Producer,
+    Shape, Target, View,
 };
 use sim::signal::{Digital, Input, Outputs};
 use sim_arch_armv8m::{Fpu, Stop};
 use sim_engine::Translator;
 use sim_model_bench::memory::Ram;
-use sim_model_cortex_m::{CortexM, CortexMChip, Interrupt, Line, Lines};
+use sim_model_cortex_m::{CortexM, CortexMChip, Line, Lines};
 
 use crate::agenda::{mov32, str};
 use crate::{BKPT, ENTRY, FLASH, Flash, RAM, RAM_SIZE, STACK, at, clock, config, handler};
@@ -65,15 +65,8 @@ struct FromDevice;
 
 impl Producer<Wired> for FromDevice {
     type Outputs = Outputs<Digital, 1>;
-    const BASE: Option<u32> = Some(DEVICE);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(DEVICE));
     const OUTPUTS: fn(&mut Wired) -> &mut Self::Outputs = |w| &mut w.line;
-}
-
-struct DeviceLine;
-impl Interrupt<Wired> for DeviceLine {
-    const NUMBER: u16 = 0;
-    type From = FromDevice;
-    const LINE: usize = 0;
 }
 
 impl Chip for Wired {
@@ -102,11 +95,8 @@ impl Chip for Wired {
             },
         },
     ];
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line<DeviceLine>>()];
-    const MODELS: &'static [Model<Self>] = &[Model {
-        target: DEVICE,
-        wake: |_, _, _| {},
-    }];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<FromDevice, 0, Line<0>>()];
+    const MODELS: &'static [Model<Self>] = &[Model::at(&[DEVICE], |_, _, _| {})];
 }
 
 impl CortexMChip for Wired {

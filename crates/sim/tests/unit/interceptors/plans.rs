@@ -5,10 +5,10 @@
 use core::ops::Range;
 
 use sim::memory::{
-    Bus, BusFault, Bytes, Chip, Connect, Connection, Interceptor, Master, Model, Shape, Target,
-    TransferPlan, Transfers, View, Width,
+    Bus, BusFault, Bytes, Chip, Connection, Consumer, Interceptor, Master, Model, ModelId,
+    Producer, Shape, Target, TransferPlan, Transfers, View, Width,
 };
-use sim::signal::{Input, Level, Output};
+use sim::signal::{Digital, Input, Outputs};
 use sim::time::{Clock, CycleAt, Freq, Instant};
 
 use super::toy::{
@@ -120,18 +120,25 @@ impl Dma {
 #[derive(Clone, Debug, PartialEq)]
 struct Toy {
     dmas: [Dma; 3],
-    line: Output<Level>,
-    input: Input<Level>,
+    line: Outputs<Digital, 1>,
+    input: Input<Digital>,
+}
+
+/// The producer's output, its line.
+struct FromProducer;
+
+impl Producer<Board> for FromProducer {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(PRODUCER));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.line;
 }
 
 struct Wire;
 
-impl Connect<Board> for Wire {
-    type Value = Level;
-    const FROM: Option<u32> = Some(PRODUCER);
-    const TO: Option<u32> = Some(CONSUMER);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.line;
-    const INPUT: fn(&mut Toy) -> &mut Input<Level> = |toy| &mut toy.input;
+impl Consumer<Board> for Wire {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(CONSUMER));
+    const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.input;
 }
 
 /// The registers of the master `K` at `base`: a write does what is asked, a read answers the units moved of channel 0.
@@ -218,11 +225,8 @@ impl Chip for Board {
         registers::<1>(OTHER),
         registers::<2>(UNLISTED),
     ];
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Wire>()];
-    const MODELS: &'static [Model<Toy>] = &[Model {
-        target: MODEL,
-        wake: |_, _, _| {},
-    }];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<FromProducer, 0, Wire>()];
+    const MODELS: &'static [Model<Toy>] = &[Model::at(&[MODEL], |_, _, _| {})];
     const MASTERS: &'static [Master<Toy>] = &[idle(MASTER), idle(DMA), idle(OTHER), idle(UNLISTED)];
     const INTERCEPTORS: &'static [Interceptor<Toy>] =
         &[interceptor::<0>(DMA), interceptor::<1>(OTHER)];
@@ -232,7 +236,7 @@ impl Chip for Board {
 fn board() -> Bus<Board> {
     let mut bus = Bus::new(Toy {
         dmas: Default::default(),
-        line: Output::new(Level::Low),
+        line: Outputs::new([Digital::LOW]),
         input: low(),
     });
     toy::fill(&mut bus, RAM, |k| k);

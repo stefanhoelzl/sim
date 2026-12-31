@@ -255,8 +255,8 @@ window, and [`dmabench`](benchmarks.md#dmabench) at both ends of the window. Eac
 are in [the kernels' README](../../bench/firmware/sigbench/README.md#one-call-of-each-kernel).
 
 ## The connections
-`Chip::CONNECTIONS` holds 43, in the order of their producers' bases; a reaction acts as the C model acts inside the
-source event, at its instant.
+`Chip::CONNECTIONS` holds 43, in the order of their producers' bases, each from a line of a `Producer` to a
+`Consumer`; a reaction acts as the C model acts inside the source event, at its instant.
 
 | Producer's line | Consumer's input | Signal | The consumer's reaction |
 |---|---|---|---|

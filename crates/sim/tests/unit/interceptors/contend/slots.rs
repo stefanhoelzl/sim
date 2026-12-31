@@ -1,13 +1,13 @@
 //! The controller that grants slot by slot: each unit is made at its instant.
 
 use sim::memory::{Access, BusFault, Chip, Connection, Master, Model, Shape, Step, Target, View};
-use sim::signal::{Change, Level};
+use sim::signal::{Change, Digital};
 use sim::time::{Clock, Instant};
 
 use super::super::toy::{Regs, at, plain, word};
 use super::{
-    CHANNELS, Channel, DMA, RAM, Request, Rig, Slot, Source, WORDS, arrivals, edge, last_slot,
-    source,
+    CHANNELS, Channel, DMA, RAM, Request, Rig, Sends, Slot, Source, WORDS, arrivals, edge,
+    last_slot, source,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -126,7 +126,7 @@ impl Rig for Board {
         self.channels[n].left
     }
 
-    fn on_request(&mut self, view: &mut View<'_>, change: Change<Level>) {
+    fn on_request(&mut self, view: &mut View<'_>, change: Change<Digital>) {
         self.pass(change.at);
         self.plan(view);
     }
@@ -157,7 +157,7 @@ impl Chip for Board {
         source(),
         plain::<Self, { 4 * WORDS }>(RAM),
     ];
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Request>()];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Sends, 0, Request>()];
     const MODELS: &'static [Model<Self>] = &[arrivals()];
     const MASTERS: &'static [Master<Self>] = &[Master {
         target: DMA,

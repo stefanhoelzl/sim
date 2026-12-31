@@ -9,8 +9,8 @@
 //! Seeded chips, the same on every run, on slots of 100 ps and of 111 1/9 ps, and a schedule by hand: every slot at its
 //! instant, every value read, the memory, and the channels at the end are equal.
 
-use sim::memory::{Bus, Chip, Connect, Model, Shape, Target, View, WakeUntil};
-use sim::signal::{Change, Input, Level, Output};
+use sim::memory::{Bus, Chip, Consumer, Model, ModelId, Producer, Shape, Target, View, WakeUntil};
+use sim::signal::{Change, Digital, Input, Level, Outputs};
 use sim::time::{Clock, CycleAt, Freq, Instant, SimDuration};
 
 use super::toy::{Numbers, Regs, at, fill, memory, ps, word};
@@ -64,9 +64,9 @@ struct Source {
     held: u32,
     left: u32,
     period: u32,
-    line: Output<Level>,
+    line: Outputs<Digital, 1>,
     /// The line at the controller.
-    request: Input<Level>,
+    request: Input<Digital>,
 }
 
 impl Source {
@@ -75,8 +75,8 @@ impl Source {
             held: 0,
             left: 0,
             period: 0,
-            line: Output::new(Level::Low),
-            request: Input::new(Level::Low),
+            line: Outputs::new([Digital::LOW]),
+            request: Input::new(Digital::LOW),
         }
     }
 
@@ -90,7 +90,7 @@ impl Source {
         let had = self.held;
         self.held = had.saturating_sub(1);
         if had > 0 {
-            self.line.set(Level::from(self.held > 0));
+            self.line.set(0, Level::from(self.held > 0).into());
         }
         1_000 + self.left * 16 + had
     }
@@ -104,7 +104,7 @@ impl Source {
     /// An item arrives.
     fn wake(&mut self, view: &mut View<'_>, now: Instant) {
         (self.left, self.held) = (self.left - 1, self.held + 1);
-        self.line.set(Level::High);
+        self.line.set(0, Digital::HIGH);
         let next = now + SimDuration::from_ps(self.period.into());
         view.wake_at((self.left > 0).then_some(next));
     }
@@ -118,7 +118,7 @@ trait Rig: Chip<State = Self> + Clone + core::fmt::Debug + PartialEq {
     /// The words left of channel `n`.
     fn left(&self, n: usize) -> u32;
     /// The line changed at the instant of the change.
-    fn on_request(&mut self, view: &mut View<'_>, change: Change<Level>);
+    fn on_request(&mut self, view: &mut View<'_>, change: Change<Digital>);
     /// The slots so far, the channels, and the ends, a bit each.
     fn shown(&self) -> (Vec<Slot>, [Channel; CHANNELS], u32);
 }
@@ -137,22 +137,26 @@ const fn source<B: Rig>() -> Target<B> {
 }
 
 const fn arrivals<B: Rig>() -> Model<B> {
-    Model {
-        target: SOURCE,
-        wake: |b, view, now| b.source().wake(view, now),
-    }
+    Model::at(&[SOURCE], |b, view, now| b.source().wake(view, now))
+}
+
+/// The source's output, its line.
+struct Sends;
+
+impl<B: Rig> Producer<B> for Sends {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(SOURCE));
+    const OUTPUTS: fn(&mut B) -> &mut Self::Outputs = |b| &mut b.source().line;
 }
 
 /// The source's line into the controller.
 struct Request;
 
-impl<B: Rig> Connect<B> for Request {
-    type Value = Level;
-    const FROM: Option<u32> = Some(SOURCE);
-    const TO: Option<u32> = Some(DMA);
-    const OUTPUT: fn(&B) -> &Output<Level> = |b| &b.source_ref().line;
-    const INPUT: fn(&mut B) -> &mut Input<Level> = |b| &mut b.source().request;
-    const REACTION: fn(&mut B, &mut View<'_>, Change<Level>) =
+impl<B: Rig> Consumer<B> for Request {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(DMA));
+    const INPUT: fn(&mut B) -> &mut Input<Digital> = |b| &mut b.source().request;
+    const REACTION: fn(&mut B, &mut View<'_>, Change<Digital>) =
         |b, view, change| b.on_request(view, change);
 }
 
