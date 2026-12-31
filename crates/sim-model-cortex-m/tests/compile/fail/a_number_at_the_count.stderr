@@ -2,12 +2,12 @@ error[E0080]: evaluation panicked: the core has no interrupt of this number
  --> $RUST/core/src/panic.rs
   |
   |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
-  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim_model_cortex_m::lines::Checked::<Wired, Last>::LINES` failed here
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim_model_cortex_m::lines::Checked::<Wired, 126>::LINES` failed here
   |
  ::: src/lines.rs
   |
   | /         assert!(
-  | |             T::NUMBER < C::INTERRUPTS,
+  | |             N < C::INTERRUPTS,
   | |             "the core has no interrupt of this number"
   | |         );
   | |_________- in this macro invocation
@@ -15,28 +15,28 @@ error[E0080]: evaluation panicked: the core has no interrupt of this number
 note: erroneous constant encountered
  --> src/lines.rs
   |
-  |         let _ = Checked::<C, T>::LINES;
+  |         let _ = Checked::<C, N>::LINES;
   |                 ^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> $WORKSPACE/crates/sim/src/memory.rs
   |
-  |                 W::LINE < <<W::From as Producer<C>>::Outputs as OutputSet>::LINES,
-  |                 ^^^^^^^
+  |                 placed::<C>(K::MODEL),
+  |                             ^^^^^^^^
 
 note: erroneous constant encountered
  --> $WORKSPACE/crates/sim/src/memory.rs
   |
   | /         const {
   | |             assert!(
-  | |                 W::LINE < <<W::From as Producer<C>>::Outputs as OutputSet>::LINES,
-  | |                 "a connection's LINE is a line of its producer's outputs"
+  | |                 placed::<C>(K::MODEL),
+  | |                 "a consumer's MODEL is the base of a target or the name of a model"
   | |             );
   | |         }
   | |_________^
 
 note: erroneous constant encountered
-  --> tests/compile/fail/a_number_at_the_count.rs:41:54
+  --> tests/compile/fail/a_number_at_the_count.rs:34:54
    |
-41 |     const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line<Last>>()];
-   |                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+34 |     const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Host, 0, Line<126>>()];
+   |                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

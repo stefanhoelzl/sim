@@ -998,10 +998,7 @@ impl Chip for Peripheral {
             write: |m, view, access, value| sim::memory::write(&mut m.device, view, access, value),
         },
     ];
-    const MODELS: &'static [Model<Self>] = &[Model {
-        target: DEVICE,
-        wake: |_, _, _: Instant| {},
-    }];
+    const MODELS: &'static [Model<Self>] = &[Model::at(&[DEVICE], |_, _, _| {})];
 }
 
 /// What a run on the device leaves: each run's end, its cycle, pc, FPCCR, and the word `exception`; the core.

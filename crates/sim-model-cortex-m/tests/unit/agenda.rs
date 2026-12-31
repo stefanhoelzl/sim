@@ -6,8 +6,8 @@
 //! `n × 20 833 1/3` ps rounded up: the core's reads at or after a wake-up's instant see it, and those before it don't.
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, Model, Producer,
-    Shape, Target, View,
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, Consumer, MemoryView, Model, ModelId,
+    Producer, Shape, Target, View,
 };
 use sim::signal::{Change, Digital, Edges, Input, Outputs};
 use sim::time::{Clock, CycleAt, CycleCount, Freq, Instant};
@@ -175,7 +175,7 @@ fn probe_write(
             value
         }
         LINE => {
-            let level = toy.line.values()[0].level_from(access.instant());
+            let level = toy.line.values()[0].level_from(access.instant().into());
             toy.line.set(0, (!level).into());
             value
         }
@@ -237,18 +237,16 @@ struct FromProbe;
 
 impl Producer<Probed> for FromProbe {
     type Outputs = Outputs<Digital, 1>;
-    const BASE: Option<u32> = Some(DEVICE);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(DEVICE));
     const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.line;
 }
 
 /// The probe's line into the mirror, whose reaction wakes the mirror's model at the change's own instant.
 struct Line;
 
-impl Connect<Probed> for Line {
+impl Consumer<Probed> for Line {
     type Value = Digital;
-    type From = FromProbe;
-    const LINE: usize = 0;
-    const TO: Option<u32> = Some(MIRROR);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(MIRROR));
     const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |t| &mut t.mirror;
     const REACTION: fn(&mut Toy, &mut View<'_>, Change<Digital>) = |_, view, change| {
         view.wake_at(Some(change.at));
@@ -261,23 +259,14 @@ struct Probed;
 impl Chip for Probed {
     type State = Toy;
     const TARGETS: &'static [Target<Toy>] = &TARGETS;
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line>()];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<FromProbe, 0, Line>()];
     const MODELS: &'static [Model<Toy>] = &[
-        Model {
-            target: NORMAL,
-            wake: fire,
-        },
-        Model {
-            target: DEVICE,
-            wake: fire,
-        },
-        Model {
-            target: MIRROR,
-            wake: |t, _, at| {
-                t.mirrored += 1;
-                t.seen.push(Seen::Mirror(at));
-            },
-        },
+        Model::at(&[NORMAL], fire),
+        Model::at(&[DEVICE], fire),
+        Model::at(&[MIRROR], |t, _, at| {
+            t.mirrored += 1;
+            t.seen.push(Seen::Mirror(at));
+        }),
     ];
 }
 
@@ -748,7 +737,7 @@ struct FromTimer;
 
 impl Producer<Switch> for FromTimer {
     type Outputs = Outputs<Digital, 1>;
-    const BASE: Option<u32> = Some(TIMER);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(TIMER));
     const OUTPUTS: fn(&mut Switching) -> &mut Self::Outputs = |s| &mut s.update;
 }
 
@@ -757,18 +746,16 @@ struct FromBlock;
 
 impl Producer<Switch> for FromBlock {
     type Outputs = Outputs<Digital, 1>;
-    const BASE: Option<u32> = Some(CLK);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(CLK));
     const OUTPUTS: fn(&mut Switching) -> &mut Self::Outputs = |s| &mut s.clock;
 }
 
 /// The timer's update into the clock block.
 struct Update;
 
-impl Connect<Switch> for Update {
+impl Consumer<Switch> for Update {
     type Value = Digital;
-    type From = FromTimer;
-    const LINE: usize = 0;
-    const TO: Option<u32> = Some(CLK);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(CLK));
     const INPUT: fn(&mut Switching) -> &mut Input<Digital> = |s| &mut s.updates;
     const REACTION: fn(&mut Switching, &mut View<'_>, Change<Digital>) =
         |s, _, _| s.clock.set(0, Digital::clock(mhz48()));
@@ -777,11 +764,9 @@ impl Connect<Switch> for Update {
 /// The clock block's clock into the timer, whose count goes on across the switch.
 struct TimerClock;
 
-impl Connect<Switch> for TimerClock {
+impl Consumer<Switch> for TimerClock {
     type Value = Digital;
-    type From = FromBlock;
-    const LINE: usize = 0;
-    const TO: Option<u32> = Some(TIMER);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(TIMER));
     const INPUT: fn(&mut Switching) -> &mut Input<Digital> = |s| &mut s.timer;
     const REACTION: fn(&mut Switching, &mut View<'_>, Change<Digital>) =
         |s, _, change| s.edges.change(change);
@@ -790,10 +775,9 @@ impl Connect<Switch> for TimerClock {
 /// The clock block's clock into the core.
 struct CoreClock;
 
-impl Connect<Switch> for CoreClock {
+impl Consumer<Switch> for CoreClock {
     type Value = Digital;
-    type From = FromBlock;
-    const LINE: usize = 0;
+    const MODEL: Option<ModelId> = None;
     const INPUT: fn(&mut Switching) -> &mut Input<Digital> = |s| &mut s.core;
 }
 
@@ -839,18 +823,15 @@ impl Chip for Switch {
         },
     ];
     const CONNECTIONS: &'static [Connection<Self>] = &[
-        Connection::of::<Update>(),
-        Connection::of::<TimerClock>(),
-        Connection::of::<CoreClock>(),
+        Connection::of::<FromTimer, 0, Update>(),
+        Connection::of::<FromBlock, 0, TimerClock>(),
+        Connection::of::<FromBlock, 0, CoreClock>(),
     ];
-    const MODELS: &'static [Model<Switching>] = &[Model {
-        target: TIMER,
-        wake: |s, _, at| {
-            let cycle = mhz160().first_at_or_after(at);
-            s.update.set(0, Digital::pulse(mhz160(), cycle));
-            s.reads.push(Seen::Wake(at));
-        },
-    }];
+    const MODELS: &'static [Model<Switching>] = &[Model::at(&[TIMER], |s, _, at| {
+        let cycle = mhz160().first_at_or_after(at);
+        s.update.set(0, Digital::pulse(mhz160(), cycle));
+        s.reads.push(Seen::Wake(at));
+    })];
 }
 
 impl CortexMChip for Switch {

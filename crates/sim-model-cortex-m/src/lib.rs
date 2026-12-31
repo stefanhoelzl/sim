@@ -14,7 +14,7 @@ pub mod costs;
 mod lines;
 pub mod unpredictable;
 
-pub use lines::{Interrupt, Line, Lines};
+pub use lines::{Line, Lines};
 
 /// What only the profile runner of `sim-model-bench` uses: hidden, outside the public API (the human's decision).
 #[doc(hidden)]
@@ -31,7 +31,7 @@ pub mod __private {
     }
 }
 
-use sim::memory::{Bus, Chip};
+use sim::memory::{Board, Bus, Chip};
 use sim::signal::{Digital, Input, Rises};
 use sim::time::{Clock, CoreClock, CycleAt, CycleCount, Freq, Instant};
 use sim::{Budget, CoreState, Execution, Translate};
@@ -50,7 +50,7 @@ pub struct CortexMConfig {
 }
 
 /// A chip a Cortex-M33 runs on: its state holds the core's inputs, which the chip's connections reach as any model's
-/// ([`Connect`](sim::memory::Connect)).
+/// ([`Consumer`](sim::memory::Consumer)). A [`Board`] of such a chip is one too.
 ///
 /// A temporary crate interface, until the public API for building machines.
 pub trait CortexMChip: Chip {
@@ -67,9 +67,22 @@ pub trait CortexMChip: Chip {
     /// The core's FPU, which the chip gives, as the real chip fixes it: [`Fpu::NONE`] for a core without one. Each chip
     /// names it, so that none runs FP firmware by a default that its real chip doesn't have.
     const FPU: Fpu;
-    /// The core's interrupt lines in the chip's state, which the chip's connections [`Line`] drive. A chip without
+    /// The core's interrupt lines in the chip's state, which connections to a [`Line`] drive. A chip without
     /// lines leaves it out; firmware can still pend its interrupts.
     const LINES: Option<fn(&mut Self::State) -> &mut Lines> = None;
+}
+
+/// A chip runs on a board as alone: the core's clock, FPU, and lines are the chip's.
+impl<B: Board<Chip: CortexMChip>> CortexMChip for B {
+    const CLOCK: fn(&<B as Board>::State) -> &Input<Digital> =
+        |state| (<B::Chip as CortexMChip>::CLOCK)(B::chip(state));
+    const INTERRUPTS: u16 = <B::Chip as CortexMChip>::INTERRUPTS;
+    const FPU: Fpu = <B::Chip as CortexMChip>::FPU;
+    const LINES: Option<fn(&mut <B as Board>::State) -> &mut Lines> =
+        match <B::Chip as CortexMChip>::LINES {
+            Some(_) => Some(lines::lines_on::<B>),
+            None => None,
+        };
 }
 
 /// A resume of a core that isn't halted: its stop, `None` for a running core.
@@ -328,13 +341,10 @@ impl<C: CortexMChip> CortexM<C> {
     ///         },
     ///     ];
     ///     // The wake-up: one more firing in the second word.
-    ///     const MODELS: &'static [Model<Self>] = &[Model {
-    ///         target: 0x4000_0000,
-    ///         wake: |_, view, _| {
-    ///             let fired = view.load(4, Width::W32).unwrap_or(0);
-    ///             let _ = view.store(4, Width::W32, fired + 1);
-    ///         },
-    ///     }];
+    ///     const MODELS: &'static [Model<Self>] = &[Model::at(&[0x4000_0000], |_, view, _| {
+    ///         let fired = view.load(4, Width::W32).unwrap_or(0);
+    ///         let _ = view.store(4, Width::W32, fired + 1);
+    ///     })];
     /// }
     ///
     /// impl CortexMChip for Board {

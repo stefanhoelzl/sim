@@ -2,14 +2,14 @@
 //! line that time alone changes is an event), and the events of it and of `BenchFlag` whose cycle no access met.
 
 use sim::memory::Bus;
-use sim::signal::Level;
+use sim::signal::Digital;
 use sim::time::Instant;
 
 use super::Op::{R, W};
 use super::cases::lines;
 use super::{FIFO, FIFO2, FLAG_DELAY, FLAG_START, FLAG_STATUS, at, run};
 use crate::BenchMachine;
-use crate::board::BenchCycle;
+use crate::board::{BenchCycle, fifo};
 
 const PERIOD: u32 = 0x04;
 const STATUS: u32 = 0x0C;
@@ -61,7 +61,10 @@ fn the_idle_event_of_bench_fifo_0_has_no_line() {
         W(300, FIFO, IE),
     ];
     let bus = run("its idle event", &[&start[..], &idle].concat());
-    assert_eq!(bus.state().board.fifo.ends[0].idle.value(), Level::Low);
+    assert_eq!(
+        bus.state().board.fifo.ends[0].outs.values()[fifo::IDLE_LINE],
+        Digital::LOW
+    );
 }
 
 /// `BenchFifo` 1's line rises two `PERIOD`s after the item's arrival, a `PERIOD` of the sender after its `TX`, and the

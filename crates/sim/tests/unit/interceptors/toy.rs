@@ -8,7 +8,9 @@ use sim::memory::{
     Access, AddressRange, Bus, BusFault, Bytes, CallbackRange, Chip, General, MemoryView, Shape,
     Step, Target, Transfer, View, Width,
 };
-use sim::signal::{Input, Level, Output};
+use sim::signal::{Digital, Input};
+
+pub(super) use crate::signals::flip;
 use sim::time::{Clock, CycleAt, Freq, Instant};
 
 /// The instant of `ps` picoseconds.
@@ -55,15 +57,9 @@ pub(super) fn input(base: u32, words: u32) -> AddressRange {
     }
 }
 
-/// The other level, set.
-pub(super) fn flip(line: &mut Output<Level>) {
-    let value = line.value();
-    line.set(!value);
-}
-
 /// An input that starts low.
-pub(super) fn low() -> Input<Level> {
-    Input::new(Level::Low)
+pub(super) fn low() -> Input<Digital> {
+    Input::new(Digital::LOW)
 }
 
 /// A window of `N` plain bytes.

@@ -6,12 +6,14 @@
 use core::ops::Range;
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, Master, MemoryView, Model,
-    Shape, Step, Target, Transfer, View, WakeUntil, Width,
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, Consumer, Master, MemoryView, Model,
+    ModelId, Producer, Shape, Step, Target, Transfer, View, WakeUntil, Width,
 };
-use sim::signal::{Change, Input, Level, Output};
+use sim::signal::{Change, Digital, Input, Outputs};
 use sim::time::{Instant, SimDuration};
 use sim_test_support::allocations;
+
+use crate::signals::flip;
 
 /// The two models' targets, the two masters', and the RAM.
 const MODELS: [u32; 2] = [0x100, 0x200];
@@ -24,8 +26,8 @@ const RAM: u32 = 0x1000;
 struct Board {
     log: Vec<(u32, u64)>,
     held: Vec<Option<Instant>>,
-    line: Output<Level>,
-    input: Input<Level>,
+    line: Outputs<Digital, 1>,
+    input: Input<Digital>,
     again: Option<u64>,
 }
 
@@ -82,16 +84,23 @@ fn woken(board: &mut Board, view: &mut View<'_>, (base, at): (u32, Instant)) {
     view.store(4, Width::W32, 1).expect("its word");
 }
 
+/// The first model's output, its line.
+struct First;
+
+impl Producer<Board> for First {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(MODELS[0]));
+    const OUTPUTS: fn(&mut Board) -> &mut Self::Outputs = |b| &mut b.line;
+}
+
 /// The first model's line into the second, whose reaction arms it at the change's instant.
 struct Line;
 
-impl Connect<Board> for Line {
-    type Value = Level;
-    const FROM: Option<u32> = Some(MODELS[0]);
-    const TO: Option<u32> = Some(MODELS[1]);
-    const OUTPUT: fn(&Board) -> &Output<Level> = |b| &b.line;
-    const INPUT: fn(&mut Board) -> &mut Input<Level> = |b| &mut b.input;
-    const REACTION: fn(&mut Board, &mut View<'_>, Change<Level>) =
+impl Consumer<Board> for Line {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(MODELS[1]));
+    const INPUT: fn(&mut Board) -> &mut Input<Digital> = |b| &mut b.input;
+    const REACTION: fn(&mut Board, &mut View<'_>, Change<Digital>) =
         |_, view, change| view.wake_at(Some(change.at));
 }
 
@@ -135,22 +144,16 @@ impl Chip for Board {
             write: |_, view, access, value| sim::memory::write(&mut Ram, view, access, value),
         },
     ];
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line>()];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<First, 0, Line>()];
     const MODELS: &'static [Model<Self>] = &[
-        Model {
-            target: MODELS[0],
-            wake: |b, view, at| {
-                woken(b, view, (MODELS[0], at));
-                b.line.set(!b.line.value());
-                if let Some(again) = b.again {
-                    view.wake_at(Some(at + SimDuration::from_ps(again)));
-                }
-            },
-        },
-        Model {
-            target: MODELS[1],
-            wake: |b, view, at| woken(b, view, (MODELS[1], at)),
-        },
+        Model::at(&[MODELS[0]], |b, view, at| {
+            woken(b, view, (MODELS[0], at));
+            flip(&mut b.line, 0);
+            if let Some(again) = b.again {
+                view.wake_at(Some(at + SimDuration::from_ps(again)));
+            }
+        }),
+        Model::at(&[MODELS[1]], |b, view, at| woken(b, view, (MODELS[1], at))),
     ];
     const MASTERS: &'static [Master<Self>] = &[master::<0>(), master::<1>()];
 }
@@ -168,8 +171,8 @@ fn armed(bases: &[u32], at: u32) -> Bus<Board> {
     let mut bus = Bus::<Board>::new(Board {
         log: Vec::new(),
         held: Vec::new(),
-        line: Output::new(Level::Low),
-        input: Input::new(Level::Low),
+        line: Outputs::new([Digital::LOW]),
+        input: Input::new(Digital::LOW),
         again: None,
     });
     for &base in bases {

@@ -7,8 +7,8 @@ use core::marker::PhantomData;
 use super::table;
 use super::{
     Access, AddressRange, All, BusFault, Chip, Delivered, Hull, Leaf, MAX_TARGETS, ROUTES, Reach,
-    Slot, Transfer, View, Width, Wired, Woke, access_at, delivered, due, intercepting, mask,
-    marked, model_at, walk, watched_general,
+    Slot, Transfer, View, Width, Wired, Woke, access_at, delivered, due, intercepting, marked,
+    mask, model_at, walk, watched_general,
 };
 use crate::time::Instant;
 
@@ -280,12 +280,12 @@ fn called<C: Chip, const S: usize>(
         agenda.slots().get(S) == before || !due(agenda.slots().get(S), at),
         "a master sets its own slot after its instant, or empties it"
     );
-    let target = Slot::<C, S>::TARGET;
+    let place = Slot::<C, S>::PLACE;
     // What the delivery reaches is put together only where there is one, before the same test in `delivered`: without
     // this one, the compiler stores the three references at each call (measured: 2.7 % of `dmabench-copy`).
     // #[gamma::skip(cond.always_false, reason = "`delivered` makes the same test again: it only costs")]
-    let delivered = if marked::<C>(state, target) {
-        delivered::<C>((state, region, agenda), target, at, now)
+    let delivered = if marked::<C>(state, place) {
+        delivered::<C>((state, region, agenda), place, at, now)
     } else {
         Delivered::NONE
     };

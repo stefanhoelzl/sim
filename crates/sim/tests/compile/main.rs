@@ -17,13 +17,15 @@
 /// monomorphization show. No crate outside the architecture's reads, writes, or makes a field of its state (`state_*`):
 /// the fields are its crate's, but behind the `testing` seam, which this crate's tests don't enable. A connection
 /// (`connection*`, `line_past_the_outputs`, `too_many_connections`) of a line past its producer's outputs doesn't
-/// compile, nor, once a bus reads the chip, does a list whose producer or `TO` is at no target's base, whose producers
-/// are out of order or one with no target comes after one with a target, or of more than `MAX_CONNECTIONS` connections;
-/// nor do more outputs than marks (`more_outputs_than_marks`). Nor does a chip's list of models (`model*`,
-/// `too_many_models`) whose target is no target's base, with two models of one target, or of more than `MAX_TARGETS`
-/// models (specs/architecture/agenda.md, "Decisions"). Nor does a chip's list of counts (`count*`) with
-/// a target that is no target's base, or with two counts of one target (specs/architecture/signals.md, "Decisions").
-/// A delivery that a quick access left (`undelivered*`) can't be handed to the bus twice, nor made by hand
+/// compile, nor, once a bus reads the chip, does one whose producer or consumer names no target's base or no model, a
+/// list whose producers are out of order, or one of more than `MAX_CONNECTIONS` connections; nor do more outputs than
+/// marks (`more_outputs_than_marks`). Nor does a chip's list of models (`model*`, `too_many_models`) with a base that
+/// no target has, a model at no base, two models of one target or one name, or more than `MAX_TARGETS` models
+/// (specs/architecture/agenda.md, "Decisions"). Nor does a board (`board*`, `models_of_one_name`) whose models or
+/// connections are too many with its chip's, with a model of its chip's name, or with a model at a target.
+/// One of the most models and connections, whose names differ in a few bytes, builds. Nor does a chip's list of counts
+/// (`count*`) with a target that is no target's base, or with two counts of one target (specs/architecture/signals.md,
+/// "Decisions"). A delivery that a quick access left (`undelivered*`) can't be handed to the bus twice, nor made by hand
 /// (specs/architecture/route.md, `rare-from-scratch`). A master doesn't describe the transfers of 65 channels
 /// (`transfers_of_65_channels`; specs/architecture/interceptors.md, "Lazy transfers").
 #[test]

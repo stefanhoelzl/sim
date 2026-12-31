@@ -111,7 +111,7 @@ fn a_line_that_host_code_lowers_at_the_halt_stays_low() {
     let program = enabled(12_501, &[BKPT, NOP, BKPT]);
     let mut core = halted::<Lined>(&program, BKPT, DEVICE + LINE);
     assert_eq!(held(&core), [true, false, true]);
-    core.drive(|toy| toy.line.set(Level::Low));
+    core.drive(|toy| toy.line.set(0, Digital::LOW));
     let (state, bus) = (*core.state(), core.bus().clone());
     assert_eq!(core.run_until(at(40)), at(40));
     assert_eq!((core.state(), core.cycles().get()), (&state, 17));
@@ -119,7 +119,7 @@ fn a_line_that_host_code_lowers_at_the_halt_stays_low() {
     core.resume(CODE + 24).expect("a halt");
     core.run_until(at(1_000));
     assert_eq!(core.stop().map(|stop| stop.pc), Some(ISR));
-    assert_eq!(core.bus().state().line.value(), Level::Low);
+    assert_eq!(core.bus().state().line.values()[0], Digital::LOW);
     assert_eq!(held(&core), [false, true, false]);
 }
 

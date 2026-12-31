@@ -51,10 +51,7 @@ impl Chip for Both {
             write: |(), view, access, value| super::write(&mut Word, view, access, value),
         },
     ];
-    const MODELS: &'static [Model<()>] = &[Model {
-        target: 0x100,
-        wake: |(), _, _| {},
-    }];
+    const MODELS: &'static [Model<()>] = &[Model::at(&[0x100], |(), _, _| {})];
     const MASTERS: &'static [Master<()>] = &[IDLE];
 }
 

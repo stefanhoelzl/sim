@@ -1,37 +1,32 @@
-error[E0080]: evaluation panicked: a producer's BASE is the base of a target
+error[E0080]: evaluation panicked: a producer's MODEL is the base of a target or the name of a model
  --> $RUST/core/src/panic.rs
   |
   |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
-  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim::memory::All::<Wired>::WIRING` failed here
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim::memory::Connection::<Wired>::of::<FromLine, 0, Seen>::{constant#1}` failed here
   |
  ::: src/memory.rs
   |
   | /             assert!(
   | |                 rank != usize::MAX,
-  | |                 "a producer's BASE is the base of a target"
+  | |                 "a producer's MODEL is the base of a target or the name of a model"
   | |             );
   | |_____________- in this macro invocation
 
 note: erroneous constant encountered
  --> src/memory.rs
   |
-  |         let _ = All::<C>::WIRING;
-  |                 ^^^^^^^^^^^^^^^^
+  |           let rank = const {
+  |  ____________________^
+  | |             let rank = rank_of::<C>(P::MODEL);
+  | |             assert!(
+  | |                 rank != usize::MAX,
+... |
+  | |             narrow(rank)
+  | |         };
+  | |_________^
 
-note: the above error was encountered while instantiating `fn sim::memory::Bus::<Wired>::new`
-  --> tests/compile/fail/connection_from_no_target.rs:44:13
+note: erroneous constant encountered
+  --> tests/compile/fail/connection_from_no_target.rs:37:54
    |
-44 |     let _ = Bus::<Wired>::new(state);
-   |             ^^^^^^^^^^^^^^^^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/memory.rs
-  |
-  |         Some(_) => All::<C>::WIRING.from[consumer_of::<C>(W::TO).0 as usize],
-  |                    ^^^^^^^^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/memory.rs
-  |
-  |     let from = Consumer::<C, W>::FROM;
-  |                ^^^^^^^^^^^^^^^^^^^^^^
+37 |     const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<FromLine, 0, Seen>()];
+   |                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

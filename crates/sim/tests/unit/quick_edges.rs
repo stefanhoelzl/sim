@@ -4,11 +4,13 @@
 //! worked out by hand.
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Change, Chip, Connect, Connection, Counted, General,
-    MemoryView, Model, Shape, Target, Transfer, View, Width,
+    Access, Bus, BusFault, CallbackRange, Change, Chip, Connection, Consumer, Counted, General,
+    MemoryView, Model, ModelId, Producer, Shape, Target, Transfer, View, Width,
 };
-use sim::signal::{Edges, Input, Level, Output};
+use sim::signal::{Digital, Edges, Input, Outputs};
 use sim::time::{AccessInstant, Clock, CoreClock, CycleAt, Freq, Instant, SimDuration};
+
+use crate::signals::flip;
 
 /// The registers, a page that no window follows.
 const REGS: u32 = 0x400;
@@ -44,8 +46,8 @@ impl MemoryView for Regs {
 #[derive(Clone, Debug, PartialEq)]
 struct Toy {
     edges: Edges,
-    line: Output<Level>,
-    core: Input<Level>,
+    line: Outputs<Digital, 1>,
+    core: Input<Digital>,
     held: Option<usize>,
 }
 
@@ -58,8 +60,7 @@ fn touched(toy: &mut Toy, view: &mut View<'_>, access: Access) -> u32 {
         }
         LATER => view.wake_at(Some(access.instant() + SimDuration::from_ps(100_000))),
         LINE => {
-            let level = toy.line.value();
-            toy.line.set(!level);
+            flip(&mut toy.line, 0);
         }
         _ => {
             let count = toy.edges.count(access.instant());
@@ -71,13 +72,21 @@ fn touched(toy: &mut Toy, view: &mut View<'_>, access: Access) -> u32 {
 
 struct Board;
 
+/// The registers' output, their line.
+struct FromRegs;
+
+impl Producer<Board> for FromRegs {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(REGS));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.line;
+}
+
 struct ToCore;
 
-impl Connect<Board> for ToCore {
-    type Value = Level;
-    const FROM: Option<u32> = Some(REGS);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.line;
-    const INPUT: fn(&mut Toy) -> &mut Input<Level> = |toy| &mut toy.core;
+impl Consumer<Board> for ToCore {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = None;
+    const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.core;
 }
 
 impl Chip for Board {
@@ -91,11 +100,8 @@ impl Chip for Board {
             Ok(())
         },
     }];
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<ToCore>()];
-    const MODELS: &'static [Model<Toy>] = &[Model {
-        target: REGS,
-        wake: |_, _, _| {},
-    }];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<FromRegs, 0, ToCore>()];
+    const MODELS: &'static [Model<Toy>] = &[Model::at(&[REGS], |_, _, _| {})];
     const COUNTS: &'static [Counted<Toy>] = &[Counted {
         target: REGS,
         edges: |toy| &mut toy.edges,
@@ -105,9 +111,9 @@ impl Chip for Board {
 /// The bus whose count is of `clock`'s edges after instant 0, the end of its run at `end`.
 fn board(clock: Clock, end: u64) -> Bus<Board> {
     let mut bus = Bus::new(Toy {
-        edges: Edges::new(clock, ps(0)),
-        line: Output::new(Level::Low),
-        core: Input::new(Level::Low),
+        edges: Edges::new(Digital::clock(clock), ps(0)),
+        line: Outputs::new([Digital::LOW]),
+        core: Input::new(Digital::LOW),
         held: None,
     });
     bus.end_run_at(ps(end));
@@ -176,7 +182,7 @@ fn a_delivery_at_the_last_byte_of_a_page_is_its_target_s() {
     };
     let done = bus.deliver_quick((REGS + LINE, Width::W8, left), now);
     assert!(done.is_ok_and(|(_, change)| change.is_some_and(Change::ends_run)));
-    assert_eq!(bus.state().core.value(), Level::High);
+    assert_eq!(bus.state().core.value(), Digital::HIGH);
 }
 
 /// A callback that a quick read runs past the end of the run sets its model's slot before its own instant, and before

@@ -4,10 +4,10 @@
 //! catch-up at the edges of a target; and the marks that a release leaves.
 
 use sim::memory::{
-    AddressRange, Bus, BusFault, Bytes, Chip, Code, Connect, Connection, General, Interceptor,
-    Master, Shape, Step, Target, Transfer, View, WakeUntil, Width,
+    AddressRange, Bus, BusFault, Bytes, Chip, Code, Connection, Consumer, General, Interceptor,
+    Master, ModelId, Producer, Shape, Step, Target, Transfer, View, WakeUntil, Width,
 };
-use sim::signal::{Change, Input, Level, Output};
+use sim::signal::{Change, Digital, Input, Outputs};
 use sim::time::{Instant, SimDuration};
 
 use super::toy::{Regs, at, flip, input, low, output, plain, ps, word};
@@ -46,11 +46,10 @@ struct Toy {
     /// What each catch-up copies: from, to, and the bytes.
     copies: Option<(u32, u32, u32)>,
     /// A line into the first master, and one into the watched memories, which nothing moves.
-    line: Output<Level>,
-    still: Output<Level>,
+    host: Outputs<Digital, 2>,
     /// The second master's line, which each of its wake-ups moves.
-    actor: Output<Level>,
-    inputs: [Input<Level>; 4],
+    actor: Outputs<Digital, 1>,
+    inputs: [Input<Digital>; 4],
 }
 
 impl Toy {
@@ -63,7 +62,7 @@ impl Toy {
             view.release(range);
         }
         if k == 1 {
-            flip(&mut self.actor);
+            flip(&mut self.actor, 0);
         }
         self.step.take()
     }
@@ -108,27 +107,44 @@ const fn interceptor<const K: usize>(target: u32) -> Interceptor<Toy> {
     }
 }
 
+/// The lines of the outputs.
+const LINE: usize = 0;
+const STILL: usize = 1;
+
+/// Host code's outputs: the line that it turns over, and one that it doesn't.
+struct Host;
+
+impl Producer<Board> for Host {
+    type Outputs = Outputs<Digital, 2>;
+    const MODEL: Option<ModelId> = None;
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.host;
+}
+
+/// The second master's output, its line.
+struct Actor;
+
+impl Producer<Board> for Actor {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(ACTOR));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.actor;
+}
+
 /// The connection of host code's line into the first master, or of the one that nothing moves into the memory at `TO`.
 struct Into<const TO: u32, const K: usize>;
 
-impl<const TO: u32, const K: usize> Connect<Board> for Into<TO, K> {
-    type Value = Level;
-    const FROM: Option<u32> = None;
-    const TO: Option<u32> = Some(TO);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| {
-        if TO == FIRST { &toy.line } else { &toy.still }
-    };
-    const INPUT: fn(&mut Toy) -> &mut Input<Level> = |toy| &mut toy.inputs[K];
+impl<const TO: u32, const K: usize> Consumer<Board> for Into<TO, K> {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(TO));
+    const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.inputs[K];
 }
 
 /// The second master's line into the core.
 struct ToCore;
 
-impl Connect<Board> for ToCore {
-    type Value = Level;
-    const FROM: Option<u32> = Some(ACTOR);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.actor;
-    const INPUT: fn(&mut Toy) -> &mut Input<Level> = |toy| &mut toy.inputs[3];
+impl Consumer<Board> for ToCore {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = None;
+    const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.inputs[3];
 }
 
 struct Board;
@@ -145,10 +161,10 @@ impl Chip for Board {
         registers(LAST),
     ];
     const CONNECTIONS: &'static [Connection<Self>] = &[
-        Connection::of::<Into<WATCHED, 0>>(),
-        Connection::of::<Into<SMALL, 1>>(),
-        Connection::of::<Into<FIRST, 2>>(),
-        Connection::of::<ToCore>(),
+        Connection::of::<Host, STILL, Into<WATCHED, 0>>(),
+        Connection::of::<Host, STILL, Into<SMALL, 1>>(),
+        Connection::of::<Host, LINE, Into<FIRST, 2>>(),
+        Connection::of::<Actor, 0, ToCore>(),
     ];
     const MASTERS: &'static [Master<Toy>] =
         &[master::<0>(FIRST), master::<1>(ACTOR), master::<2>(LAST)];
@@ -165,9 +181,8 @@ fn board() -> Bus<Board> {
         moves: None,
         moved: vec![],
         copies: None,
-        line: Output::new(Level::Low),
-        still: Output::new(Level::Low),
-        actor: Output::new(Level::Low),
+        host: Outputs::new([Digital::LOW; 2]),
+        actor: Outputs::new([Digital::LOW]),
         inputs: [low(); 4],
     })
 }
@@ -290,7 +305,7 @@ fn a_master_has_had_its_turn_at_its_own_wake_up() {
     arm(&mut bus, FIRST, 200, 300);
     bus.state_mut().log.clear();
     wake(&mut bus, 500);
-    bus.drive(|toy| flip(&mut toy.line));
+    bus.drive(|toy| flip(&mut toy.host, LINE));
     let expected = [Caught(0, 500), Woke(0, 500), Caught(0, 500)];
     assert_eq!(bus.state().log, expected);
 }
@@ -304,7 +319,7 @@ fn nothing_has_had_its_turn_before_the_first_wake_up() {
     arm(&mut bus, FIRST, 0, 0);
     wake(&mut bus, 0);
     bus.advance(ps(1));
-    bus.drive(|toy| flip(&mut toy.line));
+    bus.drive(|toy| flip(&mut toy.host, LINE));
     assert_eq!(bus.state().log, [Woke(0, 0), Caught(0, 0)]);
 }
 
@@ -469,8 +484,8 @@ fn a_master_s_line_changes_at_its_wake_up_s_instant() {
     wake(&mut bus, 600);
     let change = Change {
         at: ps(500),
-        before: Level::Low,
-        after: Level::High,
+        before: Digital::LOW,
+        after: Digital::HIGH,
     };
     assert_eq!(bus.state().inputs[3].last(), change);
     assert_eq!(bus.now(), ps(500));

@@ -42,9 +42,8 @@ what the core does. [The board's programs](board-programs.md) test the blocks ag
   and the core's loop's, where it asks whether the core sleeps, which changes nothing for the run's own ask.
 - **The core's own registers** (`Translate::OWN`): the addresses that the architecture answers from its state, for
   Armv8-M the System Control Space, `0xE000_E000..0xE000_F000`.
-- **Line**: an `Input<Digital>` of the core in the chip's state, which a model's output drives through the
-  connection `Line<T>`; the **record** holds the lines that moved since the core last took it, each with how
-  (`Moved`).
+- **Line**: an `Input<Digital>` of the core in the chip's state, which a model's output drives by a connection to the
+  consumer `Line<N>`; the **record** holds the lines that moved since the core last took it, each with how (`Moved`).
 - **The core's own next event** (`Translate::event`): the wrap of `SysTick`, the cycle that takes its count from 1
   to 0.
 
@@ -170,12 +169,11 @@ says.
 
 ### Interrupt lines
 - **In the chip's state.** `Lines` is a value of the core model's in the chip's state, which `CortexMChip::LINES`
-  names: an `Input<Digital>` per line, the record, and each line's next edge ahead. A chip wires a model's output to a
-  line by the connection `Line<T>`, over a type that gives the interrupt's number, the producer, and its line
-  (`Interrupt<C>`). The connection has no
-  target, so a change inside a run ends the run at the next instruction boundary
-  ([the early end](agenda.md#the-early-end)). Each number has one connection: sources that share an interrupt are one
-  output of a model.
+  names: an `Input<Digital>` per line, the record, and each line's next edge ahead. A chip connects a model's output
+  to line `N` by the consumer `Line<N>`, and a board an external one, by the same name ([signals](signals.md#boards)).
+  The consumer is the core's, which has no `ModelId`, so a change inside a run ends the run at the next instruction
+  boundary ([the early end](agenda.md#the-early-end)). Each number has one connection: sources that share an interrupt
+  are one output of a model.
 - **The reaction notes each change in the record,** with whether the line rose
   ([signals](signals.md#the-delivery-in-waves)). An input alone keeps its last change only, and the bus keeps one bit
   for all the core's inputs, so without the record the core would miss a rise that a fall follows before the next
@@ -308,7 +306,7 @@ The human decided each of these but the ones marked as the board's.
 - Each chip gives the core's count of interrupts, `CortexMChip::INTERRUPTS`, bounded by the 480 of the Cortex-M33.
   Not a constant of the core model's crate. Why: the crate is generic over chips, and the chip fixes the count on
   real hardware.
-- A chip names the lines in its state and wires each by `Line<T>`. Not two helpers that a chip calls from an input
+- A chip names the lines in its state and connects each by `Line<N>`. Not two helpers that a chip calls from an input
   and a reaction of its own. Why: the number would stand twice, and a line wired without the reaction would lose its
   changes in silence.
 - The range that a chip may hold no window over is the whole System Control Space. Not the three blocks' ranges

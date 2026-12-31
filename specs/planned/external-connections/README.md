@@ -1,7 +1,7 @@
 # Milestone: external-connections
 
 Status: planning; the [concept](concept.md) agreed with the human (2026-12-30), the milestone review done and its
-findings settled below, the spike done ([report](spike-report.md)) and decided, feature 1 done.
+findings settled below, the spike done ([report](spike-report.md)) and decided, features 1 and 3 done.
 
 ## Goal
 Models outside the MCU connect to its pins: a flash, a sensor, a display, a test partner. Every digital
@@ -28,8 +28,8 @@ Proposed; each design note may split or merge them.
 | 0 | Spike, a report: `Digital` in place of `Level`, `Pulses`, and `Clock` on the existing benchmarks; interrupt lines and a clock that stops as `Digital` into the core; a delivery that visits only the outputs that were set; one bit-banged edge. Over 2 %, the human decides on the numbers | | done ([report](spike-report.md)) |
 | 1 | [Digital signals](digital-signals.md): `Digital` in place of `Level`, `Pulses`, and `Clock`, against a brute-force oracle that lists every edge; the delivery that visits only the outputs that were set; the core on a clock that stops | 0 | done |
 | 2 | The delivery that visits only the outputs that were set | | in feature 1 |
-| 3 | The [board](concept.md#boards): a spike of the merged lists on the benchmarks first; models with no target, a model of several targets, the chip's lists over the board's state, and one external model | 1 | open |
-| 4 | Pads and nets, `Waveform` without its analog form, supplies and thresholds, with a bench GPIO model of 16 pins and its mux; the [measurements](concept.md#performance) of a bit-banged edge and of a read of `IDR`; the human decides on them | 3 | open |
+| 3 | [Boards](boards.md): the chip's lists over the board's state, merged with the board's; models with a name in place of a target, a model of several targets, connections made from their two ends, and one external model | 1 | done; the spike's [report](board-report.md) |
+| 4 | Pads and nets, `Waveform` without its analog form, supplies and thresholds, with a bench GPIO model of 16 pins and its mux; outputs of two value types in one model, and a wake-up that reaches several targets' bytes; the [measurements](concept.md#performance) of a bit-banged edge and of a read of `IDR`; the human decides on them | 3 | open |
 | 5 | The bench protocol: a bench peripheral that shifts a word out and in by a select, a clock, and two data lines, an external model that answers, and the decoder of both; the same exchange by GPIO writes, cut at every edge | 4 | open |
 | 6 | A bench UART with its decoder, and `sigbench`'s kernel K3 `serial` | 4 | open |
 | 7 | An external model that replays a list of edges, and K5's pin matrix | 4 | open |
@@ -80,3 +80,11 @@ The human's, 2026-12-30, on the spike:
   of clocks would otherwise give a tick that neither clock has.
 - The core takes no bit-banged clock. Why: a run's budget holds one periodic clock.
 - The milestone goes on with a bit-banged edge above its target; feature 4 measures it with pads, and the human decides.
+
+The human's, 2026-12-31, on the spike of the board:
+- The compiler makes a board's lists from the chip's. Why: a chip's author writes nothing for boards; the other way
+  costs no compile time but every list in a harder form.
+- A model with no target has a name. Why: stable Rust can't compare types in a constant.
+- One way to write a connection, a producer's line to a consumer, also inside a chip, in place of `Connect`.
+- A model lists its targets itself.
+- Outputs of two value types in one model come with feature 4, their first user.

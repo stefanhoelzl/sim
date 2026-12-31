@@ -1,7 +1,7 @@
 // A count's target names a target's base: a base that no target has doesn't compile once a bus reads the chip
 // (specs/architecture/signals.md, "Decisions").
 use sim::memory::{Bus, Chip, Counted, Shape, Target};
-use sim::signal::Edges;
+use sim::signal::{Digital, Edges};
 use sim::time::{Clock, Freq, Instant};
 use sim_model_bench::memory::Ram;
 
@@ -19,5 +19,5 @@ impl Chip for Lone {
 
 fn main() {
     let clock = Clock::new(Freq::MAX, Instant::from_ps(0));
-    let _ = Bus::<Lone>::new(Edges::new(clock, Instant::from_ps(0)));
+    let _ = Bus::<Lone>::new(Edges::new(Digital::clock(clock), Instant::from_ps(0)));
 }

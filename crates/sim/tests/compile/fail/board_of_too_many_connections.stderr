@@ -1,0 +1,72 @@
+error[E0080]: evaluation panicked: a board has at most 1024 connections, its chip's among them
+ --> $RUST/core/src/panic.rs
+  |
+  |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim::memory::board::Merged::<Crowded>::CONNECTION_COUNT` failed here
+  |
+ ::: src/memory/board.rs
+  |
+  | /         assert!(
+  | |             count <= MAX_CONNECTIONS,
+  | |             "a board has at most 1024 connections, its chip's among them"
+  | |         );
+  | |_________- in this macro invocation
+
+note: erroneous constant encountered
+ --> src/memory/board.rs
+  |
+  |         Self::CONNECTION_COUNT,
+  |         ^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory/board.rs
+  |
+  |     const CONNECTIONS: &'static [Connection<B>] = Merged::<B>::CONNECTIONS
+  |                                                   ^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |         let list = C::CONNECTIONS;
+  |                    ^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |         let _ = All::<C>::WIRING;
+  |                 ^^^^^^^^^^^^^^^^
+
+note: the above error was encountered while instantiating `fn sim::memory::Bus::<Crowded>::new`
+  --> tests/compile/fail/board_of_too_many_connections.rs:49:13
+   |
+49 |     let _ = Bus::<Crowded>::new(Pair { line: Outputs::new([Digital::LOW]), seen: Input::new(Digital::LOW) });
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |     C::CONNECTIONS.iter().all(|connection| {
+  |     ^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |     let list = C::CONNECTIONS.iter();
+  |                ^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |         match C::CONNECTIONS.len() {
+  |               ^^^^^^^^^^^^^^
+...
+  |     const DELIVER_EVERY: DeliverEvery<C> = by_words!(deliver_every);
+  |                                            ------------------------ in this macro invocation
+  |
+  = note: this note originates in the macro `by_words` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |             (All::<C>::DELIVER_EVERY)((&mut self.state, region, &mut self.agenda), self.now);
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^

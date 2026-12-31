@@ -6,15 +6,15 @@
 use core::num::NonZeroU32;
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, Master, MemoryView, Model,
-    Shape, Step, Target, Transfer, View, Width,
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, Consumer, Master, MemoryView, Model,
+    ModelId, Producer, Shape, Step, Target, Transfer, View, Width,
 };
-use sim::signal::{Change, Input, Level, Output};
+use sim::signal::{Change, Digital, Input, Level, Outputs};
 use sim::time::{Clock, Freq, Instant, SimDuration};
 use sim_arch_armv8m::Fpu;
 use sim_engine::Translator;
 use sim_model_bench::memory::{Flash as Rom, Ram};
-use sim_model_cortex_m::{CortexM, CortexMChip, Interrupt, Line, Lines};
+use sim_model_cortex_m::{CortexM, CortexMChip, Line, Lines};
 use sim_test_support::allocations;
 
 use crate::agenda::{imm, mov32, str};
@@ -66,12 +66,12 @@ struct Toy {
     wakes: u32,
     first: bool,
     rounds: u32,
-    lines: [Output<Level>; 3],
-    go: Output<Level>,
-    armed: Input<Level>,
+    master: Outputs<Digital, 1>,
+    horn: Outputs<Digital, 2>,
+    tick: Outputs<Digital, 2>,
+    armed: Input<Digital>,
     core: Lines,
-    faster: Output<Clock>,
-    clock: Input<Clock>,
+    clock: Input<Digital>,
 }
 
 /// But for the rounds, which differ between slicings.
@@ -82,8 +82,8 @@ impl PartialEq for Toy {
                 by, wakes, first, ..
             } = *toy;
             (
-                (by, wakes, first, toy.lines, toy.go, toy.armed),
-                (toy.core.clone(), toy.faster, toy.clock),
+                (by, wakes, first, toy.armed, toy.core.clone(), toy.clock),
+                (toy.master.clone(), toy.horn.clone(), toy.tick.clone()),
             )
         };
         of(self) == of(other)
@@ -124,12 +124,12 @@ impl MemoryView for Regs {
 /// An access of the horn's register `register`.
 fn horn(toy: &mut Toy, register: u32) -> Result<(), BusFault> {
     match register {
-        LOWER => toy.lines[1].set(Level::Low),
+        LOWER => toy.horn.set(RAISED, Digital::LOW),
         ARM => {
-            let level = toy.go.value();
-            toy.go.set(!level);
+            let high = toy.horn.values()[GO] == Digital::HIGH;
+            toy.horn.set(GO, Level::from(!high).into());
         }
-        _ => toy.lines[1].set(Level::High),
+        _ => toy.horn.set(RAISED, Digital::HIGH),
     }
     if register == REFUSED {
         return Err(BusFault::new());
@@ -157,7 +157,7 @@ fn wake(toy: &mut Toy, view: &mut View<'_>, at: Instant) -> Option<Step> {
         By::RefusedRead => Some(Step::Read(word(HORN + REFUSED))),
         By::ModelBetween => Some(Step::Write(word(HORN + ARM), 1)),
         By::Wake => {
-            toy.lines[0].set(Level::High);
+            toy.master.set(0, Digital::HIGH);
             None
         }
         By::Nobody | By::Answer | By::Model => plain,
@@ -169,7 +169,7 @@ fn answer(toy: &mut Toy, _: &mut View<'_>, _: Instant, _: Result<u32, BusFault>)
     let first = core::mem::take(&mut toy.first) && toy.wakes.is_multiple_of(3);
     match toy.by {
         By::Answer if first => {
-            toy.lines[0].set(Level::High);
+            toy.master.set(0, Digital::HIGH);
             None
         }
         By::ModelBetween if first => Some(Step::Write(word(RAM + 0x40), 1)),
@@ -180,16 +180,16 @@ fn answer(toy: &mut Toy, _: &mut View<'_>, _: Instant, _: Result<u32, BusFault>)
 /// The model's wake-up: its line, or the core's clock.
 fn tick(toy: &mut Toy, _: &mut View<'_>, _: Instant) {
     if toy.by == By::AfterClock {
-        toy.faster.set(mhz(80));
+        toy.tick.set(FASTER, mhz(80));
     } else {
-        toy.lines[2].set(Level::High);
+        toy.tick.set(TICKED, Digital::HIGH);
     }
 }
 
 /// The clock of `mhz` MHz, edge 0 at instant 0.
-fn mhz(mhz: u64) -> Clock {
+fn mhz(mhz: u64) -> Digital {
     let freq = Freq::from_hz(mhz * 1_000_000).expect("a frequency");
-    Clock::new(freq, Instant::from_ps(0))
+    Digital::clock(Clock::new(freq, Instant::from_ps(0)))
 }
 
 /// The target of the registers at `base`.
@@ -233,20 +233,17 @@ impl<const COUNTED: bool> Chip for Board<COUNTED> {
         regs(TICK),
     ];
     const CONNECTIONS: &'static [Connection<Self>] = if COUNTED {
-        &[Connection::of::<Line<LineOf<1>>>()]
+        &[Connection::of::<Horn, RAISED, Line<1>>()]
     } else {
         &[
-            Connection::of::<Line<LineOf<0>>>(),
-            Connection::of::<Line<LineOf<1>>>(),
-            Connection::of::<Go>(),
-            Connection::of::<Line<LineOf<2>>>(),
-            Connection::of::<Faster>(),
+            Connection::of::<Device, 0, Line<0>>(),
+            Connection::of::<Horn, RAISED, Line<1>>(),
+            Connection::of::<Horn, GO, Go>(),
+            Connection::of::<Tick, TICKED, Line<2>>(),
+            Connection::of::<Tick, FASTER, Faster>(),
         ]
     };
-    const MODELS: &'static [Model<Toy>] = &[Model {
-        target: TICK,
-        wake: tick,
-    }];
+    const MODELS: &'static [Model<Toy>] = &[Model::at(&[TICK], tick)];
     const MASTERS: &'static [Master<Toy>] = &[Master {
         target: DEVICE,
         wake,
@@ -256,7 +253,7 @@ impl<const COUNTED: bool> Chip for Board<COUNTED> {
 
 impl<const COUNTED: bool> CortexMChip for Board<COUNTED> {
     const FPU: Fpu = Fpu::NONE;
-    const CLOCK: fn(&Toy) -> &Input<Clock> = |toy| &toy.clock;
+    const CLOCK: fn(&Toy) -> &Input<Digital> = |toy| &toy.clock;
     const INTERRUPTS: u16 = 3;
     // The loop asks it once a round.
     const LINES: Option<fn(&mut Toy) -> &mut Lines> = Some(|toy| {
@@ -265,36 +262,57 @@ impl<const COUNTED: bool> CortexMChip for Board<COUNTED> {
     });
 }
 
-/// The line of the master's target, of the horn, and of the model's, each into the interrupt of its number.
-struct LineOf<const N: usize>;
+/// The lines of the outputs.
+const RAISED: usize = 0;
+const GO: usize = 1;
+const TICKED: usize = 0;
+const FASTER: usize = 1;
 
-impl<const N: usize, const COUNTED: bool> Interrupt<Board<COUNTED>> for LineOf<N> {
-    const NUMBER: u16 = [0, 1, 2][N];
-    const FROM: Option<u32> = Some([DEVICE, HORN, TICK][N]);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.lines[N];
+/// The master's output, its interrupt line.
+struct Device;
+
+impl<const COUNTED: bool> Producer<Board<COUNTED>> for Device {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(DEVICE));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.master;
+}
+
+/// The horn's outputs: its interrupt line, and its word to the model.
+struct Horn;
+
+impl<const COUNTED: bool> Producer<Board<COUNTED>> for Horn {
+    type Outputs = Outputs<Digital, 2>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(HORN));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.horn;
+}
+
+/// The model's outputs: its interrupt line, and the core's clock.
+struct Tick;
+
+impl<const COUNTED: bool> Producer<Board<COUNTED>> for Tick {
+    type Outputs = Outputs<Digital, 2>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(TICK));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.tick;
 }
 
 /// The horn's word: the model wakes at that instant.
 struct Go;
 
-impl<const COUNTED: bool> Connect<Board<COUNTED>> for Go {
-    type Value = Level;
-    const FROM: Option<u32> = Some(HORN);
-    const TO: Option<u32> = Some(TICK);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.go;
-    const INPUT: fn(&mut Toy) -> &mut Input<Level> = |toy| &mut toy.armed;
-    const REACTION: fn(&mut Toy, &mut View<'_>, Change<Level>) =
+impl<const COUNTED: bool> Consumer<Board<COUNTED>> for Go {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(TICK));
+    const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.armed;
+    const REACTION: fn(&mut Toy, &mut View<'_>, Change<Digital>) =
         |_, view, change| view.wake_at(Some(change.at));
 }
 
 /// The model's clock into the core's.
 struct Faster;
 
-impl<const COUNTED: bool> Connect<Board<COUNTED>> for Faster {
-    type Value = Clock;
-    const FROM: Option<u32> = Some(TICK);
-    const OUTPUT: fn(&Toy) -> &Output<Clock> = |toy| &toy.faster;
-    const INPUT: fn(&mut Toy) -> &mut Input<Clock> = |toy| &mut toy.clock;
+impl<const COUNTED: bool> Consumer<Board<COUNTED>> for Faster {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = None;
+    const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.clock;
 }
 
 /// The cycle of the store that starts the master, with nothing before it: five words in r1, r2, and r4 to r6, 10
@@ -310,7 +328,6 @@ fn machine<const COUNTED: bool>(
     sleep: &[u16],
     isr: &[u16],
 ) -> CortexM<Board<COUNTED>> {
-    let low = || Output::new(Level::Low);
     let mut bus = Bus::<Board<COUNTED>>::new(Toy {
         flash: Rom,
         ram: Ram,
@@ -318,11 +335,11 @@ fn machine<const COUNTED: bool>(
         wakes: 0,
         first: false,
         rounds: 0,
-        lines: [low(), low(), low()],
-        go: low(),
-        armed: Input::new(Level::Low),
+        master: Outputs::new([Digital::LOW]),
+        horn: Outputs::new([Digital::LOW; 2]),
+        tick: Outputs::new([Digital::LOW, mhz(160)]),
+        armed: Input::new(Digital::LOW),
         core: Lines::new(),
-        faster: Output::new(mhz(160)),
         clock: clock(),
     });
     let mut code = [
@@ -451,7 +468,7 @@ fn a_line_that_basepri_masks_leaves_the_core_asleep() {
     let started = START + 2 + 2 + 1 + 2;
     let wakes = u32::try_from((2_000 - started - 1) / 16 + 1).expect("few wake-ups");
     assert_eq!(core.bus().state().wakes, wakes);
-    assert_eq!(core.bus().state().lines[1].value(), Level::High);
+    assert_eq!(core.bus().state().horn.values()[RAISED], Digital::HIGH);
 }
 
 /// A clock that ends while the core sleeps leaves the chip's time to the master: after the last of 40 rises the core
@@ -553,5 +570,5 @@ fn a_sleep_beside_a_master_and_a_quick_delivery_allocate_nothing() {
     });
     assert_eq!(counted, 0);
     assert!(core.bus().state().wakes > before + 2_000);
-    assert_eq!(core.bus().state().lines[1].value(), Level::Low);
+    assert_eq!(core.bus().state().horn.values()[RAISED], Digital::LOW);
 }

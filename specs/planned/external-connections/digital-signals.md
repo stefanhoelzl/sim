@@ -153,7 +153,8 @@ Edits of existing tests, types and calls apart, in the oracle paths, `crates/sim
   target. Built, a wake-up that changes the clock costs 1 332 in all, against 1 249 before; the human accepted 1 376
   (2026-12-30), before the last fixes.
 - **An interrupt line's change** cost 325 against 188, and no benchmark has one: the author measured the
-  spike's toys `core-line` and `core-clock`. Built, a wake-up that moves a line costs 1 398, against 1 237 before.
+  spike's toys `core-line` and `core-clock`. Built, a wake-up that moves a line costs 1 398, against 1 237 before; the
+  human accepted this (2026-12-31).
 - **Outputs of two types in one model**, as the GPIO model's, need two producers of one base: feature 4 adds this.
   Until then the wiring takes one producer per base, which `Bus::new` checks in a debug build.
 - **`Lines`** holds 480 inputs of 208 bytes, about 100 KB: once per core, not on a hot path.

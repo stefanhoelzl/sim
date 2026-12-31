@@ -1,0 +1,49 @@
+error[E0080]: evaluation panicked: a board has at most 512 models, its chip's among them
+ --> $RUST/core/src/panic.rs
+  |
+  |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim::memory::board::Merged::<Crowded>::MODEL_COUNT` failed here
+  |
+ ::: src/memory/board.rs
+  |
+  | /         assert!(
+  | |             chip + own.len() <= MAX_TARGETS,
+  | |             "a board has at most 512 models, its chip's among them"
+  | |         );
+  | |_________- in this macro invocation
+
+note: erroneous constant encountered
+ --> src/memory/board.rs
+  |
+  |         Self::MODEL_COUNT,
+  |         ^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory/board.rs
+  |
+  |         Merged::<B>::MODELS.split_at(Merged::<B>::MODEL_COUNT).0;
+  |         ^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |             agenda: Agenda::new(C::MODELS.len() + C::MASTERS.len(), Table::of::<C>()),
+  |                                 ^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |         let models = C::MODELS;
+  |                      ^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |         let _ = All::<C>::MODELS;
+  |                 ^^^^^^^^^^^^^^^^
+
+note: the above error was encountered while instantiating `fn sim::memory::Bus::<Crowded>::new`
+  --> tests/compile/fail/board_of_too_many_models.rs:29:13
+   |
+29 |     let _ = Bus::<Crowded>::new(());
+   |             ^^^^^^^^^^^^^^^^^^^^^^^

@@ -9,15 +9,15 @@ use core::ops::RangeInclusive;
 
 use sim::Translate as _;
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connection, MemoryView, Producer, Shape, Target,
-    Transfer, View, Width,
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, MemoryView, ModelId, Producer, Shape,
+    Target, Transfer, View, Width,
 };
 use sim::signal::{Digital, Input, Level, Outputs};
 use sim::time::{Clock, CycleCount, Freq, Instant};
 use sim_arch_armv8m::{Armv8m, Armv8mState, ExecutionState, Fpu, Stop};
 use sim_engine::Translator;
 use sim_model_bench::memory::{Flash, Ram};
-use sim_model_cortex_m::{CortexM, CortexMChip, CortexMConfig, Interrupt, Line, Lines};
+use sim_model_cortex_m::{CortexM, CortexMChip, CortexMConfig, Line, Lines};
 use sim_vectors_format::layout::{CODE, CODE_SIZE, DATA, DATA_SIZE, STACK, STACK_SIZE};
 use sim_vectors_format::programs::{
     BFAR, CFSR, CPACR, End, FPCCR, ICSR, LINE, Outcome, SYST_CSR, SYSTEM, start,
@@ -104,17 +104,8 @@ struct FromTim6;
 
 impl Producer<Windows> for FromTim6 {
     type Outputs = Outputs<Digital, 1>;
-    const BASE: Option<u32> = Some(TIM6);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(TIM6));
     const OUTPUTS: fn(&mut Windows) -> &mut Self::Outputs = |w| &mut w.tim6.line;
-}
-
-/// The line of interrupt 49, TIM6's.
-struct Tim6Line;
-
-impl Interrupt<Windows> for Tim6Line {
-    const NUMBER: u16 = 49;
-    type From = FromTim6;
-    const LINE: usize = 0;
 }
 
 /// The windows as a chip's state, with TIM6 and the core's clock and lines: the code window a flash, since the board's
@@ -157,7 +148,7 @@ impl Chip for Windows {
             write: |w, view, access, value| sim::memory::write(&mut w.tim6, view, access, value),
         },
     ];
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line<Tim6Line>>()];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<FromTim6, 0, Line<49>>()];
 }
 
 impl CortexMChip for Windows {

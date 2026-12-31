@@ -1,11 +1,12 @@
 //! The delivery's own tests, which reach the bus's region and the wiring's helpers: every answer of a target with
 //! connections, an access and a drive over a region shorter than the layout (`region-is-the-layout`), and the helpers
-//! the compiler runs on a chip's list.
+//! the compiler runs on a chip's list and on a board's.
 
+use super::board::{ROW, joined, sorted};
 use super::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, NO_CONNECTION,
-    Producer, Shape, Target, TargetId, Transfer, View, Width, Wiring, extended, index_of, placed,
-    rank_of,
+    Access, Board, Bus, BusFault, CallbackRange, Chip, Connection, Consumer, Ids, MAX_CONNECTIONS,
+    MAX_TARGETS, MemoryView, Model, ModelId, NO_CONNECTION, Producer, Shape, Target, TargetId,
+    Transfer, View, Width, Wiring, extended, index_of, placed, rank_of,
 };
 use crate::signal::{Change, Digital, Input, Level, Outputs};
 use crate::time::Instant;
@@ -35,7 +36,7 @@ impl MemoryView for Lever {
     fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
         self.line.set(
             0,
-            (!self.line.values()[0].level_from(access.instant())).into(),
+            (!self.line.values()[0].level_from(access.instant().into())).into(),
         );
         if access.offset() == 4 {
             return Err(BusFault::new());
@@ -90,7 +91,7 @@ impl MemoryView for Lamp {
     }
 }
 
-/// The rig's state: the lever, the lamp, and a tap of the lever's line with no target.
+/// The rig's state: the lever, the lamp, and a tap of the lever's line with no model.
 #[derive(Clone, Debug, PartialEq)]
 struct Rig {
     lever: Lever,
@@ -101,20 +102,18 @@ struct Rig {
 /// The lever's outputs: its line.
 struct FromLever;
 
-impl Producer<RigChip> for FromLever {
+impl<C: Chip<State = Rig>> Producer<C> for FromLever {
     type Outputs = Outputs<Digital, 1>;
-    const BASE: Option<u32> = Some(LEVER);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(LEVER));
     const OUTPUTS: fn(&mut Rig) -> &mut Self::Outputs = |r| &mut r.lever.line;
 }
 
 /// The lever's line into the lamp, whose reaction counts in its word.
 struct ToLamp;
 
-impl Connect<RigChip> for ToLamp {
+impl Consumer<RigChip> for ToLamp {
     type Value = Digital;
-    type From = FromLever;
-    const LINE: usize = 0;
-    const TO: Option<u32> = Some(LAMP);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(LAMP));
     const INPUT: fn(&mut Rig) -> &mut Input<Digital> = |r| &mut r.lamp.line;
     const REACTION: fn(&mut Rig, &mut View<'_>, Change<Digital>) = |r, view, _| {
         r.lamp.count += 1;
@@ -122,13 +121,12 @@ impl Connect<RigChip> for ToLamp {
     };
 }
 
-/// The lever's line into the tap, a consumer with no target.
+/// The lever's line into the tap, a consumer with no model.
 struct ToTap;
 
-impl Connect<RigChip> for ToTap {
+impl Consumer<RigChip> for ToTap {
     type Value = Digital;
-    type From = FromLever;
-    const LINE: usize = 0;
+    const MODEL: Option<ModelId> = None;
     const INPUT: fn(&mut Rig) -> &mut Input<Digital> = |r| &mut r.tap;
 }
 
@@ -155,8 +153,10 @@ impl Chip for RigChip {
             },
         },
     ];
-    const CONNECTIONS: &'static [Connection<Self>] =
-        &[Connection::of::<ToLamp>(), Connection::of::<ToTap>()];
+    const CONNECTIONS: &'static [Connection<Self>] = &[
+        Connection::of::<FromLever, 0, ToLamp>(),
+        Connection::of::<FromLever, 0, ToTap>(),
+    ];
 }
 
 /// The rig's bus at reset.
@@ -274,16 +274,16 @@ fn the_wiring_s_helpers_find_rank_and_extend() {
     );
     assert_eq!((extended((0, 0), 3), extended((1, 3), 3)), ((3, 4), (1, 4)));
     assert_eq!(
-        [None, Some(LAMP), Some(0x300)].map(|from| rank_of(targets, from)),
+        [None, Some(LAMP), Some(0x300)].map(|base| rank_of::<RigChip>(base.map(ModelId::Target))),
         [0, 2, usize::MAX]
     );
     assert_eq!(
-        [None, Some(LAMP), Some(0x300)].map(|to| placed(targets, to)),
+        [None, Some(LAMP), Some(0x300)].map(|base| placed::<RigChip>(base.map(ModelId::Target))),
         [true, true, false]
     );
     let (lamp, tap) = (
-        Connection::<RigChip>::of::<ToLamp>(),
-        Connection::<RigChip>::of::<ToTap>(),
+        Connection::<RigChip>::of::<FromLever, 0, ToLamp>(),
+        Connection::<RigChip>::of::<FromLever, 0, ToTap>(),
     );
     assert_eq!(
         (lamp.consumer, tap.consumer),
@@ -296,7 +296,182 @@ fn the_wiring_s_helpers_find_rank_and_extend() {
     let copy = lamp.clone();
     assert_eq!(
         format!("{copy:?}"),
-        "Connection { from: Some(256), to: Some(512), .. }"
+        "Connection { from: Some(Target(256)), to: Some(Target(512)), .. }"
+    );
+}
+
+/// A chip of `T` targets, `M` models, at most as many, and `C` connections of host code's into the core, each entry
+/// with its own index: a target and its model by their base, a connection by its line.
+struct Long<const T: usize, const M: usize, const C: usize>;
+
+/// The step between the bases of a [`Long`] chip's targets.
+const STEP: u32 = 0x10;
+
+/// The bases of a [`Long`] chip's targets.
+const BASES: &[u32; MAX_TARGETS] = &{
+    let mut bases = [0; MAX_TARGETS];
+    let mut k = 1;
+    while k < bases.len() {
+        bases[k] = bases[k - 1] + STEP;
+        k += 1;
+    }
+    bases
+};
+
+/// The wake-up of a [`Long`] chip's models.
+fn idle(_: &mut Rig, _: &mut View<'_>, _: Instant) {}
+
+impl<const T: usize, const M: usize, const C: usize> Chip for Long<T, M, C> {
+    type State = Rig;
+    const TARGETS: &'static [Target<Rig>] = &{
+        let mut all = [RigChip::TARGETS[0]; T];
+        let mut k = 0;
+        while k < T {
+            all[k].base = BASES[k];
+            k += 1;
+        }
+        all
+    };
+    const MODELS: &'static [Model<Rig>] = &{
+        let mut all = [Model::at(&[], idle); M];
+        let mut k = 0;
+        while k < M {
+            all[k] = Model::at(BASES.split_at(k).1.split_at(1).0, idle);
+            k += 1;
+        }
+        all
+    };
+    const CONNECTIONS: &'static [Connection<Self>] = &{
+        let of = RigChip::CONNECTIONS[1];
+        let mut all = [Connection {
+            from: None,
+            line: 0,
+            rank: 0,
+            to: None,
+            consumer: of.consumer,
+            owner: of.owner,
+            commit: of.commit,
+            marks: of.marks,
+            react: of.react,
+            input: of.input,
+        }; C];
+        let mut k = 0;
+        while k < C {
+            all[k].line = k;
+            k += 1;
+        }
+        all
+    };
+}
+
+/// A [`Long`] chip on a board that adds nothing.
+struct OnBoard<const T: usize, const M: usize, const C: usize>;
+
+impl<const T: usize, const M: usize, const C: usize> Board for OnBoard<T, M, C> {
+    type Chip = Long<T, M, C>;
+    type State = Rig;
+    const MODELS: &'static [Model<Rig>] = &[];
+    const CONNECTIONS: &'static [Connection<Self>] = &[];
+
+    fn chip(state: &Rig) -> &Rig {
+        state
+    }
+
+    fn chip_mut(state: &mut Rig) -> &mut Rig {
+        state
+    }
+}
+
+impl<const T: usize, const M: usize, const C: usize> OnBoard<T, M, C> {
+    /// The base of each target, that of each model's target, and the line of each connection in the board's lists as a
+    /// chip's, read by the compiler, so that no entry's functions are built.
+    const READ: ([u32; T], [u32; M], [usize; C]) = {
+        let (targets, models, connections) = (
+            <Self as Chip>::TARGETS,
+            <Self as Chip>::MODELS,
+            <Self as Chip>::CONNECTIONS,
+        );
+        assert!(targets.len() == T && models.len() == M && connections.len() == C);
+        let mut read = ([0; T], [0; M], [0; C]);
+        let mut k = 0;
+        while k < T {
+            read.0[k] = targets[k].base;
+            k += 1;
+        }
+        let mut k = 0;
+        while k < M {
+            if let Ids::Targets(bases) = models[k].ids {
+                read.1[k] = bases[0];
+            }
+            k += 1;
+        }
+        let mut k = 0;
+        while k < C {
+            read.2[k] = connections[k].line;
+            k += 1;
+        }
+        read
+    };
+
+    /// Each entry of the board's lists is the chip's at its index.
+    fn check() {
+        let (targets, models, connections) = &Self::READ;
+        assert_eq!(targets[..], BASES[..T]);
+        assert_eq!(models[..], BASES[..M]);
+        assert!(connections.iter().copied().eq(0..C), "{connections:?}");
+    }
+}
+
+/// A chip's lists on a board keep each entry at its index, at the edges of the sizes the board's arrays come in and at
+/// the bounds.
+#[test]
+fn a_chip_s_lists_on_a_board_keep_each_entry_s_index() {
+    OnBoard::<0, 0, 0>::check();
+    OnBoard::<1, 1, 1>::check();
+    OnBoard::<17, 16, 64>::check();
+    OnBoard::<64, 17, 65>::check();
+    OnBoard::<65, 64, 16>::check();
+    OnBoard::<256, 65, 17>::check();
+    OnBoard::<257, 256, 257>::check();
+    OnBoard::<258, 257, 256>::check();
+    OnBoard::<MAX_TARGETS, MAX_TARGETS, MAX_CONNECTIONS>::check();
+    // The board gives the chip's state, and its models' wake-up does nothing.
+    let mut rig = rig().state().clone();
+    idle(&mut rig, &mut View::of(&mut []), Instant::from_ps(0));
+    let same = OnBoard::<1, 1, 1>::chip_mut(&mut rig).clone();
+    assert_eq!(OnBoard::<1, 1, 1>::chip(&rig), &same);
+}
+
+/// A board's list as the compiler joins it: the chip's two entries, then the board's three, and copies of the first
+/// behind them; the board's alone; and a chip's entries past its first row.
+#[test]
+fn a_board_s_list_is_the_chip_s_then_its_own() {
+    let (mut row, none) = ([None; ROW], [None; ROW]);
+    [row[0], row[1]] = [Some(7), Some(8)];
+    assert_eq!(
+        joined(&[&row, &none], &[1, 2, 3], 5),
+        [7, 8, 1, 2, 3, 7, 7, 7]
+    );
+    assert_eq!(
+        joined(&[&none, &none], &[1, 2, 3], 3),
+        [1, 2, 3, 1, 1, 1, 1, 1]
+    );
+    let mut full = [Some(4); ROW];
+    full[ROW - 1] = Some(5);
+    let list: [_; ROW + 3] = joined(&[&full, &row], &[9], ROW + 3);
+    assert_eq!(list[ROW - 2..], [4, 5, 7, 8, 9]);
+}
+
+/// A board's connections as the compiler sorts them, by their producers' ranks, those of one rank in the order they
+/// came; the entry past the count stays.
+#[test]
+fn a_board_s_connections_are_sorted_by_producer() {
+    let lamp = Connection::<RigChip>::of::<FromLever, 0, ToLamp>();
+    let list = [(3, 0), (3, 1), (1024, 2), (0, 3), (3, 4), (2, 5), (1, 6)]
+        .map(|(rank, line)| Connection { line, rank, ..lamp });
+    assert_eq!(
+        sorted(list, 6).map(|connection| (connection.rank, connection.line)),
+        [(0, 3), (2, 5), (3, 0), (3, 1), (3, 4), (1024, 2), (1, 6)]
     );
 }
 
@@ -305,7 +480,7 @@ fn the_wiring_s_helpers_find_rank_and_extend() {
 /// chained in the list's order. A target after it with no connection has no word.
 #[test]
 fn the_wiring_s_marks_hold_each_line_s_connections() {
-    let lamp = Connection::<RigChip>::of::<ToLamp>();
+    let lamp = Connection::<RigChip>::of::<FromLever, 0, ToLamp>();
     let list = [130, 3, 130, 1, 3].map(|line| Connection { line, ..lamp });
     let mut wiring = Wiring::EMPTY;
     wiring.from[0] = (0, 5);
@@ -345,12 +520,14 @@ struct BareChip;
 /// The bare lever's line into the lamp, and into the tap, which makes its accesses end runs.
 struct BareLine<const TAP: bool>;
 
-impl<const TAP: bool> Connect<BareChip> for BareLine<TAP> {
-    type Value = Level;
-    const FROM: Option<u32> = Some(LEVER);
-    const TO: Option<u32> = if TAP { None } else { Some(LAMP) };
-    const OUTPUT: fn(&Rig) -> &Output<Level> = |r| &r.lever.line;
-    const INPUT: fn(&mut Rig) -> &mut Input<Level> = if TAP {
+impl<const TAP: bool> Consumer<BareChip> for BareLine<TAP> {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = if TAP {
+        None
+    } else {
+        Some(ModelId::Target(LAMP))
+    };
+    const INPUT: fn(&mut Rig) -> &mut Input<Digital> = if TAP {
         |r| &mut r.tap
     } else {
         |r| &mut r.lamp.line
@@ -387,15 +564,15 @@ impl Chip for BareChip {
             shape: Shape::of::<Bare>(),
             read: |_, view, access| super::read(&mut Bare, view, access),
             write: |r: &mut Rig, view, access, value| {
-                r.lever.line.set(Level::from(value != 0));
+                r.lever.line.set(0, Level::from(value != 0).into());
                 super::write(&mut Bare, view, access, value)
             },
         },
         RigChip::TARGETS[1],
     ];
     const CONNECTIONS: &'static [Connection<Self>] = &[
-        Connection::of::<BareLine<false>>(),
-        Connection::of::<BareLine<true>>(),
+        Connection::of::<FromLever, 0, BareLine<false>>(),
+        Connection::of::<FromLever, 0, BareLine<true>>(),
     ];
 }
 
@@ -406,9 +583,9 @@ fn a_producer_of_no_bytes_delivers_nothing_over_a_shorter_region() {
     let mut bus = Bus::<BareChip>::new(rig().state().clone());
     let inputs = |bus: &Bus<BareChip>| (bus.state().lamp.line.value(), bus.state().tap.value());
     assert_eq!(bus.write(word(LEVER), 1, ps(10)), Err(BusFault::new()));
-    assert_eq!(inputs(&bus), (Level::High, Level::High));
+    assert_eq!(inputs(&bus), (Digital::HIGH, Digital::HIGH));
     assert_eq!(bus.read(word(LEVER), ps(15)), Err(BusFault::new()));
     bus.region = Box::new([0; 3]);
     assert_eq!(bus.write(word(LEVER), 0, ps(20)), Err(BusFault::new()));
-    assert_eq!(inputs(&bus), (Level::High, Level::High));
+    assert_eq!(inputs(&bus), (Digital::HIGH, Digital::HIGH));
 }

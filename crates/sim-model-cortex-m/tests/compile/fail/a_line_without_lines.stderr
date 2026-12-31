@@ -2,33 +2,33 @@ error[E0080]: evaluation panicked: the chip names no interrupt lines
  --> src/lines.rs
   |
   |         C::LINES.expect("the chip names no interrupt lines")
-  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim_model_cortex_m::lines::Checked::<Wired, Last>::LINES` failed here
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim_model_cortex_m::lines::Checked::<Wired, 125>::LINES` failed here
 
 note: erroneous constant encountered
  --> src/lines.rs
   |
-  |         let _ = Checked::<C, T>::LINES;
+  |         let _ = Checked::<C, N>::LINES;
   |                 ^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> $WORKSPACE/crates/sim/src/memory.rs
   |
-  |                 W::LINE < <<W::From as Producer<C>>::Outputs as OutputSet>::LINES,
-  |                 ^^^^^^^
+  |                 placed::<C>(K::MODEL),
+  |                             ^^^^^^^^
 
 note: erroneous constant encountered
  --> $WORKSPACE/crates/sim/src/memory.rs
   |
   | /         const {
   | |             assert!(
-  | |                 W::LINE < <<W::From as Producer<C>>::Outputs as OutputSet>::LINES,
-  | |                 "a connection's LINE is a line of its producer's outputs"
+  | |                 placed::<C>(K::MODEL),
+  | |                 "a consumer's MODEL is the base of a target or the name of a model"
   | |             );
   | |         }
   | |_________^
 
 note: erroneous constant encountered
-  --> tests/compile/fail/a_line_without_lines.rs:40:54
+  --> tests/compile/fail/a_line_without_lines.rs:33:54
    |
-40 |     const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line<Last>>()];
-   |                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+33 |     const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Host, 0, Line<125>>()];
+   |                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

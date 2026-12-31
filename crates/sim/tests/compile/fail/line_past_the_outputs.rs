@@ -1,6 +1,6 @@
-// A connection's LINE is a line of its producer's outputs: line 2 of a producer of 2 doesn't compile
+// A connection's line is a line of its producer's outputs: line 2 of a producer of 2 doesn't compile
 // (specs/architecture/signals.md, "Decisions").
-use sim::memory::{Bus, Chip, Connect, Connection, Producer, Target};
+use sim::memory::{Bus, Chip, Connection, Consumer, ModelId, Producer, Target};
 use sim::signal::{Digital, Input, Outputs};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -12,15 +12,14 @@ struct Pair {
 struct Lines;
 impl Producer<Wired> for Lines {
     type Outputs = Outputs<Digital, 2>;
-    const BASE: Option<u32> = None;
+    const MODEL: Option<ModelId> = None;
     const OUTPUTS: fn(&mut Pair) -> &mut Self::Outputs = |p| &mut p.lines;
 }
 
-struct Third;
-impl Connect<Wired> for Third {
+struct Seen;
+impl Consumer<Wired> for Seen {
     type Value = Digital;
-    type From = Lines;
-    const LINE: usize = 2;
+    const MODEL: Option<ModelId> = None;
     const INPUT: fn(&mut Pair) -> &mut Input<Digital> = |p| &mut p.seen;
 }
 
@@ -28,7 +27,7 @@ struct Wired;
 impl Chip for Wired {
     type State = Pair;
     const TARGETS: &'static [Target<Pair>] = &[];
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Third>()];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Lines, 2, Seen>()];
 }
 
 fn main() {

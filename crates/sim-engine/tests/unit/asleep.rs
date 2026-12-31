@@ -4,10 +4,10 @@
 //! run's end to the instant they reached.
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Change, Chip, Connect, Connection, Master, MemoryView,
-    Shape, Step, Target, Transfer, View, Width,
+    Access, Bus, BusFault, CallbackRange, Change, Chip, Connection, Consumer, Master, MemoryView,
+    ModelId, Producer, Shape, Step, Target, Transfer, View, Width,
 };
-use sim::signal::{Input, Level, Output};
+use sim::signal::{Digital, Input, Outputs};
 use sim::time::{CycleCount, Instant, SimDuration};
 use sim::{CoreState, Execution, Translate as _};
 use sim_arch_armv8m::{Armv8m, Armv8mState, ExecutionState};
@@ -58,8 +58,8 @@ struct Toy {
     wakes: u32,
     rises: u32,
     to: u32,
-    line: Output<Level>,
-    core: Input<Level>,
+    line: Outputs<Digital, 1>,
+    core: Input<Digital>,
 }
 
 struct Regs;
@@ -109,7 +109,7 @@ impl Chip for Board {
             write: |_, view, access, value| sim::memory::write(&mut Regs, view, access, value),
         },
     ];
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<ToCore>()];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<FromStart, 0, ToCore>()];
     // Each 100 ps: a halfword written, and the line at its wake-up.
     const MASTERS: &'static [Master<Toy>] = &[Master {
         target: START,
@@ -117,7 +117,7 @@ impl Chip for Board {
             toy.wakes += 1;
             view.wake_at(Some(at + SimDuration::from_ps(100)));
             if toy.wakes == toy.rises {
-                toy.line.set(Level::High);
+                toy.line.set(0, Digital::HIGH);
             }
             Transfer::new(toy.to, Width::W16).map(|to| Step::Write(to, 0x2007))
         },
@@ -125,13 +125,21 @@ impl Chip for Board {
     }];
 }
 
+/// The start register's output, its line.
+struct FromStart;
+
+impl Producer<Board> for FromStart {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(START));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.line;
+}
+
 struct ToCore;
 
-impl Connect<Board> for ToCore {
-    type Value = Level;
-    const FROM: Option<u32> = Some(START);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.line;
-    const INPUT: fn(&mut Toy) -> &mut Input<Level> = |toy| &mut toy.core;
+impl Consumer<Board> for ToCore {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = None;
+    const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.core;
 }
 
 /// Where the master writes: the program's first instruction, or beside it.
@@ -155,8 +163,8 @@ fn machine(to: u32, rises: u32) -> Timed<Board> {
         wakes: 0,
         rises,
         to,
-        line: Output::new(Level::Low),
-        core: Input::new(Level::Low),
+        line: Outputs::new([Digital::LOW]),
+        core: Input::new(Digital::LOW),
     });
     let code = [0x2001, B_SELF].map(u16::to_le_bytes).concat();
     bus.view_mut(RAM).expect("the RAM has a view")[0x100..0x104].copy_from_slice(&code);

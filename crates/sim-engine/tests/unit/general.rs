@@ -8,8 +8,8 @@
 //! instruction.
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, Model, Producer,
-    Shape, Target, View, Width,
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, Consumer, MemoryView, Model, ModelId,
+    Producer, Shape, Target, View, Width,
 };
 use sim::signal::{Digital, Input, Level, Outputs};
 use sim::time::{Instant, SimDuration};
@@ -215,18 +215,16 @@ struct FromWired;
 
 impl Producer<FourChip> for FromWired {
     type Outputs = Outputs<Digital, 1>;
-    const BASE: Option<u32> = Some(WIRED);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(WIRED));
     const OUTPUTS: fn(&mut Four) -> &mut Self::Outputs = |f| &mut f.devices[2].line;
 }
 
 /// The wired device's line into the consuming one, with no reaction.
 struct Line;
 
-impl Connect<FourChip> for Line {
+impl Consumer<FourChip> for Line {
     type Value = Digital;
-    type From = FromWired;
-    const LINE: usize = 0;
-    const TO: Option<u32> = Some(CONSUMING);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(CONSUMING));
     const INPUT: fn(&mut Four) -> &mut Input<Digital> = |f| &mut f.devices[3].input;
 }
 
@@ -276,18 +274,12 @@ impl Chip for FourChip {
             },
         },
     ];
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line>()];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<FromWired, 0, Line>()];
     const MODELS: &'static [Model<Four>] = &[
-        Model {
-            target: WATCHED,
-            wake: |_, _, _: Instant| {},
-        },
-        Model {
-            target: EXEC,
-            wake: |_, view, _: Instant| {
-                let _ = view.store(2, Width::W16, 0x2307);
-            },
-        },
+        Model::at(&[WATCHED], |_, _, _: Instant| {}),
+        Model::at(&[EXEC], |_, view, _: Instant| {
+            let _ = view.store(2, Width::W16, 0x2307);
+        }),
     ];
 }
 
@@ -888,12 +880,9 @@ impl Chip for LoneChip {
             },
         },
     ];
-    const MODELS: &'static [Model<LoneState>] = &[Model {
-        target: EXEC,
-        wake: |_, view, _: Instant| {
-            let _ = view.store(2, Width::W16, 0x2307);
-        },
-    }];
+    const MODELS: &'static [Model<LoneState>] = &[Model::at(&[EXEC], |_, view, _: Instant| {
+        let _ = view.store(2, Width::W16, 0x2307);
+    })];
 }
 
 /// On a chip with a model and no connection, all code at [`EXEC`]: `NOP; MOVS r3, #1; CMP r6, #0; BEQ; BKPT` at 0,

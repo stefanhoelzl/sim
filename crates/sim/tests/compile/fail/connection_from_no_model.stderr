@@ -1,0 +1,32 @@
+error[E0080]: evaluation panicked: a producer's MODEL is the base of a target or the name of a model
+ --> $RUST/core/src/panic.rs
+  |
+  |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim::memory::Connection::<Wired>::of::<FromLine, 0, Seen>::{constant#1}` failed here
+  |
+ ::: src/memory.rs
+  |
+  | /             assert!(
+  | |                 rank != usize::MAX,
+  | |                 "a producer's MODEL is the base of a target or the name of a model"
+  | |             );
+  | |_____________- in this macro invocation
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |           let rank = const {
+  |  ____________________^
+  | |             let rank = rank_of::<C>(P::MODEL);
+  | |             assert!(
+  | |                 rank != usize::MAX,
+... |
+  | |             narrow(rank)
+  | |         };
+  | |_________^
+
+note: erroneous constant encountered
+  --> tests/compile/fail/connection_from_no_model.rs:31:54
+   |
+31 |     const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<FromLine, 0, Seen>()];
+   |                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

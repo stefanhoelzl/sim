@@ -23,9 +23,3 @@ note: the above error was encountered while instantiating `fn sim::memory::Bus::
    |
 15 |     let _ = Bus::<Crowded>::new(());
    |             ^^^^^^^^^^^^^^^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/memory.rs
-  |
-  |     let models = All::<C>::MODELS;
-  |                  ^^^^^^^^^^^^^^^^

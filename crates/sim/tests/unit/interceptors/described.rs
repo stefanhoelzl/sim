@@ -8,10 +8,10 @@
 //!   byte of the output, writes over it, and reads its head.
 
 use sim::memory::{
-    Access, Bus, BusFault, Bytes, Chip, Connect, Connection, Interceptor, Master, Model, Shape,
-    Step, Target, Transfer, TransferPlan, Transfers, View, WakeUntil, Width,
+    Access, Bus, BusFault, Bytes, Chip, Connection, Consumer, Interceptor, Master, Model, ModelId,
+    Producer, Shape, Step, Target, Transfer, TransferPlan, Transfers, View, WakeUntil, Width,
 };
-use sim::signal::{Change, Input, Level, Output};
+use sim::signal::{Change, Digital, Input, Outputs};
 use sim::time::{Instant, SimDuration};
 
 use super::toy::{self, Regs, at, every, flip, low, memory, plain, ps, word};
@@ -141,8 +141,8 @@ struct Toy {
     task: Task,
     /// What the model's wake-up stores, where it does.
     stores: Option<(u32, u32)>,
-    bell: Output<Level>,
-    rung: Input<Level>,
+    bell: Outputs<Digital, 1>,
+    rung: Input<Digital>,
     /// How long after its line the model wakes.
     delay: u32,
     log: Vec<(u64, u32)>,
@@ -166,15 +166,22 @@ impl Toy {
     }
 }
 
+/// The bell's output, its line.
+struct Bell;
+
+impl<const LISTED: bool, const FIRST: bool> Producer<Board<LISTED, FIRST>> for Bell {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(BELL));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.bell;
+}
+
 struct Rung;
 
-impl<const LISTED: bool, const FIRST: bool> Connect<Board<LISTED, FIRST>> for Rung {
-    type Value = Level;
-    const FROM: Option<u32> = Some(BELL);
-    const TO: Option<u32> = Some(WELL);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.bell;
-    const INPUT: fn(&mut Toy) -> &mut Input<Level> = |toy| &mut toy.rung;
-    const REACTION: fn(&mut Toy, &mut View<'_>, Change<Level>) = |toy, view, change| {
+impl<const LISTED: bool, const FIRST: bool> Consumer<Board<LISTED, FIRST>> for Rung {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(WELL));
+    const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.rung;
+    const REACTION: fn(&mut Toy, &mut View<'_>, Change<Digital>) = |toy, view, change| {
         view.wake_at(Some(change.at + SimDuration::from_ps(toy.delay.into())));
     };
 }
@@ -216,7 +223,7 @@ impl<const LISTED: bool, const FIRST: bool> Chip for Board<LISTED, FIRST> {
             read: |_, _, _| Ok(0),
             write: |toy, _, _, delay| {
                 toy.delay = delay;
-                flip(&mut toy.bell);
+                flip(&mut toy.bell, 0);
                 Ok(())
             },
         },
@@ -239,19 +246,16 @@ impl<const LISTED: bool, const FIRST: bool> Chip for Board<LISTED, FIRST> {
             },
         },
     ];
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Rung>()];
-    const MODELS: &'static [Model<Toy>] = &[Model {
-        target: WELL,
-        wake: |toy, view, now| {
-            let sum = (0..16).fold(0, |sum: u32, k| {
-                sum.rotate_left(5) ^ view.load(4 * k, Width::W32).expect("a word")
-            });
-            toy.log.push((now.as_ps(), sum));
-            if let Some((offset, value)) = toy.stores {
-                view.store(offset, Width::W32, value).expect("a word");
-            }
-        },
-    }];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Bell, 0, Rung>()];
+    const MODELS: &'static [Model<Toy>] = &[Model::at(&[WELL], |toy, view, now| {
+        let sum = (0..16).fold(0, |sum: u32, k| {
+            sum.rotate_left(5) ^ view.load(4 * k, Width::W32).expect("a word")
+        });
+        toy.log.push((now.as_ps(), sum));
+        if let Some((offset, value)) = toy.stores {
+            view.store(offset, Width::W32, value).expect("a word");
+        }
+    })];
     const MASTERS: &'static [Master<Toy>] = if FIRST {
         &[OTHERS, COPIES]
     } else {
@@ -280,7 +284,7 @@ fn board<const LISTED: bool, const FIRST: bool>(
         },
         task,
         stores,
-        bell: Output::new(Level::Low),
+        bell: Outputs::new([Digital::LOW]),
         rung: low(),
         delay: 0,
         log: vec![],

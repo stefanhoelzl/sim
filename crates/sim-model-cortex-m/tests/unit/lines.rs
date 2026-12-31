@@ -10,8 +10,8 @@
 use core::num::NonZeroU32;
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connection, MemoryView, Model, Producer, Shape,
-    Target, View,
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, MemoryView, Model, ModelId, Producer,
+    Shape, Target, View,
 };
 use sim::signal::{Digital, Input, Level, Outputs, Word};
 use sim::time::{Clock, CoreClock, CycleAt, CycleCount, Freq, Instant};
@@ -21,7 +21,7 @@ use sim_engine::__private::stats;
 use sim_engine::{Core, TrackedBus, Translator};
 use sim_model_bench::memory::Ram;
 use sim_model_cortex_m::__private::translator;
-use sim_model_cortex_m::{CortexM, CortexMChip, Interrupt, Line, Lines, costs};
+use sim_model_cortex_m::{CortexM, CortexMChip, Line, Lines, costs};
 use sim_test_support::allocations;
 
 use crate::agenda::{mov32, str};
@@ -183,41 +183,25 @@ fn wake(w: &mut Wired, view: &mut View<'_>, at: Instant) {
     }
 }
 
-/// The device's outputs, and the host's, a producer with no target.
+/// The device's outputs, and the host's, a producer with no model.
 struct Device;
 impl Producer<Wired> for Device {
     type Outputs = Outputs<Digital, 2>;
-    const BASE: Option<u32> = Some(DEVICE);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(DEVICE));
     const OUTPUTS: fn(&mut Wired) -> &mut Self::Outputs = |w| &mut w.device;
 }
 
 struct Host;
 impl Producer<Wired> for Host {
     type Outputs = Outputs<Digital, 1>;
-    const BASE: Option<u32> = None;
+    const MODEL: Option<ModelId> = None;
     const OUTPUTS: fn(&mut Wired) -> &mut Self::Outputs = |w| &mut w.host;
 }
 
-struct LineA;
-impl Interrupt<Wired> for LineA {
-    const NUMBER: u16 = 40;
-    type From = Device;
-    const LINE: usize = LINE_A;
-}
-
-struct LineB;
-impl Interrupt<Wired> for LineB {
-    const NUMBER: u16 = 5;
-    type From = Device;
-    const LINE: usize = LINE_B;
-}
-
-struct HostLine;
-impl Interrupt<Wired> for HostLine {
-    const NUMBER: u16 = 479;
-    type From = Host;
-    const LINE: usize = 0;
-}
+/// The interrupts of the device's lines, and of the host's.
+const NUMBER_A: u16 = 40;
+const NUMBER_B: u16 = 5;
+const NUMBER_HOST: u16 = 479;
 
 impl Chip for Wired {
     type State = Self;
@@ -242,14 +226,11 @@ impl Chip for Wired {
         },
     ];
     const CONNECTIONS: &'static [Connection<Self>] = &[
-        Connection::of::<Line<HostLine>>(),
-        Connection::of::<Line<LineA>>(),
-        Connection::of::<Line<LineB>>(),
+        Connection::of::<Host, 0, Line<NUMBER_HOST>>(),
+        Connection::of::<Device, LINE_A, Line<NUMBER_A>>(),
+        Connection::of::<Device, LINE_B, Line<NUMBER_B>>(),
     ];
-    const MODELS: &'static [Model<Self>] = &[Model {
-        target: DEVICE,
-        wake,
-    }];
+    const MODELS: &'static [Model<Self>] = &[Model::at(&[DEVICE], wake)];
 }
 
 impl CortexMChip for Wired {
@@ -262,7 +243,7 @@ impl CortexMChip for Wired {
 /// Each number has one connection (specs/architecture/interrupts.md, "Interrupt lines").
 #[test]
 fn no_two_lines_of_the_toy_chip_share_a_number() {
-    let mut numbers = [LineA::NUMBER, LineB::NUMBER, HostLine::NUMBER];
+    let mut numbers = [NUMBER_A, NUMBER_B, NUMBER_HOST];
     numbers.sort_unstable();
     assert!(numbers.windows(2).all(|pair| pair[0] < pair[1]));
     assert_eq!(numbers.len(), Wired::CONNECTIONS.len());

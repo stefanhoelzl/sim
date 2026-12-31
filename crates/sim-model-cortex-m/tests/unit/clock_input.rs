@@ -10,8 +10,8 @@
 use core::num::NonZeroU32;
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, Model, Producer,
-    Shape, Target, View,
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, Consumer, MemoryView, Model, ModelId,
+    Producer, Shape, Target, View,
 };
 use sim::signal::{Digital, Input, Level, Outputs, Word};
 use sim::time::{Clock, Freq, Instant};
@@ -138,7 +138,7 @@ struct Source;
 
 impl<C: Chip<State = Clocked>> Producer<C> for Source {
     type Outputs = Outputs<Digital, 1>;
-    const BASE: Option<u32> = None;
+    const MODEL: Option<ModelId> = None;
     const OUTPUTS: fn(&mut Clocked) -> &mut Self::Outputs = |c| &mut c.source;
 }
 
@@ -147,17 +147,16 @@ struct Device;
 
 impl<C: Chip<State = Clocked>> Producer<C> for Device {
     type Outputs = Outputs<Digital, 1>;
-    const BASE: Option<u32> = Some(DEVICE);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(DEVICE));
     const OUTPUTS: fn(&mut Clocked) -> &mut Self::Outputs = |c| &mut c.device;
 }
 
-/// Host code's clock source into the core's clock input: a producer with no target.
+/// Host code's clock source into the core's clock input: a producer with no model.
 struct HostClock;
 
-impl Connect<Hosted> for HostClock {
+impl Consumer<Hosted> for HostClock {
     type Value = Digital;
-    type From = Source;
-    const LINE: usize = 0;
+    const MODEL: Option<ModelId> = None;
     const INPUT: fn(&mut Clocked) -> &mut Input<Digital> = |c| &mut c.clock;
 }
 
@@ -167,7 +166,7 @@ struct Hosted;
 impl Chip for Hosted {
     type State = Clocked;
     const TARGETS: &'static [Target<Clocked>] = &TARGETS;
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<HostClock>()];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Source, 0, HostClock>()];
 }
 
 impl CortexMChip for Hosted {
@@ -176,7 +175,7 @@ impl CortexMChip for Hosted {
 }
 
 /// A read may change no bytes a fetch reads on the chip whose recorder, a producer with a read callback, backs no
-/// bytes, and whose one consumer, the core, has no target: no consumer backs bytes (`Bus::READS_CHANGE`).
+/// bytes, and whose one consumer, the core, has no model: no consumer backs bytes (`Bus::READS_CHANGE`).
 #[test]
 fn reads_change_no_code_where_no_consumer_backs_bytes() {
     const { assert!(!Bus::<Switched>::READS_CHANGE) };
@@ -185,10 +184,9 @@ fn reads_change_no_code_where_no_consumer_backs_bytes() {
 /// The recorder's clock into the core's clock input.
 struct DeviceClock;
 
-impl Connect<Switched> for DeviceClock {
+impl Consumer<Switched> for DeviceClock {
     type Value = Digital;
-    type From = Device;
-    const LINE: usize = 0;
+    const MODEL: Option<ModelId> = None;
     const INPUT: fn(&mut Clocked) -> &mut Input<Digital> = |c| &mut c.clock;
 }
 
@@ -198,7 +196,7 @@ struct Switched;
 impl Chip for Switched {
     type State = Clocked;
     const TARGETS: &'static [Target<Clocked>] = &TARGETS;
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<DeviceClock>()];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Device, 0, DeviceClock>()];
 }
 
 impl CortexMChip for Switched {
@@ -603,10 +601,9 @@ struct Armed<const AFTER: u64>;
 /// The recorder's clock into the core's clock input, on any chip.
 struct ArmedClock;
 
-impl<const AFTER: u64> Connect<Armed<AFTER>> for ArmedClock {
+impl<const AFTER: u64> Consumer<Armed<AFTER>> for ArmedClock {
     type Value = Digital;
-    type From = Device;
-    const LINE: usize = 0;
+    const MODEL: Option<ModelId> = None;
     const INPUT: fn(&mut Clocked) -> &mut Input<Digital> = |c| &mut c.clock;
 }
 
@@ -615,7 +612,7 @@ impl<const AFTER: u64> Chip for Armed<AFTER> {
     const TARGETS: &'static [Target<Clocked>] = &{
         let mut targets = targets();
         targets[2].write = |c, view, access, _| {
-            c.seen.push(access.instant());
+            c.seen.push(access.instant().into());
             if access.offset() == SWITCH {
                 let start = access.instant().as_ps() + AFTER;
                 view.wake_at(Some(Instant::from_ps(start)));
@@ -624,11 +621,10 @@ impl<const AFTER: u64> Chip for Armed<AFTER> {
         };
         targets
     };
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<ArmedClock>()];
-    const MODELS: &'static [Model<Clocked>] = &[Model {
-        target: Some(DEVICE),
-        wake: |c, _, _| c.device.set(0, Digital::clock(clock(SLOW, 0))),
-    }];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Device, 0, ArmedClock>()];
+    const MODELS: &'static [Model<Clocked>] = &[Model::at(&[DEVICE], |c, _, _| {
+        c.device.set(0, Digital::clock(clock(SLOW, 0)));
+    })];
 }
 
 impl<const AFTER: u64> CortexMChip for Armed<AFTER> {
@@ -660,10 +656,9 @@ struct Gated;
 /// The recorder's clock into the core's clock input.
 struct GatedClock;
 
-impl Connect<Gated> for GatedClock {
+impl Consumer<Gated> for GatedClock {
     type Value = Digital;
-    type From = Device;
-    const LINE: usize = 0;
+    const MODEL: Option<ModelId> = None;
     const INPUT: fn(&mut Clocked) -> &mut Input<Digital> = |c| &mut c.clock;
 }
 
@@ -671,7 +666,7 @@ impl Connect<Gated> for GatedClock {
 const GATED: [Target<Clocked>; 3] = {
     let mut targets = targets();
     targets[2].write = |c, view, access, _| {
-        c.seen.push(access.instant());
+        c.seen.push(access.instant().into());
         if access.offset() == SWITCH {
             c.device.set(0, Digital::LOW);
             let start = access.instant().as_ps() + 1_000_000;
@@ -685,11 +680,10 @@ const GATED: [Target<Clocked>; 3] = {
 impl Chip for Gated {
     type State = Clocked;
     const TARGETS: &'static [Target<Clocked>] = &GATED;
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<GatedClock>()];
-    const MODELS: &'static [Model<Clocked>] = &[Model {
-        target: Some(DEVICE),
-        wake: |c, _, _| c.device.set(0, Digital::clock(clock(SLOW, 0))),
-    }];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Device, 0, GatedClock>()];
+    const MODELS: &'static [Model<Clocked>] = &[Model::at(&[DEVICE], |c, _, _| {
+        c.device.set(0, Digital::clock(clock(SLOW, 0)));
+    })];
 }
 
 impl CortexMChip for Gated {

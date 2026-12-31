@@ -7,10 +7,11 @@
 //! SRAM's end, from [`END`] on, which has no route at all.
 
 use sim::memory::{Bus, Chip, Transfer, Width};
-use sim::signal::{Level, Output};
+use sim::signal::Digital;
 
 use super::{BENCH_PERIPHERALS, at, bus, read, write};
 use crate::BenchMachine;
+use crate::board::{dma, fifo};
 use crate::cpu_only::{SRAM, SRAM_SIZE};
 use crate::machine::{Refusing, Swapped};
 
@@ -78,9 +79,10 @@ pub(super) const fn descriptor(a: u32, words: [u32; 5]) -> [Op; 5] {
 pub(super) fn lines<C: Chip<State = BenchMachine>>(bus: &mut Bus<C>, c: u64) -> u32 {
     bus.wake(at(c));
     let board = &bus.state().board;
-    let bit = |(n, line): (u32, &Output<Level>)| u32::from(line.value() == Level::High) << n;
+    let bit = |(n, line): (u32, &Digital)| u32::from(*line == Digital::HIGH) << n;
+    let idle = &board.fifo.ends[1].outs.values()[fifo::IDLE_LINE];
     (0..)
-        .zip(board.dma.lines.iter().chain([&board.fifo.ends[1].idle]))
+        .zip(board.dma.outs.values()[dma::LINE0..].iter().chain([idle]))
         .map(bit)
         .sum()
 }

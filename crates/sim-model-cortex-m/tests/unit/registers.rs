@@ -91,10 +91,7 @@ impl Chip for Toy {
             },
         },
     ];
-    const MODELS: &'static [Model<Self>] = &[Model {
-        target: ALARM,
-        wake: |_, _, _| {},
-    }];
+    const MODELS: &'static [Model<Self>] = &[Model::at(&[ALARM], |_, _, _| {})];
 }
 
 /// A core of the toy chip after reset with `code` at [`ENTRY`] and `PendSV`'s handler `pend_sv`, r0 PENDSVSET, r1 ICSR,

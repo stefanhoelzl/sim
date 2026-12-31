@@ -4,10 +4,10 @@
 //! copies memory with no request. The instants are worked out by hand.
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, Master, MemoryView, Model,
-    Shape, Step, Target, Transfer, View, Width,
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, Consumer, Master, MemoryView, Model,
+    ModelId, Producer, Shape, Step, Target, Transfer, View, Width,
 };
-use sim::signal::{Change, Input, Level, Output};
+use sim::signal::{Change, Digital, Input, Level, Outputs};
 use sim::time::{Instant, SimDuration};
 use sim_test_support::allocations;
 
@@ -31,7 +31,7 @@ struct Channel {
 #[derive(Clone, Debug, PartialEq)]
 struct Dma {
     channels: [Channel; 3],
-    requests: [Input<Level>; 2],
+    requests: [Input<Digital>; 2],
     last: usize,
     slots: Vec<(u64, usize, char)>,
 }
@@ -43,7 +43,7 @@ struct Source {
     period: u32,
     held: u32,
     next: u32,
-    request: Output<Level>,
+    request: Outputs<Digital, 1>,
 }
 
 /// The chip's state, and the chip: the controller and its two sources.
@@ -86,8 +86,8 @@ impl Dma {
 
     /// A line changed at `at`: a rise arms the slot after it, but where the controller is due no later already: its
     /// wake-up there plans again.
-    fn on_request(view: &mut View<'_>, change: Change<Level>) {
-        if change.after == Level::High && view.wake().is_none() {
+    fn on_request(view: &mut View<'_>, change: Change<Digital>) {
+        if change.after == Digital::HIGH && view.wake().is_none() {
             view.wake_at(Some(after(change.at)));
         }
     }
@@ -183,7 +183,7 @@ impl MemoryView for Source {
             return Ok(0);
         }
         self.held -= 1;
-        self.request.set(Level::from(self.held > 0));
+        self.request.set(0, Level::from(self.held > 0).into());
         Ok(self.next - self.held)
     }
 
@@ -210,7 +210,7 @@ impl Source {
     /// An item arrives.
     fn wake(&mut self, view: &mut View<'_>, at: Instant) {
         (self.left, self.held, self.next) = (self.left - 1, self.held + 1, self.next + 1);
-        self.request.set(Level::High);
+        self.request.set(0, Digital::HIGH);
         let next = at + SimDuration::from_ps(u64::from(self.period));
         view.wake_at((self.left > 0).then_some(next));
     }
@@ -231,16 +231,23 @@ impl MemoryView for Ram {
     }
 }
 
+/// The output of source `N`, its request.
+struct Asks<const N: usize>;
+
+impl<const N: usize> Producer<Board> for Asks<N> {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(SOURCE[N]));
+    const OUTPUTS: fn(&mut Board) -> &mut Self::Outputs = |b| &mut b.sources[N].request;
+}
+
 /// The request line of source `N` into channel `N`.
 struct Request<const N: usize>;
 
-impl<const N: usize> Connect<Board> for Request<N> {
-    type Value = Level;
-    const FROM: Option<u32> = Some(SOURCE[N]);
-    const TO: Option<u32> = Some(DMA);
-    const OUTPUT: fn(&Board) -> &Output<Level> = |b| &b.sources[N].request;
-    const INPUT: fn(&mut Board) -> &mut Input<Level> = |b| &mut b.dma.requests[N];
-    const REACTION: fn(&mut Board, &mut View<'_>, Change<Level>) =
+impl<const N: usize> Consumer<Board> for Request<N> {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(DMA));
+    const INPUT: fn(&mut Board) -> &mut Input<Digital> = |b| &mut b.dma.requests[N];
+    const REACTION: fn(&mut Board, &mut View<'_>, Change<Digital>) =
         |_, view, change| Dma::on_request(view, change);
 }
 
@@ -254,10 +261,9 @@ impl<const N: usize> Placed<N> {
         read: |b, view, access| sim::memory::read(&mut b.sources[N], view, access),
         write: |b, view, access, value| sim::memory::write(&mut b.sources[N], view, access, value),
     };
-    const MODEL: Model<Board> = Model {
-        target: SOURCE[N],
-        wake: |b, view, at| b.sources[N].wake(view, at),
-    };
+    /// The bases of the model: a constant of its own, since `&[SOURCE[N]]` in the call is no `'static` one.
+    const BASES: &'static [u32] = &[SOURCE[N]];
+    const MODEL: Model<Board> = Model::at(Self::BASES, |b, view, at| b.sources[N].wake(view, at));
 }
 
 impl Chip for Board {
@@ -279,8 +285,8 @@ impl Chip for Board {
         },
     ];
     const CONNECTIONS: &'static [Connection<Self>] = &[
-        Connection::of::<Request<0>>(),
-        Connection::of::<Request<1>>(),
+        Connection::of::<Asks<0>, 0, Request<0>>(),
+        Connection::of::<Asks<1>, 0, Request<1>>(),
     ];
     const MODELS: &'static [Model<Self>] = &[Placed::<0>::MODEL, Placed::<1>::MODEL];
     const MASTERS: &'static [Master<Self>] = &[Master {
@@ -309,12 +315,12 @@ fn board() -> Bus<Board> {
         period: 0,
         held: 0,
         next: 0,
-        request: Output::new(Level::Low),
+        request: Outputs::new([Digital::LOW]),
     };
     let mut bus = Bus::<Board>::new(Board {
         dma: Dma {
             channels: [Channel::default(); 3],
-            requests: [Input::new(Level::Low); 2],
+            requests: [Input::new(Digital::LOW); 2],
             last: 0,
             slots: Vec::new(),
         },

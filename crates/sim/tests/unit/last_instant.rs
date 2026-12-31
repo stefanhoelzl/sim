@@ -57,10 +57,7 @@ impl Chip for Board {
         read: sim::memory::read,
         write: sim::memory::write,
     }];
-    const MODELS: &'static [Model<Alarm>] = &[Model {
-        target: 0,
-        wake: |alarm, _, at| alarm.woken.push(at),
-    }];
+    const MODELS: &'static [Model<Alarm>] = &[Model::at(&[0], |alarm, _, at| alarm.woken.push(at))];
 }
 
 /// What the view showed after the slot was set `ps` picoseconds before the last instant, the head then, and the instants

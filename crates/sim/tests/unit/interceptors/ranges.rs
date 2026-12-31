@@ -3,10 +3,11 @@
 
 use sim::Transfers;
 use sim::memory::{
-    Access, AddressRange, Bus, BusFault, Bytes, CallbackRange, Chip, Connect, Connection,
-    Interceptor, Master, MemoryView, Shape, Step, Target, Transfer, View, WakeUntil, Width,
+    Access, AddressRange, Bus, BusFault, Bytes, CallbackRange, Chip, Connection, Consumer,
+    Interceptor, Master, MemoryView, ModelId, Producer, Shape, Step, Target, Transfer, View,
+    WakeUntil, Width,
 };
-use sim::signal::{Input, Level, Output};
+use sim::signal::{Digital, Input, Outputs};
 use sim::time::{Instant, SimDuration};
 use sim_test_support::allocations;
 
@@ -47,9 +48,9 @@ struct Toy {
     stores: Vec<(u32, Width)>,
     loaded: Vec<Result<u32, BusFault>>,
     stored: Vec<Result<(), BusFault>>,
-    line: Output<Level>,
-    core: Input<Level>,
-    other: Input<Level>,
+    line: Outputs<Digital, 1>,
+    core: Input<Digital>,
+    other: Input<Digital>,
 }
 
 impl Toy {
@@ -60,7 +61,7 @@ impl Toy {
                 Act::Add(range) => view.intercept(range),
                 Act::Drop(range) => view.release(range),
                 Act::Make(step) => return Some(step),
-                Act::Line => flip(&mut self.line),
+                Act::Line => flip(&mut self.line, 0),
             }
         }
         None
@@ -125,22 +126,28 @@ const fn master(target: u32) -> Master<Toy> {
 
 /// The second master's line into the core, and into the first master, whose reaction adds a range.
 struct ToCore;
-struct ToMaster;
+/// The bare target's output, its line.
+struct FromBare;
 
-impl Connect<Board> for ToCore {
-    type Value = Level;
-    const FROM: Option<u32> = Some(BARE);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.line;
-    const INPUT: fn(&mut Toy) -> &mut Input<Level> = |toy| &mut toy.core;
+impl Producer<Board> for FromBare {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(BARE));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.line;
 }
 
-impl Connect<Board> for ToMaster {
-    type Value = Level;
-    const FROM: Option<u32> = Some(BARE);
-    const TO: Option<u32> = Some(DMA);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.line;
-    const INPUT: fn(&mut Toy) -> &mut Input<Level> = |toy| &mut toy.other;
-    const REACTION: fn(&mut Toy, &mut View<'_>, sim::signal::Change<Level>) =
+struct ToMaster;
+
+impl Consumer<Board> for ToCore {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = None;
+    const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.core;
+}
+
+impl Consumer<Board> for ToMaster {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(DMA));
+    const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.other;
+    const REACTION: fn(&mut Toy, &mut View<'_>, sim::signal::Change<Digital>) =
         |toy, view, _| toy.adds.iter().for_each(|&range| view.intercept(range));
 }
 
@@ -162,8 +169,10 @@ impl Chip for Board {
         registers(BARE),
         plain::<_, 0x400>(TOP),
     ];
-    const CONNECTIONS: &'static [Connection<Self>] =
-        &[Connection::of::<ToCore>(), Connection::of::<ToMaster>()];
+    const CONNECTIONS: &'static [Connection<Self>] = &[
+        Connection::of::<FromBare, 0, ToCore>(),
+        Connection::of::<FromBare, 0, ToMaster>(),
+    ];
     const MASTERS: &'static [Master<Toy>] = &[master(DMA), master(BARE)];
     const INTERCEPTORS: &'static [Interceptor<Toy>] = &[Interceptor {
         target: DMA,
@@ -181,7 +190,7 @@ fn board() -> Bus<Board> {
         stores: vec![],
         loaded: vec![],
         stored: vec![],
-        line: Output::new(Level::Low),
+        line: Outputs::new([Digital::LOW]),
         core: low(),
         other: low(),
     })

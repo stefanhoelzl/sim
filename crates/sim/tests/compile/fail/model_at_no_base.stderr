@@ -1,0 +1,28 @@
+error[E0080]: evaluation panicked: a model is at a base or has a name
+ --> src/memory.rs
+  |
+  |                 Ids::Targets(bases) => table.with_targets(C::TARGETS, bases, k),
+  |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim::memory::All::<Nowhere>::MODELS` failed inside this call
+  |
+note: inside `memory::Models::with_targets::<()>`
+ --> $RUST/core/src/panic.rs
+  |
+  |         $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the failure occurred here
+  |
+ ::: src/memory.rs
+  |
+  |         assert!(!bases.is_empty(), "a model is at a base or has a name");
+  |         ---------------------------------------------------------------- in this macro invocation
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |         let _ = All::<C>::MODELS;
+  |                 ^^^^^^^^^^^^^^^^
+
+note: the above error was encountered while instantiating `fn sim::memory::Bus::<Nowhere>::new`
+  --> tests/compile/fail/model_at_no_base.rs:13:13
+   |
+13 |     let _ = Bus::<Nowhere>::new(());
+   |             ^^^^^^^^^^^^^^^^^^^^^^^

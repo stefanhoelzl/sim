@@ -7,7 +7,7 @@ struct Lone;
 impl Chip for Lone {
     type State = Ram<4>;
     const TARGETS: &'static [Target<Ram<4>>] = &[target(0x100), target(0x200)];
-    const MODELS: &'static [Model<Ram<4>>] = &[Model { target: 0x100, wake: |_, _, _| {} }];
+    const MODELS: &'static [Model<Ram<4>>] = &[Model::at(&[0x100], |_, _, _| {})];
     const MASTERS: &'static [Master<Ram<4>>] =
         &[Master { target: 0x200, wake: |_, _, _| None, answer: |_, _, _, _| None }];
     const INTERCEPTORS: &'static [Interceptor<Ram<4>>] = &[interceptor(0x100)];

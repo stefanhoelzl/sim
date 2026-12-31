@@ -3,12 +3,13 @@
 //! A signal is a value that changes at instants, of a value type ([`Value`]): [`Digital`], a line between two models,
 //! such as an interrupt line, an enable, a trigger, or a clock. Its producer holds its signals in its [`Outputs`] and
 //! sets one during one of its operations: a bus callback, its wake-up at the instant of its slot in the chip's agenda
-//! ([`Model`](crate::memory::Model)), or its reaction to a change of one of its inputs. The value a line holds when
-//! the operation ends is what the chip's connections deliver, at the operation's instant, to the [`Input`] of each
-//! consumer and to its reaction, as a [`Change`]: the instant, the signal before, and the signal after
-//! ([`Connect`](crate::memory::Connect)). A signal equal to the input's is no change, and no reaction runs. The edges
-//! that a signal has ahead, a clock's or a pulse's, are no changes; only another signal is. A reaction is an operation
-//! too: the values it sets are delivered at the same instant, once every reaction to the changes before them has run.
+//! ([`Model`](crate::memory::Model)), or its reaction to a change of one of its inputs. The value a line holds when the
+//! operation ends is what the chip's connections deliver, at the operation's instant, to the [`Input`] of each consumer
+//! and to its reaction, as a [`Change`]: the instant, the signal before, and the signal after
+//! ([`Connection`](crate::memory::Connection)). A signal equal to the input's is no change, and no reaction runs. The
+//! edges that a signal has ahead, a clock's or a pulse's, are no changes; only another signal is. A reaction is an
+//! operation too: the values it sets are delivered at the same instant, once every reaction to the changes before them
+//! has run.
 //!
 //! A consumer of a clock counts its rises with [`Edges`], and wakes at them through its slot in the chip's agenda.
 //!
@@ -381,10 +382,6 @@ impl From<bool> for Level {
 /// assert_eq!(edges.every(two, ps(50_000)), Some(ps(66_667)));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-#[expect(
-    clippy::too_long_first_doc_paragraph,
-    reason = "the public text the human agreed word for word (specs/planned/connections/agenda-api.md at caefe55d3)"
-)]
 #[derive(Clone, Copy)]
 pub struct Edges {
     /// The rises of the signal since the last change, or since the start.

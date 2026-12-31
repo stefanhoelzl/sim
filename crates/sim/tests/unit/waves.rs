@@ -5,10 +5,10 @@
 //! changes and the counts of what the bus asked are worked out by hand.
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, Shape, Target,
-    Transfer, View, Width,
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, Consumer, MemoryView, ModelId,
+    Producer, Shape, Target, Transfer, View, Width,
 };
-use sim::signal::{Change, Input, Level, Output};
+use sim::signal::{Change, Digital, Input, Level, Outputs};
 use sim::time::Instant;
 use sim_test_support::allocations;
 
@@ -23,11 +23,11 @@ const fn base(target: usize) -> u32 {
     [0x100, 0x200, 0x300][target]
 }
 
-/// The producer of line `k`, `S` the chip's row of [`FIRSTS`].
-const fn producer<const S: usize>(k: usize) -> usize {
-    if k < FIRSTS[S][1] {
+/// The producer of line `k`, `row` the chip's of [`FIRSTS`].
+const fn producer(row: usize, k: usize) -> usize {
+    if k < FIRSTS[row][1] {
         0
-    } else if k < FIRSTS[S][2] {
+    } else if k < FIRSTS[row][2] {
         1
     } else {
         2
@@ -41,23 +41,27 @@ type Turns = (usize, usize);
 /// Past every line.
 const NONE: usize = 0xFF;
 
-/// The chip's state: line `k`, its input, how often the bus reached that input, the lines that its reaction turns over
-/// at its first run, and the instants and levels of its changes.
+/// The chip's state: its row of [`FIRSTS`], the outputs of each target, whose line `k` is the chip's, its input, how
+/// often the bus reached that input, the lines that its reaction turns over at its first run, and the instants and
+/// levels of its changes.
 #[derive(Clone, Debug, PartialEq)]
 struct Ring {
-    lines: [Output<Level>; MOST],
-    inputs: [Input<Level>; MOST],
+    row: usize,
+    outs: Vec<Outputs<Digital, MOST, 2>>,
+    inputs: Vec<Input<Digital>>,
     reached: [u32; MOST],
     turns: [Option<Turns>; MOST],
-    seen: [[Option<Change<Level>>; 2]; MOST],
+    seen: Vec<[Option<Change<Digital>>; 2]>,
 }
 
 impl Ring {
     /// Turns the lines of `turns` over.
     fn turn(&mut self, (a, b): Turns) {
         for k in [a, b] {
-            if let Some(line) = self.lines.get_mut(k) {
-                line.set(!line.value());
+            if k < MOST {
+                let outs = &mut self.outs[producer(self.row, k)];
+                let high = outs.values()[k] == Digital::HIGH;
+                outs.set(k, Level::from(!high).into());
             }
         }
     }
@@ -88,21 +92,28 @@ impl MemoryView for Regs {
 /// The chip of [`FIRSTS`]' row `S`, each target's connections in the lines' order, or backwards.
 struct Wired<const S: usize, const BACKWARDS: bool>;
 
+/// The outputs of target `P`.
+struct Outs<const P: usize>;
+
+impl<C: Chip<State = Ring>, const P: usize> Producer<C> for Outs<P> {
+    type Outputs = Outputs<Digital, MOST, 2>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(base(P)));
+    const OUTPUTS: fn(&mut Ring) -> &mut Self::Outputs = |r| &mut r.outs[P];
+}
+
 /// Line `K`, from its producer into the next target.
 struct Line<const K: usize>;
 
-impl<const S: usize, const BACKWARDS: bool, const K: usize> Connect<Wired<S, BACKWARDS>>
+impl<const S: usize, const BACKWARDS: bool, const K: usize> Consumer<Wired<S, BACKWARDS>>
     for Line<K>
 {
-    type Value = Level;
-    const FROM: Option<u32> = Some(base(producer::<S>(K)));
-    const TO: Option<u32> = Some(base((producer::<S>(K) + 1) % 3));
-    const OUTPUT: fn(&Ring) -> &Output<Level> = |r| &r.lines[K];
-    const INPUT: fn(&mut Ring) -> &mut Input<Level> = |r| {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(base((producer(S, K) + 1) % 3)));
+    const INPUT: fn(&mut Ring) -> &mut Input<Digital> = |r| {
         r.reached[K] += 1;
         &mut r.inputs[K]
     };
-    const REACTION: fn(&mut Ring, &mut View<'_>, Change<Level>) = |r, _, change| {
+    const REACTION: fn(&mut Ring, &mut View<'_>, Change<Digital>) = |r, _, change| {
         let seen = &mut r.seen[K];
         *seen = [Some(change), seen[0]];
         if let Some(turns) = r.turns[K].take() {
@@ -113,7 +124,11 @@ impl<const S: usize, const BACKWARDS: bool, const K: usize> Connect<Wired<S, BAC
 
 /// The connections of the lines `$k`.
 macro_rules! lines {
-    ($($k:literal)*) => { [$(Connection::of::<Line<$k>>()),*] };
+    ($($k:literal)*) => { [$(match producer(S, $k) {
+        0 => Connection::of::<Outs<0>, $k, Line<$k>>(),
+        1 => Connection::of::<Outs<1>, $k, Line<$k>>(),
+        _ => Connection::of::<Outs<2>, $k, Line<$k>>(),
+    }),*] };
 }
 
 impl<const S: usize, const BACKWARDS: bool> Wired<S, BACKWARDS> {
@@ -127,7 +142,7 @@ impl<const S: usize, const BACKWARDS: bool> Wired<S, BACKWARDS> {
     const ORDERED: [Connection<Self>; MOST] = {
         let (mut list, mut k) = (Self::ALL, 0);
         while BACKWARDS && k < FIRSTS[S][3] {
-            let from = producer::<S>(k);
+            let from = producer(S, k);
             list[k] = Self::ALL[FIRSTS[S][from] + FIRSTS[S][from + 1] - 1 - k];
             k += 1;
         }
@@ -172,11 +187,12 @@ fn ring<const S: usize, const BACKWARDS: bool>(
     turns: &[(usize, Turns)],
 ) -> Bus<Wired<S, BACKWARDS>> {
     let mut bus = Bus::new(Ring {
-        lines: [Output::new(Level::Low); MOST],
-        inputs: [Input::new(Level::Low); MOST],
+        row: S,
+        outs: vec![Outputs::new([Digital::LOW; MOST]); 3],
+        inputs: vec![Input::new(Digital::LOW); MOST],
         reached: [0; MOST],
         turns: [None; MOST],
-        seen: [[None; 2]; MOST],
+        seen: vec![[None; 2]; MOST],
     });
     let state: &mut Ring = bus.state_mut();
     state.reached = [0; MOST];
@@ -235,31 +251,23 @@ fn round_holds<const S: usize>() {
     assert_eq!(changed(&ring), lines);
     let up = Change {
         at: at(10),
-        before: Level::Low,
-        after: Level::High,
+        before: Digital::LOW,
+        after: Digital::HIGH,
     };
     let down = Change {
         at: at(10),
-        before: Level::High,
-        after: Level::Low,
+        before: Digital::HIGH,
+        after: Digital::LOW,
     };
     assert_eq!(ring.seen[first], [Some(down), Some(up)]);
     assert_eq!(ring.seen[past - 1], [Some(up), None]);
-    // The bus reaches an input once to ask whether its output was set, after each callback and reaction of its producer;
-    // once more to commit it, where it was; and once more for the change, where it changed.
-    let asked = |k: usize| match producer::<S>(k) {
-        // The write, and the reaction to the third target's last line and to its first.
-        0 => 1 + 2,
-        // The reactions to the first target's lines: two of the first wave, two of the last.
-        1 => 2 + 2,
-        // Those to the second target's two.
-        _ => 2,
-    };
+    // The bus reaches the input of a line that was set alone, once to commit it, and once more for the change, where it
+    // changed.
     for k in 0..past {
         let changes = ring.seen[k].iter().flatten().count();
         // Set and set back: a commit that changes nothing.
         let back = usize::from(k == second + 1);
-        let reached = asked(k) + 2 * changes + back;
+        let reached = 2 * changes + back;
         assert_eq!(ring.reached[k] as usize, reached, "line {k}");
     }
     // Backwards, the same changes, inputs, and counts.
@@ -306,29 +314,29 @@ fn each_line_of_a_target_of_more_than_64_is_delivered_alone() {
     each_line_alone::<2>();
 }
 
-/// Two lines of one target 64 apart, which share a bit of its set, one of them set: only that one changes. The bus asks each
-/// line of the target once, after the reaction; the wave commits both, and the one that it didn't set changes nothing.
+/// Two lines of one target 64 apart, the same bit of two words of its marks, one of them set: only that one changes,
+/// and the bus reaches no other line's input.
 #[test]
-fn a_line_that_shares_its_bit_with_one_that_was_set_does_not_change() {
+fn a_line_at_the_bit_of_one_that_was_set_in_another_word_is_not_reached() {
     let second = FIRSTS[2][1];
     for (set, other) in [(second + 5, second + 69), (second + 69, second + 5)] {
         let mut bus = ring::<2, false>(&[(0, (set, NONE))]);
         write(&mut bus, (0, NONE));
         assert_eq!(changed(bus.state()), [(0, 1), (set, 1)]);
-        // Asked, committed, and read by the reaction; asked and committed; asked.
+        // Committed, and read by the reaction.
         let reached = [set, other, second + 6].map(|k| bus.state().reached[k]);
-        assert_eq!(reached, [3, 2, 1]);
+        assert_eq!(reached, [2, 0, 0]);
     }
 }
 
-/// An access that sets no output asks once and delivers nothing, and host code's drive delivers along every connection.
+/// An access that sets no output delivers nothing and reaches no input, and host code's drive delivers along every
+/// connection.
 #[test]
 fn a_read_delivers_nothing_and_a_drive_along_every_connection() {
     let mut bus = ring::<1, false>(&[]);
     assert_eq!(bus.read(register(0), || at(5)), Ok((0, None)));
-    let asked: Vec<_> = (0..MOST).map(|k| u32::from(k < 50)).collect();
-    assert_eq!(bus.state().reached[..], asked[..]);
-    bus.drive(|ring| ring.lines.iter_mut().for_each(|line| line.set(Level::High)));
+    assert_eq!(bus.state().reached, [0; MOST]);
+    bus.drive(|ring| (0..MOST).for_each(|k| ring.turn((k, NONE))));
     assert_eq!(changed(bus.state()).len(), MOST);
 }
 

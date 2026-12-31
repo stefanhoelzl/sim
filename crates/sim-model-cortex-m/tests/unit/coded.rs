@@ -165,15 +165,12 @@ impl Chip for Patched {
             write: scratch_write,
         },
     ];
-    const MODELS: &'static [Model<Coded>] = &[Model {
-        target: SCRATCH,
-        wake: |s, view, at| {
-            if let Some(value) = s.wake_patch {
-                let _ = store(view, value);
-            }
-            s.woken.push(at);
-        },
-    }];
+    const MODELS: &'static [Model<Coded>] = &[Model::at(&[SCRATCH], |s, view, at| {
+        if let Some(value) = s.wake_patch {
+            let _ = store(view, value);
+        }
+        s.woken.push(at);
+    })];
 }
 
 impl CortexMChip for Patched {

@@ -54,7 +54,13 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/memory.rs
   |
-  |     const FROM: (u16, u16) = All::<C>::WIRING.from[I];
+  |     let wiring = All::<C>::WIRING;
+  |                  ^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |     const FROM: (u16, u16) = All::<C>::WIRING.from[Self::PLACE];
   |                              ^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered

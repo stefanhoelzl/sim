@@ -19,7 +19,7 @@ use sim_model_bench::memory::{Flash as Rom, Ram};
 
 use super::{OTHER, SMALL, cycle};
 use crate::agenda::{ldr, mov32, str};
-use crate::{BKPT, PS_PER_CYCLE, clock};
+use crate::{BKPT, PS_PER_CYCLE, grid};
 
 /// The code; and the registers, right before the small RAM, so that an `STM` runs on from the last one into it.
 const CODE: u32 = 0x0800_0000;
@@ -220,7 +220,7 @@ fn calls<C: Chip<State = u32>>(
     loop {
         let end = bus.wake(cycle(now), cycle(from + 100));
         let budget = Budget {
-            clock: CoreClock::new(clock().value()),
+            clock: CoreClock::new(grid()),
             first: CycleAt::new(now),
             cycles: CycleCount::new(end.as_ps() / PS_PER_CYCLE - now),
         };

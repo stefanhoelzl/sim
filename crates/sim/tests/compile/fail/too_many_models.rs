@@ -2,13 +2,13 @@
 // (specs/architecture/agenda.md, "Decisions").
 use sim::memory::{Bus, Chip, Model, Target, MAX_TARGETS};
 
-const NONE: Model<()> = Model { target: 0, wake: |_, _, _| {} };
+const IDLE: Model<()> = Model::named("idle", |_, _, _| {});
 
 struct Crowded;
 impl Chip for Crowded {
     type State = ();
     const TARGETS: &'static [Target<()>] = &[];
-    const MODELS: &'static [Model<()>] = &[NONE; MAX_TARGETS + 1];
+    const MODELS: &'static [Model<()>] = &[IDLE; MAX_TARGETS + 1];
 }
 
 fn main() {

@@ -7,8 +7,8 @@
 use core::num::NonZeroU32;
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, Producer, Shape,
-    Target, TargetId, Transfer, View, Width,
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, Consumer, MemoryView, ModelId,
+    Producer, Shape, Target, TargetId, Transfer, View, Width,
 };
 use sim::signal::{Change, Digital, Input, Level, Outputs, Word};
 use sim::time::{Clock, CycleAt, Freq, Instant};
@@ -30,6 +30,12 @@ pub(crate) fn mhz(mhz: u64) -> Digital {
         Freq::from_hz(mhz * 1_000_000).expect("a frequency"),
         ps(0),
     ))
+}
+
+/// The other level of the line `line`, set.
+pub(crate) fn flip<const N: usize>(outputs: &mut Outputs<Digital, N>, line: usize) {
+    let high = outputs.values()[line] == Digital::HIGH;
+    outputs.set(line, Level::from(!high).into());
 }
 
 /// A pulse of 1 ps from `at` on.
@@ -116,11 +122,11 @@ impl MemoryView for Source {
     fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
         match access.offset() {
             LINE => {
-                self.turn(access.instant());
+                self.turn(access.instant().into());
                 Ok(0)
             }
             REFUSE => {
-                self.turn(access.instant());
+                self.turn(access.instant().into());
                 Err(BusFault::new())
             }
             _ => Ok(0),
@@ -137,7 +143,7 @@ impl MemoryView for Source {
         match access.offset() {
             LINE => self.outs.set(LINE_OUT, level(value)),
             PULSE => {
-                (0..value).for_each(|_| self.outs.set(TRIGGER_OUT, pulse(access.instant())));
+                (0..value).for_each(|_| self.outs.set(TRIGGER_OUT, pulse(access.instant().into())));
             }
             CLOCK => self.outs.set(CLOCK_OUT, mhz(u64::from(value))),
             OWN => {
@@ -238,7 +244,7 @@ impl Timer {
 }
 
 // The board: one producer, three consumers of its level, one of its pulses, one of its clock; a RAM of no connection;
-// and a producer with no target, host code's, into a sink.
+// and a producer with no model, host code's, into a sink.
 
 /// The board's RAM, its source, its first sink (one each 0x100 after it), its counter, its timer, and host code's sink.
 pub(crate) const RAM: u32 = 0x0;
@@ -287,12 +293,12 @@ impl Board {
     }
 }
 
-/// Host code's outputs, a producer with no target.
+/// Host code's outputs, a producer with no model.
 struct Host;
 
 impl Producer<Board> for Host {
     type Outputs = Outputs<Digital, 1>;
-    const BASE: Option<u32> = None;
+    const MODEL: Option<ModelId> = None;
     const OUTPUTS: fn(&mut Board) -> &mut Self::Outputs = |b| &mut b.host;
 }
 
@@ -301,58 +307,50 @@ struct FromSource;
 
 impl Producer<Board> for FromSource {
     type Outputs = Outputs<Digital, 3>;
-    const BASE: Option<u32> = Some(SOURCE);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(SOURCE));
     const OUTPUTS: fn(&mut Board) -> &mut Self::Outputs = |b| &mut b.source.outs;
 }
 
-/// Host code's level into its sink.
+/// Host code's sink.
 struct Hosted;
 
-impl Connect<Board> for Hosted {
+impl Consumer<Board> for Hosted {
     type Value = Digital;
-    type From = Host;
-    const LINE: usize = 0;
-    const TO: Option<u32> = Some(HOSTED);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(HOSTED));
     const INPUT: fn(&mut Board) -> &mut Input<Digital> = |b| &mut b.hosted.line;
     const REACTION: fn(&mut Board, &mut View<'_>, Change<Digital>) =
         |b, view, change| b.hosted.on_line(view, change);
 }
 
-/// The source's line into the sink `K`.
+/// The sink `K`.
 struct ToSink<const K: usize>;
 
-impl<const K: usize> Connect<Board> for ToSink<K> {
+impl<const K: usize> Consumer<Board> for ToSink<K> {
     type Value = Digital;
-    type From = FromSource;
-    const LINE: usize = LINE_OUT;
     #[expect(clippy::cast_possible_truncation, reason = "K is below 3")]
-    const TO: Option<u32> = Some(SINK + 0x100 * K as u32);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(SINK + 0x100 * K as u32));
     const INPUT: fn(&mut Board) -> &mut Input<Digital> = |b| &mut b.sinks[K].line;
     const REACTION: fn(&mut Board, &mut View<'_>, Change<Digital>) =
         |b, view, change| b.sinks[K].on_line(view, change);
 }
 
-/// The source's pulses into the counter.
+/// The counter.
 struct ToCounter;
 
-impl Connect<Board> for ToCounter {
+impl Consumer<Board> for ToCounter {
     type Value = Digital;
-    type From = FromSource;
-    const LINE: usize = TRIGGER_OUT;
-    const TO: Option<u32> = Some(COUNTER);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(COUNTER));
     const INPUT: fn(&mut Board) -> &mut Input<Digital> = |b| &mut b.counter.trigger;
     const REACTION: fn(&mut Board, &mut View<'_>, Change<Digital>) =
         |b, view, change| b.counter.on_trigger(view, change);
 }
 
-/// The source's clock into the timer.
+/// The timer.
 struct ToTimer;
 
-impl Connect<Board> for ToTimer {
+impl Consumer<Board> for ToTimer {
     type Value = Digital;
-    type From = FromSource;
-    const LINE: usize = CLOCK_OUT;
-    const TO: Option<u32> = Some(TIMER);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(TIMER));
     const INPUT: fn(&mut Board) -> &mut Input<Digital> = |b| &mut b.timer.clock;
     const REACTION: fn(&mut Board, &mut View<'_>, Change<Digital>) =
         |b, view, change| b.timer.on_clock(view, change);
@@ -385,12 +383,12 @@ impl Chip for Board {
         target!(Board, HOSTED, Sink, |b| b.hosted),
     ];
     const CONNECTIONS: &'static [Connection<Self>] = &[
-        Connection::of::<Hosted>(),
-        Connection::of::<ToSink<0>>(),
-        Connection::of::<ToSink<1>>(),
-        Connection::of::<ToSink<2>>(),
-        Connection::of::<ToCounter>(),
-        Connection::of::<ToTimer>(),
+        Connection::of::<Host, 0, Hosted>(),
+        Connection::of::<FromSource, LINE_OUT, ToSink<0>>(),
+        Connection::of::<FromSource, LINE_OUT, ToSink<1>>(),
+        Connection::of::<FromSource, LINE_OUT, ToSink<2>>(),
+        Connection::of::<FromSource, TRIGGER_OUT, ToCounter>(),
+        Connection::of::<FromSource, CLOCK_OUT, ToTimer>(),
     ];
 }
 
@@ -697,7 +695,7 @@ fn a_new_bus_delivers_at_instant_0_where_a_value_differs() {
     assert_eq!(bus.now(), ps(0));
 }
 
-/// `Bus::drive` delivers from a producer with no target at the bus's now: at the instant of the last delivery, at a
+/// `Bus::drive` delivers from a producer with no model at the bus's now: at the instant of the last delivery, at a
 /// later instant it was advanced to, and not at an earlier one; a value set through `Bus::state_mut` reaches no
 /// consumer until a drive.
 #[test]
@@ -849,7 +847,7 @@ struct FromPinger;
 
 impl Producer<EchoChip> for FromPinger {
     type Outputs = Outputs<Digital, 1>;
-    const BASE: Option<u32> = Some(PINGER);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(PINGER));
     const OUTPUTS: fn(&mut Echoes) -> &mut Self::Outputs = |e| &mut e.pinger.line;
 }
 
@@ -858,44 +856,38 @@ struct FromEcho;
 
 impl Producer<EchoChip> for FromEcho {
     type Outputs = Outputs<Digital, 1>;
-    const BASE: Option<u32> = Some(ECHO);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(ECHO));
     const OUTPUTS: fn(&mut Echoes) -> &mut Self::Outputs = |e| &mut e.echo.reply;
 }
 
-/// The pinger's line into the echo.
+/// The echo's line, which it sends back.
 struct PingToEcho;
 
-impl Connect<EchoChip> for PingToEcho {
+impl Consumer<EchoChip> for PingToEcho {
     type Value = Digital;
-    type From = FromPinger;
-    const LINE: usize = 0;
-    const TO: Option<u32> = Some(ECHO);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(ECHO));
     const INPUT: fn(&mut Echoes) -> &mut Input<Digital> = |e| &mut e.echo.line;
     const REACTION: fn(&mut Echoes, &mut View<'_>, Change<Digital>) =
         |e, view, change| e.echo.on_line(view, change);
 }
 
-/// The pinger's line into the watcher.
+/// The watcher's line.
 struct PingToWatcher;
 
-impl Connect<EchoChip> for PingToWatcher {
+impl Consumer<EchoChip> for PingToWatcher {
     type Value = Digital;
-    type From = FromPinger;
-    const LINE: usize = 0;
-    const TO: Option<u32> = Some(WATCHER);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(WATCHER));
     const INPUT: fn(&mut Echoes) -> &mut Input<Digital> = |e| &mut e.watcher.line;
     const REACTION: fn(&mut Echoes, &mut View<'_>, Change<Digital>) =
         |e, view, change| e.watcher.on_line(view, change);
 }
 
-/// The echo back into the pinger, which turns its line low on a high echo where it bounces.
+/// The pinger's end of the echo, which turns its line low on a high echo where it bounces.
 struct EchoToPinger;
 
-impl Connect<EchoChip> for EchoToPinger {
+impl Consumer<EchoChip> for EchoToPinger {
     type Value = Digital;
-    type From = FromEcho;
-    const LINE: usize = 0;
-    const TO: Option<u32> = Some(PINGER);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(PINGER));
     const INPUT: fn(&mut Echoes) -> &mut Input<Digital> = |e| &mut e.pinger.back;
     const REACTION: fn(&mut Echoes, &mut View<'_>, Change<Digital>) = |e, _, change| {
         if e.pinger.bounce && change.after == Digital::HIGH {
@@ -915,9 +907,9 @@ impl Chip for EchoChip {
         target!(Echoes, WATCHER, Sink, |e| e.watcher),
     ];
     const CONNECTIONS: &'static [Connection<Self>] = &[
-        Connection::of::<PingToEcho>(),
-        Connection::of::<PingToWatcher>(),
-        Connection::of::<EchoToPinger>(),
+        Connection::of::<FromPinger, 0, PingToEcho>(),
+        Connection::of::<FromPinger, 0, PingToWatcher>(),
+        Connection::of::<FromEcho, 0, EchoToPinger>(),
     ];
 }
 
@@ -1044,7 +1036,7 @@ struct FromFanSource;
 
 impl<C: Chip<State = Fan>> Producer<C> for FromFanSource {
     type Outputs = Outputs<Digital, 3>;
-    const BASE: Option<u32> = Some(SOURCE);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(SOURCE));
     const OUTPUTS: fn(&mut Fan) -> &mut Self::Outputs = |f| &mut f.source.outs;
 }
 
@@ -1052,20 +1044,18 @@ struct FromRelay;
 
 impl<C: Chip<State = Fan>> Producer<C> for FromRelay {
     type Outputs = Outputs<Digital, 1>;
-    const BASE: Option<u32> = Some(RELAY);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(RELAY));
     const OUTPUTS: fn(&mut Fan) -> &mut Self::Outputs = |f| &mut f.relay.out;
 }
 
-/// A connection of the fan in either order of the list.
-macro_rules! fan_connection {
-    ($name:ident, $from:ty, $line:expr, $to:expr, |$f:ident| $input:expr, |$g:ident, $view:ident, $change:ident| $reaction:expr) => {
+/// A consumer of the fan at the target `$to`, in either order of the list.
+macro_rules! fan_consumer {
+    ($name:ident, $to:expr, |$f:ident| $input:expr, |$g:ident, $view:ident, $change:ident| $reaction:expr) => {
         struct $name;
 
-        impl<C: Chip<State = Fan>> Connect<C> for $name {
+        impl<C: Chip<State = Fan>> Consumer<C> for $name {
             type Value = Digital;
-            type From = $from;
-            const LINE: usize = $line;
-            const TO: Option<u32> = Some($to);
+            const MODEL: Option<ModelId> = Some(ModelId::Target($to));
             const INPUT: fn(&mut Fan) -> &mut Input<Digital> = |$f| &mut $input;
             const REACTION: fn(&mut Fan, &mut View<'_>, Change<Digital>) =
                 |$g, $view, $change| $reaction;
@@ -1073,53 +1063,25 @@ macro_rules! fan_connection {
     };
 }
 
-fan_connection!(
-    ToRelay,
-    FromFanSource,
-    LINE_OUT,
-    RELAY,
-    |f| f.relay.line,
-    |f, view, change| {
-        f.relay.out.set(0, change.after);
-        f.relay.log.push(change);
-        store(view, f.relay.log.len().try_into().expect("a short log"));
-    }
-);
-fan_connection!(
-    ToReader,
-    FromFanSource,
-    LINE_OUT,
-    READER,
-    |f| f.reader.line,
-    |f, view, change| {
-        let seen = (f.third.line.value(), f.third.line.sample(change.at));
-        f.reader.log.push((change, seen.0, seen.1));
-        store(view, u32::from(seen.0 == Digital::HIGH));
-    }
-);
-fan_connection!(
-    ToThird,
-    FromFanSource,
-    LINE_OUT,
-    THIRD,
-    |f| f.third.line,
-    |f, view, change| f.third.on_line(view, change)
-);
-fan_connection!(
-    ToJoint,
-    FromFanSource,
-    LINE_OUT,
-    JOINT,
-    |f| f.joint.direct,
-    |f, view, change| {
-        f.joint.log.push(("direct", change));
-        store(view, f.joint.log.len().try_into().expect("a short log"));
-    }
-);
-fan_connection!(
+fan_consumer!(ToRelay, RELAY, |f| f.relay.line, |f, view, change| {
+    f.relay.out.set(0, change.after);
+    f.relay.log.push(change);
+    store(view, f.relay.log.len().try_into().expect("a short log"));
+});
+fan_consumer!(ToReader, READER, |f| f.reader.line, |f, view, change| {
+    let seen = (f.third.line.value(), f.third.line.sample(change.at));
+    f.reader.log.push((change, seen.0, seen.1));
+    store(view, u32::from(seen.0 == Digital::HIGH));
+});
+fan_consumer!(ToThird, THIRD, |f| f.third.line, |f, view, change| f
+    .third
+    .on_line(view, change));
+fan_consumer!(ToJoint, JOINT, |f| f.joint.direct, |f, view, change| {
+    f.joint.log.push(("direct", change));
+    store(view, f.joint.log.len().try_into().expect("a short log"));
+});
+fan_consumer!(
     RelayToJoint,
-    FromRelay,
-    0,
     JOINT,
     |f| f.joint.relayed,
     |f, view, change| {
@@ -1148,11 +1110,11 @@ impl Chip for FanForward {
     type State = Fan;
     const TARGETS: &'static [Target<Fan>] = fan_targets!();
     const CONNECTIONS: &'static [Connection<Self>] = &[
-        Connection::of::<ToRelay>(),
-        Connection::of::<ToReader>(),
-        Connection::of::<ToThird>(),
-        Connection::of::<ToJoint>(),
-        Connection::of::<RelayToJoint>(),
+        Connection::of::<FromFanSource, LINE_OUT, ToRelay>(),
+        Connection::of::<FromFanSource, LINE_OUT, ToReader>(),
+        Connection::of::<FromFanSource, LINE_OUT, ToThird>(),
+        Connection::of::<FromFanSource, LINE_OUT, ToJoint>(),
+        Connection::of::<FromRelay, 0, RelayToJoint>(),
     ];
 }
 
@@ -1163,11 +1125,11 @@ impl Chip for FanBackward {
     type State = Fan;
     const TARGETS: &'static [Target<Fan>] = fan_targets!();
     const CONNECTIONS: &'static [Connection<Self>] = &[
-        Connection::of::<ToJoint>(),
-        Connection::of::<ToThird>(),
-        Connection::of::<ToReader>(),
-        Connection::of::<ToRelay>(),
-        Connection::of::<RelayToJoint>(),
+        Connection::of::<FromFanSource, LINE_OUT, ToJoint>(),
+        Connection::of::<FromFanSource, LINE_OUT, ToThird>(),
+        Connection::of::<FromFanSource, LINE_OUT, ToReader>(),
+        Connection::of::<FromFanSource, LINE_OUT, ToRelay>(),
+        Connection::of::<FromRelay, 0, RelayToJoint>(),
     ];
 }
 
@@ -1274,7 +1236,7 @@ impl MemoryView for Tim0Regs<'_> {
         access: Access,
         _: u32,
     ) -> Result<(), BusFault> {
-        self.0.update.set(0, pulse(access.instant()));
+        self.0.update.set(0, pulse(access.instant().into()));
         Ok(())
     }
 }
@@ -1284,7 +1246,7 @@ struct FromTim0;
 
 impl<C: Chip<State = K6>> Producer<C> for FromTim0 {
     type Outputs = Outputs<Digital, 1>;
-    const BASE: Option<u32> = Some(TIM0);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(TIM0));
     const OUTPUTS: fn(&mut K6) -> &mut Self::Outputs = |k| &mut k.tim0.update;
 }
 
@@ -1292,18 +1254,16 @@ struct FromBlock;
 
 impl<C: Chip<State = K6>> Producer<C> for FromBlock {
     type Outputs = Outputs<Digital, 1>;
-    const BASE: Option<u32> = Some(BLOCK);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(BLOCK));
     const OUTPUTS: fn(&mut K6) -> &mut Self::Outputs = |k| &mut k.block.clock;
 }
 
-/// The first timer's update into the clock block, which switches its clock.
+/// The clock block's end of the first timer's update, which switches its clock.
 struct UpdateToBlock;
 
-impl<C: Chip<State = K6>> Connect<C> for UpdateToBlock {
+impl<C: Chip<State = K6>> Consumer<C> for UpdateToBlock {
     type Value = Digital;
-    type From = FromTim0;
-    const LINE: usize = 0;
-    const TO: Option<u32> = Some(BLOCK);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(BLOCK));
     const INPUT: fn(&mut K6) -> &mut Input<Digital> = |k| &mut k.block.update;
     const REACTION: fn(&mut K6, &mut View<'_>, Change<Digital>) = |k, view, change| {
         if change.edge() == Some(Level::High) {
@@ -1319,27 +1279,23 @@ impl<C: Chip<State = K6>> Connect<C> for UpdateToBlock {
     };
 }
 
-/// The clock block's clock into the first timer.
+/// The first timer's clock.
 struct BlockToTim0;
 
-impl<C: Chip<State = K6>> Connect<C> for BlockToTim0 {
+impl<C: Chip<State = K6>> Consumer<C> for BlockToTim0 {
     type Value = Digital;
-    type From = FromBlock;
-    const LINE: usize = 0;
-    const TO: Option<u32> = Some(TIM0);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(TIM0));
     const INPUT: fn(&mut K6) -> &mut Input<Digital> = |k| &mut k.tim0.clock;
     const REACTION: fn(&mut K6, &mut View<'_>, Change<Digital>) =
         |k, view, change| k.tim0.on_clock(view, change);
 }
 
-/// The clock block's clock into the second timer.
+/// The second timer's clock.
 struct BlockToTim1;
 
-impl<C: Chip<State = K6>> Connect<C> for BlockToTim1 {
+impl<C: Chip<State = K6>> Consumer<C> for BlockToTim1 {
     type Value = Digital;
-    type From = FromBlock;
-    const LINE: usize = 0;
-    const TO: Option<u32> = Some(TIM1);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(TIM1));
     const INPUT: fn(&mut K6) -> &mut Input<Digital> = |k| &mut k.tim1.clock;
     const REACTION: fn(&mut K6, &mut View<'_>, Change<Digital>) =
         |k, view, change| k.tim1.on_clock(view, change);
@@ -1363,9 +1319,9 @@ impl Chip for K6Forward {
     type State = K6;
     const TARGETS: &'static [Target<K6>] = k6_targets!();
     const CONNECTIONS: &'static [Connection<Self>] = &[
-        Connection::of::<UpdateToBlock>(),
-        Connection::of::<BlockToTim0>(),
-        Connection::of::<BlockToTim1>(),
+        Connection::of::<FromTim0, 0, UpdateToBlock>(),
+        Connection::of::<FromBlock, 0, BlockToTim0>(),
+        Connection::of::<FromBlock, 0, BlockToTim1>(),
     ];
 }
 
@@ -1376,9 +1332,9 @@ impl Chip for K6Backward {
     type State = K6;
     const TARGETS: &'static [Target<K6>] = k6_targets!();
     const CONNECTIONS: &'static [Connection<Self>] = &[
-        Connection::of::<UpdateToBlock>(),
-        Connection::of::<BlockToTim1>(),
-        Connection::of::<BlockToTim0>(),
+        Connection::of::<FromTim0, 0, UpdateToBlock>(),
+        Connection::of::<FromBlock, 0, BlockToTim1>(),
+        Connection::of::<FromBlock, 0, BlockToTim0>(),
     ];
 }
 
@@ -1463,17 +1419,16 @@ struct FromWide;
 
 impl<C: Chip<State = Wide>> Producer<C> for FromWide {
     type Outputs = Outputs<Digital, 130, 3>;
-    const BASE: Option<u32> = Some(SOURCE);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(SOURCE));
     const OUTPUTS: fn(&mut Wide) -> &mut Self::Outputs = |w| &mut w.outs;
 }
 
-/// The line `N` into the sink `K`.
-struct WideLine<const N: usize, const K: usize>;
+/// The sink `K` of the wide source's lines.
+struct WideSink<const K: usize>;
 
-impl<C: Chip<State = Wide>, const N: usize, const K: usize> Connect<C> for WideLine<N, K> {
+impl<C: Chip<State = Wide>, const K: usize> Consumer<C> for WideSink<K> {
     type Value = Digital;
-    type From = FromWide;
-    const LINE: usize = N;
+    const MODEL: Option<ModelId> = None;
     const INPUT: fn(&mut Wide) -> &mut Input<Digital> = |w| &mut w.sinks[K];
     const REACTION: fn(&mut Wide, &mut View<'_>, Change<Digital>) = |w, _, _| w.took.push(K);
 }
@@ -1499,11 +1454,11 @@ impl Chip for WideChip {
     type State = Wide;
     const TARGETS: &'static [Target<Wide>] = &[WIDE];
     const CONNECTIONS: &'static [Connection<Self>] = &[
-        Connection::of::<WideLine<129, 0>>(),
-        Connection::of::<WideLine<70, 1>>(),
-        Connection::of::<WideLine<3, 2>>(),
-        Connection::of::<WideLine<70, 3>>(),
-        Connection::of::<WideLine<64, 4>>(),
+        Connection::of::<FromWide, 129, WideSink<0>>(),
+        Connection::of::<FromWide, 70, WideSink<1>>(),
+        Connection::of::<FromWide, 3, WideSink<2>>(),
+        Connection::of::<FromWide, 70, WideSink<3>>(),
+        Connection::of::<FromWide, 64, WideSink<4>>(),
     ];
 }
 
@@ -1561,23 +1516,22 @@ struct First;
 
 impl Producer<DoubledChip> for First {
     type Outputs = Outputs<Digital, 1>;
-    const BASE: Option<u32> = Some(SOURCE);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(SOURCE));
     const OUTPUTS: fn(&mut Doubled) -> &mut Self::Outputs = |d| &mut d.first;
 }
 
 impl Producer<DoubledChip> for Second {
     type Outputs = Outputs<Digital, 1>;
-    const BASE: Option<u32> = Some(SOURCE);
+    const MODEL: Option<ModelId> = Some(ModelId::Target(SOURCE));
     const OUTPUTS: fn(&mut Doubled) -> &mut Self::Outputs = |d| &mut d.second;
 }
 
-/// A line of the producer `P` into the sink.
-struct Into<P>(core::marker::PhantomData<P>);
+/// The sink of both producers' lines.
+struct Drain;
 
-impl<P: Producer<DoubledChip, Outputs = Outputs<Digital, 1>>> Connect<DoubledChip> for Into<P> {
+impl Consumer<DoubledChip> for Drain {
     type Value = Digital;
-    type From = P;
-    const LINE: usize = 0;
+    const MODEL: Option<ModelId> = None;
     const INPUT: fn(&mut Doubled) -> &mut Input<Digital> = |d| &mut d.sink;
 }
 
@@ -1593,14 +1547,15 @@ impl Chip for DoubledChip {
         write: |_, view, access, value| sim::memory::write(&mut WideShape, view, access, value),
     }];
     const CONNECTIONS: &'static [Connection<Self>] = &[
-        Connection::of::<Into<First>>(),
-        Connection::of::<Into<Second>>(),
+        Connection::of::<First, 0, Drain>(),
+        Connection::of::<Second, 0, Drain>(),
     ];
 }
 
-/// A base has one producer: a debug build's bus panics for a second one (`one-producer-per-base`).
+/// A model has one set of outputs: a debug build's bus panics for a second producer at its target
+/// (`one-producer-per-model`).
 #[test]
-#[should_panic(expected = "a base has one producer")]
+#[should_panic(expected = "a model has one set of outputs")]
 fn two_producers_of_one_base_panic() {
     let _ = Bus::<DoubledChip>::new(Doubled {
         first: Outputs::new([Digital::LOW]),

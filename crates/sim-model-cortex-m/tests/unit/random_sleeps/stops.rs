@@ -50,8 +50,10 @@ fn run(
         while let Some(stop) = core.stop() {
             halts.push(halt(&core, stop));
             match host.below(8) {
-                n @ 0..2 => core.drive(|toy| toy.lines[usize::from(n == 1)].set(Level::High)),
-                n @ 2..4 => core.drive(|toy| toy.lines[usize::from(n == 3)].set(Level::Low)),
+                0 => core.drive(|toy| toy.dma.set(0, Digital::HIGH)),
+                1 => core.drive(|toy| toy.timer.set(RAISED, Digital::HIGH)),
+                2 => core.drive(|toy| toy.dma.set(0, Digital::LOW)),
+                3 => core.drive(|toy| toy.timer.set(RAISED, Digital::LOW)),
                 _ => {}
             }
             core.resume(stop.pc + 2).expect("a halt");

@@ -38,7 +38,7 @@ model, which can't tell them apart. The scope is one MCU and any number of exter
 - **Net**: the model of one external line. It takes the output of each of its pads and gives them one input.
 - **Decoder**: a type that a model owns to read a protocol from digital signals.
 - **External model**: a model of the board outside the chip. It is a model like every other, with inputs, outputs, and
-  a slot in the agenda; it only has no target on the chip's bus.
+  a slot in the agenda. It has no target on the chip's bus, so a name identifies it.
 - **Board**: the chip, the external models, and the nets, with the connections between them.
 
 A **wave** stays the bus's step of a delivery ([signals](../../architecture/signals.md#the-delivery-in-waves)).
@@ -191,19 +191,19 @@ agenda; and one list of connections, the chip's own and the board's. So an exter
 and its change reaches the chip in the same delivery as an internal one. The wiring is const data that the compiler
 checks.
 
-What stands in the way in `sim::memory`, for the board's feature to settle, after a spike of the merged lists:
-- `Connect::FROM` and `Connect::TO` name a model by its target's base, which an external model doesn't have. With `TO`
-  `None` a reaction gets a view with no slot, and its changes start no further wave.
-- A changed input of a consumer with no target counts as the core's and ends the core's run (`commit_wave`).
-- A model with no target that sets an output in its wake-up delivers nothing: its range of connections is empty
-  (`wake_instant`).
-- A model names one target. The GPIO model has the registers of every port.
-- A target's connections are one constant range of one sorted list (`Leaf::FROM`). The GPIO model's come from the chip
-  and from the board, so the two lists have to be merged and sorted at compile time.
-- `Target`, `Model`, and `Connection` hold functions over the chip's own state. A board needs them over the board's
-  state, without the chip's author writing them twice.
+The chip's author writes a chip as for a run without a board, and names each end of a pin once. The compiler makes the
+chip's lists over the board's state and merges them with the board's ([feature 3's note](boards.md), from the
+[spike](board-report.md)):
+- **A model** has one or several targets, as the GPIO model has the registers of every port, or none and a name.
+- **A connection** joins a producer's line to a consumer. Each model names its ends, inside a chip and on a board alike.
+- **The core** is the one consumer that is no model, so an external input's change ends no run.
 
-Host code drives a net between runs through a model of the board, by `Bus::drive`, and reads every net at any time.
+Host code sets an output that a net listens to, by `CortexM::drive` between runs, and reads every net at any time. Each
+such drive discards the translated code.
+
+Feature 4 settles two more for the GPIO model: outputs of two value types in one model, `Digital` into the chip and
+`PadOutput` to the nets, for which the spike numbers a model's outputs; and a wake-up that stores into the bytes of
+several targets, where a view holds one target's.
 
 ## Guarantees
 - A receiver gives the same results at the same instants for a frame published ahead and for the same levels

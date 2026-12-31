@@ -1,16 +1,22 @@
 error[E0080]: evaluation panicked: a target has at most one model
+ --> src/memory.rs
+  |
+  |                 Ids::Targets(bases) => table.with_targets(C::TARGETS, bases, k),
+  |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim::memory::All::<Twice>::MODELS` failed inside this call
+  |
+note: inside `sim::memory::Models::with_targets::<Ram<4>>`
  --> $RUST/core/src/panic.rs
   |
   |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
-  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim::memory::All::<Twice>::MODELS` failed here
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the failure occurred here
   |
  ::: src/memory.rs
   |
-  | /                 assert!(
-  | |                     table.of_target[index] == NO_MODEL,
-  | |                     "a target has at most one model"
-  | |                 );
-  | |_________________- in this macro invocation
+  | /             assert!(
+  | |                 self.of_target[index] == NO_MODEL,
+  | |                 "a target has at most one model"
+  | |             );
+  | |_____________- in this macro invocation
 
 note: erroneous constant encountered
  --> src/memory.rs
@@ -19,13 +25,33 @@ note: erroneous constant encountered
   |                 ^^^^^^^^^^^^^^^^
 
 note: the above error was encountered while instantiating `fn sim::memory::Bus::<Twice>::new`
-  --> tests/compile/fail/models_of_one_target.rs:22:13
+  --> tests/compile/fail/models_of_one_target.rs:33:13
    |
-22 |     let _ = Bus::<Twice>::new(Ram);
+33 |     let _ = Bus::<Twice>::new(Ram);
    |             ^^^^^^^^^^^^^^^^^^^^^^
 
-note: erroneous constant encountered
+error[E0080]: evaluation panicked: a target has at most one model
  --> src/memory.rs
   |
-  |     let models = All::<C>::MODELS;
-  |                  ^^^^^^^^^^^^^^^^
+  |                 Ids::Targets(bases) => table.with_targets(C::TARGETS, bases, k),
+  |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim::memory::All::<Shared>::MODELS` failed inside this call
+  |
+note: inside `sim::memory::Models::with_targets::<Ram<4>>`
+ --> $RUST/core/src/panic.rs
+  |
+  |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the failure occurred here
+  |
+ ::: src/memory.rs
+  |
+  | /             assert!(
+  | |                 self.of_target[index] == NO_MODEL,
+  | |                 "a target has at most one model"
+  | |             );
+  | |_____________- in this macro invocation
+
+note: the above error was encountered while instantiating `fn sim::memory::Bus::<Shared>::new`
+  --> tests/compile/fail/models_of_one_target.rs:34:13
+   |
+34 |     let _ = Bus::<Shared>::new(Ram);
+   |             ^^^^^^^^^^^^^^^^^^^^^^^

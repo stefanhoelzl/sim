@@ -10,16 +10,16 @@ use core::ops::Range;
 
 use sim::memory::{
     Access, AddressRange, Bus, BusFault, Bytes, CallbackRange, Chip, Connection, Interceptor,
-    Master, MemoryView, Shape, Step, Target, Transfer, View, Width,
+    Master, MemoryView, ModelId, Producer, Shape, Step, Target, Transfer, View, Width,
 };
-use sim::signal::{Input, Level, Output};
+use sim::signal::{Digital, Input, Outputs};
 use sim::time::{Clock, Freq, Instant};
 use sim_arch_armv8m::Fpu;
 use sim_engine::__private::stats;
 use sim_engine::Translator;
 use sim_model_bench::memory::{Flash as Rom, Ram};
 use sim_model_cortex_m::__private::translator;
-use sim_model_cortex_m::{CortexM, CortexMChip, Interrupt, Line, Lines};
+use sim_model_cortex_m::{CortexM, CortexMChip, Line, Lines};
 
 use crate::agenda::{imm, ldr, mov32, str};
 use crate::random_sleeps::Draws;
@@ -105,9 +105,9 @@ struct Toy {
     log: Vec<(u64, u32, u32)>,
     lazies: u32,
     called: u32,
-    line: Output<Level>,
+    line: Outputs<Digital, 1>,
     core: Lines,
-    clock: Input<Clock>,
+    clock: Input<Digital>,
 }
 
 impl Toy {
@@ -171,7 +171,7 @@ impl Toy {
 
     fn end(&mut self, now: Instant) {
         self.copier.on = false;
-        self.line.set(Level::High);
+        self.line.set(0, Digital::HIGH);
         self.log.push((now.as_ps(), 0x100, self.copier.moved));
     }
 
@@ -265,7 +265,7 @@ impl<const LISTED: bool> Chip for Board<LISTED> {
                     GO => toy.copier.start = Some(value),
                     STOP => toy.copier.stop = true,
                     _ => {
-                        toy.line.set(Level::Low);
+                        toy.line.set(0, Digital::LOW);
                         return Ok(());
                     }
                 }
@@ -274,7 +274,7 @@ impl<const LISTED: bool> Chip for Board<LISTED> {
             },
         },
     ];
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line<End>>()];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<End, 0, Line<0>>()];
     const MASTERS: &'static [Master<Toy>] = &[Master {
         target: DMA,
         wake: Toy::wake,
@@ -292,18 +292,18 @@ impl<const LISTED: bool> Chip for Board<LISTED> {
 
 impl<const LISTED: bool> CortexMChip for Board<LISTED> {
     const FPU: Fpu = Fpu::NONE;
-    const CLOCK: fn(&Toy) -> &Input<Clock> = |toy| &toy.clock;
+    const CLOCK: fn(&Toy) -> &Input<Digital> = |toy| &toy.clock;
     const INTERRUPTS: u16 = 1;
     const LINES: Option<fn(&mut Toy) -> &mut Lines> = Some(|toy| &mut toy.core);
 }
 
-/// The end's line into interrupt 0.
+/// The master's output, its interrupt line.
 struct End;
 
-impl<const LISTED: bool> Interrupt<Board<LISTED>> for End {
-    const NUMBER: u16 = 0;
-    const FROM: Option<u32> = Some(DMA);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.line;
+impl<const LISTED: bool> Producer<Board<LISTED>> for End {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(DMA));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.line;
 }
 
 /// The next instruction of a program: r4 holds the device, r5 the source, r6 one output, and `sp` lies past the other;
@@ -381,7 +381,7 @@ fn machine_of<const LISTED: bool>(code: &[u16], lazy: bool) -> CortexM<Board<LIS
         log: vec![],
         lazies: 0,
         called: 0,
-        line: Output::new(Level::Low),
+        line: Outputs::new([Digital::LOW]),
         core: Lines::new(),
         clock: clock(),
     });
@@ -527,7 +527,7 @@ fn looping_from(start: Instant) -> CortexM<Board<true>> {
     looped.push(0xE7EB);
     let mut bus = machine_of::<true>(&looped, true).bus().clone();
     let freq = Freq::from_hz(160_000_000).expect("160 MHz is a frequency");
-    bus.state_mut().clock = Input::new(Clock::new(freq, start));
+    bus.state_mut().clock = Input::new(Digital::clock(Clock::new(freq, start)));
     let translator = Translator::new().expect("the translator builds");
     CortexM::new(config(FLASH, true), bus, translator)
 }

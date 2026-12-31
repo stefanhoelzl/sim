@@ -8,10 +8,10 @@
 //! instruction.
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, Counted, MemoryView, Model,
-    Shape, Target, View, Width,
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, Consumer, Counted, MemoryView, Model,
+    ModelId, Producer, Shape, Target, View, Width,
 };
-use sim::signal::{Change, Edges, Input, Level, Output};
+use sim::signal::{Change, Digital, Edges, Input, Level, Outputs};
 use sim::time::{Clock, Freq, Instant, SimDuration};
 use sim_arch_armv8m::Armv8m;
 use sim_engine::__private::stats;
@@ -48,10 +48,9 @@ struct Toy {
     seen: Vec<(u32, Width, u64, Option<u32>)>,
     sunk: Vec<u64>,
     woken: u32,
-    line: Output<Level>,
-    sink: Input<Level>,
-    core_line: Output<Level>,
-    core: Input<Level>,
+    lines: Outputs<Digital, 2>,
+    sink: Input<Digital>,
+    core: Input<Digital>,
 }
 
 /// The source's window: callbacks both ways, no bytes.
@@ -87,13 +86,13 @@ fn touched(
     toy.seen.push((offset, access.width(), ps, value));
     let does = offset & !REFUSED;
     if does == LINE || does == BOTH {
-        toy.line.set(Level::High);
+        toy.lines.set(TO_SINK, Digital::HIGH);
     }
     if does == SLOT || does == BOTH {
         view.wake_at(Some(access.instant() + SimDuration::from_ps(1)));
     }
     if does == INPUT {
-        toy.core_line.set(Level::High);
+        toy.lines.set(TO_CORE, Digital::HIGH);
     }
     if offset & REFUSED != 0 {
         return Err(BusFault::new());
@@ -137,24 +136,34 @@ impl Chip for Board {
             write: |toy, view, access, value| touched(toy, view, access, Some(value)),
         },
     ];
-    const CONNECTIONS: &'static [Connection<Self>] =
-        &[Connection::of::<ToSink>(), Connection::of::<ToCore>()];
-    const MODELS: &'static [Model<Toy>] = &[Model {
-        target: SOURCE,
-        wake: |toy, _, _| toy.woken += 1,
-    }];
+    const CONNECTIONS: &'static [Connection<Self>] = &[
+        Connection::of::<Source, TO_SINK, ToSink>(),
+        Connection::of::<Source, TO_CORE, ToCore>(),
+    ];
+    const MODELS: &'static [Model<Toy>] = &[Model::at(&[SOURCE], |toy, _, _| toy.woken += 1)];
+}
+
+/// The lines of the outputs.
+const TO_SINK: usize = 0;
+const TO_CORE: usize = 1;
+
+/// The source's outputs: its line into the sink, and the one into the core.
+struct Source;
+
+impl Producer<Board> for Source {
+    type Outputs = Outputs<Digital, 2>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(SOURCE));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.lines;
 }
 
 /// The source's line into the sink, whose reaction stores `MOVS r3, #7` (T1, §C2.4.119) at the sink's word 1.
 struct ToSink;
 
-impl Connect<Board> for ToSink {
-    type Value = Level;
-    const FROM: Option<u32> = Some(SOURCE);
-    const TO: Option<u32> = Some(SINK);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.line;
-    const INPUT: fn(&mut Toy) -> &mut Input<Level> = |toy| &mut toy.sink;
-    const REACTION: fn(&mut Toy, &mut View<'_>, Change<Level>) = |toy, view, change| {
+impl Consumer<Board> for ToSink {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(SINK));
+    const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.sink;
+    const REACTION: fn(&mut Toy, &mut View<'_>, Change<Digital>) = |toy, view, change| {
         toy.sunk.push(change.at.as_ps());
         view.store(4, Width::W16, 0x2307).expect("its bytes");
     };
@@ -162,11 +171,10 @@ impl Connect<Board> for ToSink {
 
 struct ToCore;
 
-impl Connect<Board> for ToCore {
-    type Value = Level;
-    const FROM: Option<u32> = Some(SOURCE);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.core_line;
-    const INPUT: fn(&mut Toy) -> &mut Input<Level> = |toy| &mut toy.core;
+impl Consumer<Board> for ToCore {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = None;
+    const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.core;
 }
 
 /// A form of an access, by an instruction that makes one with r1, the register it loads or stores, and r2, its base.
@@ -200,15 +208,13 @@ const STL: Form = form(&[0xE8C2, 0x1FAF], Width::W32, true);
 
 /// The core of the board with `program` at `pc`, r1 [`STORED`], r2 the source's register `offset`, and r6 `back`.
 fn machine(pc: u32, program: &[u16], offset: u32, back: u32) -> Timed<Board> {
-    let low = Output::new(Level::Low);
     let mut bus = Bus::<Board>::new(Toy {
         seen: Vec::new(),
         sunk: Vec::new(),
         woken: 0,
-        line: low,
-        sink: Input::new(Level::Low),
-        core_line: low,
-        core: Input::new(Level::Low),
+        lines: Outputs::new([Digital::LOW; 2]),
+        sink: Input::new(Digital::LOW),
+        core: Input::new(Digital::LOW),
     });
     let bytes: Vec<u8> = program.iter().flat_map(|half| half.to_le_bytes()).collect();
     bus.view_mut(pc).expect("the code's target has bytes")[..bytes.len()].copy_from_slice(&bytes);
@@ -256,7 +262,7 @@ fn made_once(does: u32, form: Form) {
             vec![(does + refused, form.width, PERIOD, stored)],
             vec![PERIOD; usize::from(line)],
             u32::from(slot),
-            Level::from(does == INPUT),
+            Level::from(does == INPUT).into(),
         );
         let seen = (
             toy.seen.clone(),
@@ -378,10 +384,7 @@ impl Chip for Counts {
             write: |_, _, _, _| Ok(()),
         },
     ];
-    const MODELS: &'static [Model<Edges>] = &[Model {
-        target: SOURCE,
-        wake: |_, _, _| {},
-    }];
+    const MODELS: &'static [Model<Edges>] = &[Model::at(&[SOURCE], |_, _, _| {})];
     const COUNTS: &'static [Counted<Edges>] = &[Counted {
         target: SOURCE,
         edges: |edges| edges,
@@ -402,7 +405,7 @@ fn a_count_of_any_ratio_answers_at_the_access_s_instant() {
     ] {
         let freq = Freq::from_hz(hz).expect("a frequency");
         let clock = Clock::new(freq, Instant::from_ps(zero));
-        let mut bus = Bus::<Counts>::new(Edges::new(clock, Instant::from_ps(0)));
+        let mut bus = Bus::<Counts>::new(Edges::new(Digital::clock(clock), Instant::from_ps(0)));
         let program = [0x2001, 0x6811, 0x6813, 0x6814, 0x6815, B_SELF];
         let bytes = program.map(u16::to_le_bytes).concat();
         bus.view_mut(CODE).expect("the flash has bytes")[..bytes.len()].copy_from_slice(&bytes);

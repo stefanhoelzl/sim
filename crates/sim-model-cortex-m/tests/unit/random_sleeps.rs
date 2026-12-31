@@ -5,15 +5,15 @@
 //! in which it can't: every access and wake-up at its instant, every cycle count, and every state are equal.
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, Master, MemoryView, Model,
-    Shape, Step, Target, Transfer, View, Width,
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, Consumer, Master, MemoryView, Model,
+    ModelId, Producer, Shape, Step, Target, Transfer, View, Width,
 };
-use sim::signal::{Change, Input, Level, Output};
+use sim::signal::{Change, Digital, Input, Outputs};
 use sim::time::{Clock, Freq, Instant, SimDuration};
 use sim_arch_armv8m::Fpu;
 use sim_engine::Translator;
 use sim_model_bench::memory::{Flash as Rom, Ram};
-use sim_model_cortex_m::{CortexM, CortexMChip, Interrupt, Line, Lines};
+use sim_model_cortex_m::{CortexM, CortexMChip, Line, Lines};
 
 mod stops;
 
@@ -67,12 +67,11 @@ struct Toy {
     master: Draws,
     left: u64,
     log: Vec<(Did, u64)>,
-    lines: [Output<Level>; 2],
-    start: Output<Level>,
-    started: Input<Level>,
-    speed: Output<Clock>,
+    dma: Outputs<Digital, 1>,
+    timer: Outputs<Digital, 3>,
+    started: Input<Digital>,
     core: Lines,
-    clock: Input<Clock>,
+    clock: Input<Digital>,
 }
 
 /// A window of registers, callbacks both ways, no bytes.
@@ -115,26 +114,26 @@ fn dma(
 ) -> Result<(), BusFault> {
     let did = Did::Access(DMA + access.offset(), value.is_some());
     toy.log.push((did, access.instant().as_ps()));
-    let line = &mut toy.lines[0];
+    let line = &mut toy.dma;
     match (access.offset(), value) {
         (START, Some(value)) => {
             let delay = SimDuration::from_ps(u64::from(value));
             view.wake_at(Some(access.instant() + delay));
         }
-        (HIGH, _) => line.set(Level::High),
+        (HIGH, _) => line.set(0, Digital::HIGH),
         (HIGH_REFUSED, _) => {
-            line.set(Level::High);
+            line.set(0, Digital::HIGH);
             return Err(BusFault::new());
         }
         (PULSE, _) => {
-            line.set(Level::High);
-            line.set(Level::Low);
+            line.set(0, Digital::HIGH);
+            line.set(0, Digital::LOW);
         }
         (LOW_REFUSED, _) => {
-            line.set(Level::Low);
+            line.set(0, Digital::LOW);
             return Err(BusFault::new());
         }
-        _ => line.set(Level::Low),
+        _ => line.set(0, Digital::LOW),
     }
     Ok(())
 }
@@ -144,7 +143,7 @@ fn timer(toy: &mut Toy, view: &mut View<'_>, access: Access, value: Option<u32>)
     let did = Did::Access(TIMER + access.offset(), value.is_some());
     toy.log.push((did, access.instant().as_ps()));
     match value {
-        None => toy.lines[1].set(Level::Low),
+        None => toy.timer.set(RAISED, Digital::LOW),
         Some(value) => {
             let delay = SimDuration::from_ps(u64::from(value.max(1)));
             view.wake_at(Some(access.instant() + delay));
@@ -156,21 +155,21 @@ fn timer(toy: &mut Toy, view: &mut View<'_>, access: Access, value: Option<u32>)
 /// the next one, a few ps, some whole cycles, about a cycle, or far away.
 fn tick(toy: &mut Toy, view: &mut View<'_>, at: Instant) {
     toy.log.push((Did::ModelWoke, at.as_ps()));
-    let line = &mut toy.lines[1];
+    let outs = &mut toy.timer;
     match toy.model.below(12) {
-        0 | 1 => line.set(Level::High),
-        2 => line.set(Level::Low),
+        0 | 1 => outs.set(RAISED, Digital::HIGH),
+        2 => outs.set(RAISED, Digital::LOW),
         3 => {
-            line.set(Level::High);
-            line.set(Level::Low);
+            outs.set(RAISED, Digital::HIGH);
+            outs.set(RAISED, Digital::LOW);
         }
-        4 | 5 => toy.start.set(Level::High),
-        6 => toy.start.set(Level::Low),
+        4 | 5 => outs.set(STARTS, Digital::HIGH),
+        6 => outs.set(STARTS, Digital::LOW),
         7 => {
             let hz = [160_000_000, 100_000_000, 48_000_000, 7_000_001];
             let hz = hz[usize::try_from(toy.model.below(4)).expect("an index")];
             let freq = Freq::from_hz(hz).expect("a frequency");
-            toy.speed.set(Clock::new(freq, at));
+            outs.set(SPEED, Digital::clock(Clock::new(freq, at)));
         }
         _ => {}
     }
@@ -209,7 +208,7 @@ fn wake(toy: &mut Toy, view: &mut View<'_>, at: Instant) -> Option<Step> {
     let delay = SimDuration::from_ps(1 + toy.master.below(90_000));
     view.wake_at((toy.master.below(4) != 0).then(|| at + delay));
     if toy.master.below(9) == 0 {
-        toy.lines[0].set(Level::High);
+        toy.dma.set(0, Digital::HIGH);
     }
     step(toy)
 }
@@ -224,7 +223,7 @@ fn answer(
     let did = Did::Answered(answer.is_err());
     toy.log.push((did, at.as_ps()));
     if toy.left == 0 && toy.master.below(5) == 0 {
-        toy.lines[0].set(Level::High);
+        toy.dma.set(0, Digital::HIGH);
     }
     step(toy)
 }
@@ -268,15 +267,12 @@ impl Chip for Board {
         },
     ];
     const CONNECTIONS: &'static [Connection<Self>] = &[
-        Connection::of::<Line<LineOf<0>>>(),
-        Connection::of::<Line<LineOf<1>>>(),
-        Connection::of::<Start>(),
-        Connection::of::<Speed>(),
+        Connection::of::<Dma, 0, Line<0>>(),
+        Connection::of::<Timer, RAISED, Line<1>>(),
+        Connection::of::<Timer, STARTS, Start>(),
+        Connection::of::<Timer, SPEED, Speed>(),
     ];
-    const MODELS: &'static [Model<Toy>] = &[Model {
-        target: TIMER,
-        wake: tick,
-    }];
+    const MODELS: &'static [Model<Toy>] = &[Model::at(&[TIMER], tick)];
     const MASTERS: &'static [Master<Toy>] = &[Master {
         target: DMA,
         wake,
@@ -286,41 +282,52 @@ impl Chip for Board {
 
 impl CortexMChip for Board {
     const FPU: Fpu = Fpu::NONE;
-    const CLOCK: fn(&Toy) -> &Input<Clock> = |toy| &toy.clock;
+    const CLOCK: fn(&Toy) -> &Input<Digital> = |toy| &toy.clock;
     const INTERRUPTS: u16 = 2;
     const LINES: Option<fn(&mut Toy) -> &mut Lines> = Some(|toy| &mut toy.core);
 }
 
-/// The line of the master's target and of the model's, each into the interrupt of its number.
-struct LineOf<const N: usize>;
+/// The lines of the outputs.
+const RAISED: usize = 0;
+const STARTS: usize = 1;
+const SPEED: usize = 2;
 
-impl<const N: usize> Interrupt<Board> for LineOf<N> {
-    const NUMBER: u16 = [0, 1][N];
-    const FROM: Option<u32> = Some([DMA, TIMER][N]);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.lines[N];
+/// The master's output, its interrupt line.
+struct Dma;
+
+impl Producer<Board> for Dma {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(DMA));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.dma;
+}
+
+/// The timer's outputs: its interrupt line, its start of the master, and the core's clock.
+struct Timer;
+
+impl Producer<Board> for Timer {
+    type Outputs = Outputs<Digital, 3>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(TIMER));
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.timer;
 }
 
 /// The model's word to the master, which wakes at its instant.
 struct Start;
 
-impl Connect<Board> for Start {
-    type Value = Level;
-    const FROM: Option<u32> = Some(TIMER);
-    const TO: Option<u32> = Some(DMA);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |toy| &toy.start;
-    const INPUT: fn(&mut Toy) -> &mut Input<Level> = |toy| &mut toy.started;
-    const REACTION: fn(&mut Toy, &mut View<'_>, Change<Level>) =
+impl Consumer<Board> for Start {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(DMA));
+    const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.started;
+    const REACTION: fn(&mut Toy, &mut View<'_>, Change<Digital>) =
         |_, view, change| view.wake_at(Some(change.at));
 }
 
 /// The model's clock into the core's.
 struct Speed;
 
-impl Connect<Board> for Speed {
-    type Value = Clock;
-    const FROM: Option<u32> = Some(TIMER);
-    const OUTPUT: fn(&Toy) -> &Output<Clock> = |toy| &toy.speed;
-    const INPUT: fn(&mut Toy) -> &mut Input<Clock> = |toy| &mut toy.clock;
+impl Consumer<Board> for Speed {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = None;
+    const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |toy| &mut toy.clock;
 }
 
 /// The program of `seed`: the two interrupts enabled, `SysTick` with a reload of 40 to 239, on for two seeds of three,
@@ -367,7 +374,6 @@ fn flash(seed: u64) -> Flash {
 
 /// The machine of `seed`.
 fn machine(seed: u64) -> CortexM<Board> {
-    let low = Output::new(Level::Low);
     let core_clock = clock();
     let mut bus = Bus::<Board>::new(Toy {
         flash: Rom,
@@ -376,10 +382,9 @@ fn machine(seed: u64) -> CortexM<Board> {
         master: Draws::new(seed + 1_000_000),
         left: 0,
         log: Vec::new(),
-        lines: [low; 2],
-        start: low,
-        started: Input::new(Level::Low),
-        speed: Output::new(core_clock.value()),
+        dma: Outputs::new([Digital::LOW]),
+        timer: Outputs::new([Digital::LOW, Digital::LOW, core_clock.value()]),
+        started: Input::new(Digital::LOW),
         core: Lines::new(),
         clock: core_clock,
     });

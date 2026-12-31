@@ -1,12 +1,12 @@
 // The last line of a core with the Cortex-M33's most interrupts, 480 (specs/architecture/interrupts.md, "Interrupt
 // lines").
-use sim::memory::{Bus, Chip, Connection, Producer, Shape, Target};
+use sim::memory::{Bus, Chip, Connection, ModelId, Producer, Shape, Target};
 use sim::signal::{Digital, Input, Outputs};
 use sim::time::{Clock, Freq, Instant};
 use sim_arch_armv8m::Fpu;
 use sim_engine::Translator;
 use sim_model_bench::memory::Ram;
-use sim_model_cortex_m::{CortexM, CortexMChip, CortexMConfig, Interrupt, Line, Lines};
+use sim_model_cortex_m::{CortexM, CortexMChip, CortexMConfig, Line, Lines};
 
 #[derive(Clone, Debug, PartialEq)]
 struct Wired {
@@ -19,15 +19,8 @@ struct Wired {
 struct Host;
 impl Producer<Wired> for Host {
     type Outputs = Outputs<Digital, 1>;
-    const BASE: Option<u32> = None;
+    const MODEL: Option<ModelId> = None;
     const OUTPUTS: fn(&mut Wired) -> &mut Self::Outputs = |w| &mut w.line;
-}
-
-struct Last;
-impl Interrupt<Wired> for Last {
-    const NUMBER: u16 = 479;
-    type From = Host;
-    const LINE: usize = 0;
 }
 
 impl Chip for Wired {
@@ -38,7 +31,7 @@ impl Chip for Wired {
         read: |w, view, access| sim::memory::read(&mut w.ram, view, access),
         write: |w, view, access, value| sim::memory::write(&mut w.ram, view, access, value),
     }];
-    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line<Last>>()];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Host, 0, Line<479>>()];
 }
 
 impl CortexMChip for Wired {

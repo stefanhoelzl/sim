@@ -2191,12 +2191,9 @@ mod tests {
             read: sim::memory::read,
             write: sim::memory::write,
         }];
-        const MODELS: &'static [Model<Rewritten>] = &[Model {
-            target: 0,
-            wake: |_, view, _| {
-                let _ = view.store(0, Width::W32, 1);
-            },
-        }];
+        const MODELS: &'static [Model<Rewritten>] = &[Model::at(&[0], |_, view, _| {
+            let _ = view.store(0, Width::W32, 1);
+        })];
     }
 
     /// Where an access changed code, a context without an exit shows the patch as an empty table (`patched-exit`): a

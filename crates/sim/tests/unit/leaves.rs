@@ -3,11 +3,13 @@
 //! same chip where a slot lies before the run's end. Every expected value is worked out by hand.
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, Model, Shape,
-    Target, Transfer, View, Width,
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, Consumer, MemoryView, Model, ModelId,
+    Producer, Shape, Target, Transfer, View, Width,
 };
-use sim::signal::{Change, Input, Level, Output};
+use sim::signal::{Change, Digital, Input, Level, Outputs};
 use sim::time::Instant;
+
+use crate::signals::flip;
 
 /// The switch, the lamp, and the clock, whose model's slot decides the path.
 const SWITCH: u32 = 0x100;
@@ -28,11 +30,10 @@ const OWN: u32 = 0x80;
 /// wake-ups each saw, and the clock's wake-ups.
 #[derive(Clone, Debug, PartialEq)]
 struct Board {
-    line: Output<Level>,
-    core: Output<Level>,
-    lamp: Input<Level>,
-    pin: Input<Level>,
-    seen: Vec<(Change<Level>, u32)>,
+    lines: Outputs<Digital, 2>,
+    lamp: Input<Digital>,
+    pin: Input<Digital>,
+    seen: Vec<(Change<Digital>, u32)>,
     ticks: u32,
 }
 
@@ -89,15 +90,15 @@ impl<const ARMS: bool> MemoryView for Word<ARMS> {
 
 /// The access of the switch that does what the bits `does` say.
 fn act(board: &mut Board, view: &mut View<'_>, does: u32) -> Result<(), BusFault> {
-    let turned = !board.line.value();
+    let turned = Level::from(board.lines.values()[TO_LAMP] == Digital::LOW);
     if does & (LINE | TWICE) != 0 {
-        board.line.set(turned);
+        board.lines.set(TO_LAMP, turned.into());
     }
     if does & TWICE != 0 {
-        board.line.set(!turned);
+        board.lines.set(TO_LAMP, (!turned).into());
     }
     if does & CORE != 0 {
-        board.core.set(!board.core.value());
+        flip(&mut board.lines, TO_CORE);
     }
     if does & STORE != 0 {
         view.store(OWN, Width::W32, does)?;
@@ -108,16 +109,27 @@ fn act(board: &mut Board, view: &mut View<'_>, does: u32) -> Result<(), BusFault
     Ok(())
 }
 
+/// The lines of the outputs.
+const TO_LAMP: usize = 0;
+const TO_CORE: usize = 1;
+
+/// The switch's outputs: its line into the lamp, and the one into the core.
+struct FromSwitch;
+
+impl Producer<Board> for FromSwitch {
+    type Outputs = Outputs<Digital, 2>;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(SWITCH));
+    const OUTPUTS: fn(&mut Board) -> &mut Self::Outputs = |b| &mut b.lines;
+}
+
 /// The switch's line into the lamp, whose reaction stores the clock's wake-ups, 0x100 more, into its word.
 struct ToLamp;
 
-impl Connect<Board> for ToLamp {
-    type Value = Level;
-    const FROM: Option<u32> = Some(SWITCH);
-    const TO: Option<u32> = Some(LAMP);
-    const OUTPUT: fn(&Board) -> &Output<Level> = |b| &b.line;
-    const INPUT: fn(&mut Board) -> &mut Input<Level> = |b| &mut b.lamp;
-    const REACTION: fn(&mut Board, &mut View<'_>, Change<Level>) = |b, view, change| {
+impl Consumer<Board> for ToLamp {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = Some(ModelId::Target(LAMP));
+    const INPUT: fn(&mut Board) -> &mut Input<Digital> = |b| &mut b.lamp;
+    const REACTION: fn(&mut Board, &mut View<'_>, Change<Digital>) = |b, view, change| {
         b.seen.push((change, b.ticks));
         view.store(0, Width::W32, 0x100 + b.ticks)
             .expect("its word");
@@ -127,11 +139,10 @@ impl Connect<Board> for ToLamp {
 /// The switch's other line into the core.
 struct ToCore;
 
-impl Connect<Board> for ToCore {
-    type Value = Level;
-    const FROM: Option<u32> = Some(SWITCH);
-    const OUTPUT: fn(&Board) -> &Output<Level> = |b| &b.core;
-    const INPUT: fn(&mut Board) -> &mut Input<Level> = |b| &mut b.pin;
+impl Consumer<Board> for ToCore {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = None;
+    const INPUT: fn(&mut Board) -> &mut Input<Digital> = |b| &mut b.pin;
 }
 
 impl Chip for Board {
@@ -170,15 +181,14 @@ impl Chip for Board {
             },
         },
     ];
-    const CONNECTIONS: &'static [Connection<Self>] =
-        &[Connection::of::<ToLamp>(), Connection::of::<ToCore>()];
-    const MODELS: &'static [Model<Self>] = &[Model {
-        target: CLOCK,
-        wake: |b, view, _| {
-            b.ticks += 1;
-            view.store(0, Width::W32, b.ticks).expect("its word");
-        },
-    }];
+    const CONNECTIONS: &'static [Connection<Self>] = &[
+        Connection::of::<FromSwitch, TO_LAMP, ToLamp>(),
+        Connection::of::<FromSwitch, TO_CORE, ToCore>(),
+    ];
+    const MODELS: &'static [Model<Self>] = &[Model::at(&[CLOCK], |b, view, _| {
+        b.ticks += 1;
+        view.store(0, Width::W32, b.ticks).expect("its word");
+    })];
 }
 
 const fn ps(ps: u64) -> Instant {
@@ -201,10 +211,9 @@ struct Seen {
 /// The access `does` of the switch at 1 000 ps, by a read or a write, in a run up to `end`, the clock's slot at `slot`.
 fn access(does: u32, reads: bool, (end, slot): (u64, u32)) -> Seen {
     let mut bus = Bus::<Board>::new(Board {
-        line: Output::new(Level::Low),
-        core: Output::new(Level::Low),
-        lamp: Input::new(Level::Low),
-        pin: Input::new(Level::Low),
+        lines: Outputs::new([Digital::LOW; 2]),
+        lamp: Input::new(Digital::LOW),
+        pin: Input::new(Digital::LOW),
         seen: Vec::new(),
         ticks: 0,
     });
@@ -289,7 +298,7 @@ fn a_wired_leaf_answers_as_the_general_path_does() {
             assert_eq!(state.seen.len(), changes, "{name}");
             assert_eq!(
                 state.pin.value(),
-                Level::from(does & CORE != 0),
+                Level::from(does & CORE != 0).into(),
                 "{name}: the core's input"
             );
         }
@@ -313,7 +322,7 @@ fn an_access_of_a_wired_leaf_at_a_slot_s_instant_wakes_its_model_first() {
             assert_eq!(seen.bus.changed(), &record, "{name}");
             assert_eq!((seen.bus.state().ticks, seen.bus.head()), (1, None));
             assert!(seen.bus.state().seen.iter().all(|&(change, ticks)| {
-                (change.at, change.after, ticks) == (ps(1_000), Level::High, 1)
+                (change.at, change.after, ticks) == (ps(1_000), Digital::HIGH, 1)
             }));
         }
     }
