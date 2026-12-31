@@ -68,11 +68,11 @@ def _ibis() -> list[str]:
 
 def number(text: str) -> float:
     """An IBIS number: `3.3pF`, `-31.1mA`."""
-    m = re.match(r"([-+.\dE]+)\s*([munpk]?)", text)
+    m = re.fullmatch(r"([-+.\dE]+)([fpnumk]?)(?:[AFHVs]|Ohm)?", text)
     if not m:
         msg = f"no number: {text}"
         raise ValueError(msg)
-    return float(m[1]) * {"": 1, "k": 1e3, "m": 1e-3, "u": 1e-6, "n": 1e-9, "p": 1e-12}[m[2]]
+    return float(m[1]) * {"": 1, "k": 1e3, "m": 1e-3, "u": 1e-6, "n": 1e-9, "p": 1e-12, "f": 1e-15}[m[2]]
 
 
 @functools.cache

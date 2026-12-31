@@ -3,6 +3,7 @@
 import sys
 
 import checks
+import describe
 import fab
 import formulas
 import layout
@@ -21,5 +22,6 @@ def build() -> None:
         sys.exit("a formula's limit isn't kept")
     schematic.build(circuit)
     layout.build(circuit, hints)
+    describe.write(circuit, hints, simulate.edges(hints))
     fab.write(circuit)
     fab.picture()
