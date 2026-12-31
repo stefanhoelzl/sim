@@ -19,8 +19,10 @@
 /// (`connection*`, `line_past_the_outputs`, `too_many_connections`) of a line past its producer's outputs doesn't
 /// compile, nor, once a bus reads the chip, does one whose producer or consumer names no target's base or no model, a
 /// list whose producers are out of order, or one of more than `MAX_CONNECTIONS` connections; nor do more outputs than
-/// marks (`more_outputs_than_marks`). Nor does a chip's list of models (`model*`, `too_many_models`) with a base that
-/// no target has, a model at no base, two models of one target or one name, or more than `MAX_TARGETS` models
+/// marks (`more_outputs_than_marks`, `more_pins_than_marks`), a pad's output into a `Digital` input
+/// (`pad_output_into_a_digital_input`), a line past the producer's lines of the consumer's kind (`line_past_its_kind`),
+/// or a pad past its net's (`pad_past_the_net`). Nor does a chip's list of models (`model*`, `too_many_models`) with a
+/// base that no target has, a model at no base, two models of one target or one name, or more than `MAX_TARGETS` models
 /// (specs/architecture/agenda.md, "Decisions"). Nor does a board (`board*`, `models_of_one_name`) whose models or
 /// connections are too many with its chip's, with a model of its chip's name, or with a model at a target.
 /// One of the most models and connections, whose names differ in a few bytes, builds. Nor does a chip's list of counts

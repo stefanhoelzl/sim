@@ -1,7 +1,8 @@
 //! Signals: the values that one model of a chip produces and others consume.
 //!
 //! A signal is a value that changes at instants, of a value type ([`Value`]): [`Digital`], a line between two models,
-//! such as an interrupt line, an enable, a trigger, or a clock. Its producer holds its signals in its [`Outputs`] and
+//! such as an interrupt line, an enable, a trigger, or a clock; or, at a net, what a pad does to it ([`PadOutput`]) and
+//! what it gives its pads ([`PadInput`]). Its producer holds its signals in its [`Outputs`] and
 //! sets one during one of its operations: a bus callback, its wake-up at the instant of its slot in the chip's agenda
 //! ([`Model`](crate::memory::Model)), or its reaction to a change of one of its inputs. The value a line holds when the
 //! operation ends is what the chip's connections deliver, at the operation's instant, to the [`Input`] of each consumer
@@ -12,6 +13,9 @@
 //! has run.
 //!
 //! A consumer of a clock counts its rises with [`Edges`], and wakes at them through its slot in the chip's agenda.
+//!
+//! A pin of the chip and a pin of an external model meet at a [`Net`], each by a [`Pad`]: it turns a model's digital
+//! signal into what the pin does to the net, and what the net carries into a level.
 //!
 //! A sample at an instant sees the level from just before it, as a flop samples the value from before its edge: a
 //! change at `t` is seen from `t + 1 ps` on, so that the order in which models run at one instant changes no result.
@@ -39,6 +43,7 @@
 //! ```
 
 mod digital;
+mod pad;
 
 use core::fmt::Debug;
 use core::hash::{Hash, Hasher};
@@ -46,29 +51,29 @@ use core::num::NonZeroU64;
 use core::ops::Not;
 
 pub use digital::{Digital, Rises, Word};
+pub use pad::{MicroVolts, Net, Pad, PadInput, PadOutput, Pull};
 
 use crate::time::{AccessInstant, Clock, CoreClock, CycleAt, Instant, Ratio};
 use digital::Counted;
 
-/// A value type of a signal: [`Digital`], which this trait is implemented for alone.
-pub trait Value:
-    Copy + Debug + PartialEq + 'static + sealed::Sealed<<Self as Value>::Sample>
-{
-    /// What a sample of the signal at an instant sees: a [`Level`] for [`Digital`].
-    type Sample;
-}
+/// A value type of a signal: [`Digital`], and at a net [`PadOutput`] and [`PadInput`], which this trait is implemented
+/// for alone.
+pub trait Value: Copy + Debug + PartialEq + 'static + sealed::Sealed {}
 
-/// What a producer's outputs are to the bus: [`Outputs`], which this trait is implemented for alone.
-pub trait OutputSet: 'static + sealed::Lines<<Self as OutputSet>::Value> {
-    /// The lines' value type.
-    type Value: Value;
-    /// How many lines it holds.
+/// What a producer's outputs are to the bus: [`Outputs`] and [`PinOutputs`], which this trait is implemented for alone.
+pub trait OutputSet: 'static + sealed::Marked {}
+
+/// Outputs that have lines of the value type `T`: [`Outputs`] of one type, [`PinOutputs`] of two, each numbered from 0.
+/// The value type of a connection's consumer picks the kind of line.
+pub trait Carries<T: Value>: OutputSet + sealed::Lines<T> {
+    /// How many lines of the type it holds.
     const LINES: usize;
 }
 
-/// The seals of [`Value`], [`OutputSet`], and [`When`]: traits no other crate can name.
+/// The seals of [`Value`], [`OutputSet`], [`Carries`], [`NetOf::Net`](crate::memory::NetOf::Net), and [`When`]: traits
+/// no other crate can name.
 pub(crate) mod sealed {
-    use super::Marks;
+    use super::{Input, Marks, Outputs, PadInput, PadOutput};
     use crate::time::Instant;
 
     /// Implemented by [`Instant`] and [`AccessInstant`](super::AccessInstant) alone.
@@ -77,18 +82,33 @@ pub(crate) mod sealed {
         fn count(self, edges: &super::Edges) -> u64;
     }
 
-    /// A signal of samples `S`.
-    pub trait Sealed<S> {
-        /// The sample just before `t`.
-        fn before(&self, t: Instant) -> S;
+    /// A value of a signal.
+    pub trait Sealed {}
+
+    /// The outputs of a producer.
+    pub trait Marked {
+        /// The marks of the lines set since the last delivery.
+        fn marked(&mut self) -> Marks<'_>;
     }
 
     /// The lines of a producer, of the values `T`.
     pub trait Lines<T> {
+        /// The mark of the type's line 0; its other lines' follow.
+        const FIRST: usize;
         /// The value of line `line`.
         fn line(&self, line: usize) -> &T;
-        /// The marks of the lines set since the last delivery.
-        fn marked(&mut self) -> Marks<'_>;
+    }
+
+    /// A net of any count of pads, as its connections reach it: a [`Net`](super::Net).
+    pub trait AnyNet: 'static {
+        /// The count of its pads.
+        const PADS: usize;
+        /// The input of pad `pad`.
+        fn pad(&mut self, pad: usize) -> &mut Input<PadOutput>;
+        /// What it gives its pads.
+        fn line(&mut self) -> &mut Outputs<PadInput, 1>;
+        /// The reaction to a change of one of its pads at `at`.
+        fn on_change(&mut self, at: Instant);
     }
 }
 
@@ -128,10 +148,10 @@ impl Change<Digital> {
 
 /// A model's outputs, `N` lines, with a mark per line set since the last delivery; `W` words of 64 marks hold `N`.
 ///
-/// A model holds one, in its state, for all the signals it produces, and sets its lines during its operations. The
-/// value a line holds when an operation ends is the one the chip's connections deliver, at the operation's instant: a
-/// value set and set back within one operation is no change. Two are equal where their values are, whatever their
-/// marks.
+/// A model holds one, in its state, for all the signals it produces, and sets its lines during its operations; a model
+/// that drives pads too holds a [`PinOutputs`]. The value a line holds when an operation ends is the one the chip's
+/// connections deliver, at the operation's instant: a value set and set back within one operation is no change. Two are
+/// equal where their values are, whatever their marks.
 #[derive(Clone, Debug)]
 pub struct Outputs<T, const N: usize, const W: usize = 1> {
     values: [T; N],
@@ -229,20 +249,165 @@ impl<T: Value, const N: usize, const W: usize> Outputs<T, N, W> {
 }
 
 impl<T: Value, const N: usize, const W: usize> sealed::Lines<T> for Outputs<T, N, W> {
+    const FIRST: usize = 0;
+
     #[inline]
     fn line(&self, line: usize) -> &T {
         &self.values[line]
     }
+}
 
+impl<T: Value, const N: usize, const W: usize> sealed::Marked for Outputs<T, N, W> {
     #[inline]
     fn marked(&mut self) -> Marks<'_> {
         self.marks()
     }
 }
 
-impl<T: Value, const N: usize, const W: usize> OutputSet for Outputs<T, N, W> {
-    type Value = T;
+impl<T: Value, const N: usize, const W: usize> OutputSet for Outputs<T, N, W> {}
+
+impl<T: Value, const N: usize, const W: usize> Carries<T> for Outputs<T, N, W> {
     const LINES: usize = N;
+}
+
+/// The outputs of a model with both kinds: `N` signals into the chip and `M` pads to nets, each numbered from 0, with a
+/// mark per line set since the last delivery; `W` words of 64 marks hold `N + M`.
+///
+/// It is to a model with pins what [`Outputs`] is to any other: a model holds one, and a value set and set back within
+/// one operation is no change. Two are equal where their values are, whatever their marks.
+///
+/// ```
+/// use sim::signal::{Digital, MicroVolts, Pad, PinOutputs, Pull};
+///
+/// let pad = Pad::new(MicroVolts::from_mv(3_300), MicroVolts::from_mv(1_650));
+/// let mut outs = PinOutputs::<1, 2>::new([Digital::LOW], [pad.release(Pull::None); 2]);
+/// outs.set_signal(0, Digital::HIGH);
+/// outs.set_pad(1, pad.drive(Digital::LOW));
+/// assert_eq!(outs.signals(), [Digital::HIGH]);
+/// assert_eq!(outs.pads(), [pad.release(Pull::None), pad.drive(Digital::LOW)]);
+/// ```
+#[derive(Clone, Debug)]
+pub struct PinOutputs<const N: usize, const M: usize, const W: usize = 1> {
+    signals: [Digital; N],
+    pads: [PadOutput; M],
+    /// The marks as in [`Outputs`], the signals' first, then the pads'.
+    marks: [u64; W],
+}
+
+impl<const N: usize, const M: usize, const W: usize> PinOutputs<N, M, W> {
+    /// The outputs of `signals` and `pads`, the model's at reset, none marked. More of both than `W` words of 64 marks
+    /// hold don't compile.
+    #[must_use]
+    pub const fn new(signals: [Digital; N], pads: [PadOutput; M]) -> Self {
+        // compile-time: each line has a mark, so that a set line is delivered (specs/architecture/signals.md,
+        // "Decisions").
+        const {
+            assert!(
+                N + M <= 64 * W,
+                "a model's outputs have a mark each: 64 per word"
+            );
+        }
+        Self {
+            signals,
+            pads,
+            marks: [0; W],
+        }
+    }
+
+    /// Sets signal `line` to `value`, during one of the model's operations, and marks it.
+    ///
+    /// # Panics
+    ///
+    /// For a `line` at or past `N`.
+    #[inline]
+    pub const fn set_signal(&mut self, line: usize, value: Digital) {
+        // invariant-not-enforced: output-changes-by-set (specs/architecture/signals.md): as `Outputs::set`.
+        self.signals[line] = value;
+        self.mark(line);
+    }
+
+    /// Sets what pad `pad` does to its net to `value`, during one of the model's operations, and marks it.
+    ///
+    /// # Panics
+    ///
+    /// For a `pad` at or past `M`.
+    #[inline]
+    pub const fn set_pad(&mut self, pad: usize, value: PadOutput) {
+        // invariant-not-enforced: output-changes-by-set (specs/architecture/signals.md): as `Outputs::set`.
+        self.pads[pad] = value;
+        self.mark(N + pad);
+    }
+
+    /// Marks the line whose mark is `mark`.
+    #[inline]
+    const fn mark(&mut self, mark: usize) {
+        self.marks[mark / 64] |= 1 << (mark % 64);
+    }
+
+    /// The signals, by line.
+    #[must_use]
+    pub const fn signals(&self) -> &[Digital] {
+        &self.signals
+    }
+
+    /// What each pad does to its net.
+    #[must_use]
+    pub const fn pads(&self) -> &[PadOutput] {
+        &self.pads
+    }
+}
+
+impl<const N: usize, const M: usize, const W: usize> PartialEq for PinOutputs<N, M, W> {
+    fn eq(&self, other: &Self) -> bool {
+        self.signals == other.signals && self.pads == other.pads
+    }
+}
+
+impl<const N: usize, const M: usize, const W: usize> Eq for PinOutputs<N, M, W> {}
+
+impl<const N: usize, const M: usize, const W: usize> Hash for PinOutputs<N, M, W> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        (self.signals, self.pads).hash(state);
+    }
+}
+
+impl<const N: usize, const M: usize, const W: usize> sealed::Lines<Digital>
+    for PinOutputs<N, M, W>
+{
+    const FIRST: usize = 0;
+
+    #[inline]
+    fn line(&self, line: usize) -> &Digital {
+        &self.signals[line]
+    }
+}
+
+impl<const N: usize, const M: usize, const W: usize> sealed::Lines<PadOutput>
+    for PinOutputs<N, M, W>
+{
+    const FIRST: usize = N;
+
+    #[inline]
+    fn line(&self, line: usize) -> &PadOutput {
+        &self.pads[line]
+    }
+}
+
+impl<const N: usize, const M: usize, const W: usize> sealed::Marked for PinOutputs<N, M, W> {
+    #[inline]
+    fn marked(&mut self) -> Marks<'_> {
+        Marks(&mut self.marks)
+    }
+}
+
+impl<const N: usize, const M: usize, const W: usize> OutputSet for PinOutputs<N, M, W> {}
+
+impl<const N: usize, const M: usize, const W: usize> Carries<Digital> for PinOutputs<N, M, W> {
+    const LINES: usize = N;
+}
+
+impl<const N: usize, const M: usize, const W: usize> Carries<PadOutput> for PinOutputs<N, M, W> {
+    const LINES: usize = M;
 }
 
 /// A consumer's input: its producer's signal as the chip's connection delivered it, and the last change it took.
@@ -290,15 +455,14 @@ impl<T: Value> Input<T> {
         self.last
     }
 
-    /// What a sample at `t` sees, for [`Digital`] the [`Level`] just before `t`: of the signal after the last change
-    /// for a `t` after its instant, else of the signal the input held before that instant, before every change at it.
-    #[must_use]
-    pub fn sample(&self, t: Instant) -> T::Sample {
-        if t > self.last.at {
-            self.last.after.before(t)
-        } else {
-            self.earlier.before(t)
-        }
+    /// The last change, in place.
+    pub(crate) const fn last_ref(&self) -> &Change<T> {
+        &self.last
+    }
+
+    /// The signal before every change at the last change's instant, in place.
+    pub(crate) const fn earlier(&self) -> &T {
+        &self.earlier
     }
 
     /// Takes `value` at `at` where it differs from the input's: whether it did. The bus's, through a connection
@@ -319,15 +483,22 @@ impl<T: Value> Input<T> {
     }
 }
 
-impl sealed::Sealed<Level> for Digital {
-    fn before(&self, t: Instant) -> Level {
-        self.level_before(t)
+impl Input<Digital> {
+    /// The [`Level`] that a sample at `t` sees, the one just before `t`: of the signal after the last change for a `t`
+    /// after its instant, else of the signal the input held before that instant, before every change at it.
+    #[must_use]
+    pub fn sample(&self, t: Instant) -> Level {
+        if t > self.last.at {
+            self.last.after.level_before(t)
+        } else {
+            self.earlier.level_before(t)
+        }
     }
 }
 
-impl Value for Digital {
-    type Sample = Level;
-}
+impl sealed::Sealed for Digital {}
+
+impl Value for Digital {}
 
 /// The other level.
 impl Not for Level {

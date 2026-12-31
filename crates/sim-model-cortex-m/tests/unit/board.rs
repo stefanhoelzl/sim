@@ -11,10 +11,13 @@
 //! cycle 6 250 ps, never taken from a run of the code.
 
 use sim::memory::{
-    Access, Board, Bus, BusFault, CallbackRange, Connection, Consumer, MemoryView, Model, ModelId,
-    OnChip, Producer, Shape, Target, View, Width,
+    Access, Board, Bus, BusFault, CallbackRange, Connection, Consumer, LineOf, MemoryView, Model,
+    ModelId, NetOf, OnChip, PadOf, Producer, Shape, Target, View, Width,
 };
-use sim::signal::{Change, Digital, Input, Level, Outputs};
+use sim::signal::{
+    Change, Digital, Input, Level, MicroVolts, Net, Outputs, Pad, PadInput, PadOutput, PinOutputs,
+    Pull,
+};
 use sim::time::{Instant, SimDuration};
 use sim_arch_armv8m::Fpu;
 use sim_engine::Translator;
@@ -30,17 +33,32 @@ use crate::{BKPT, ENTRY, FLASH, Flash, RAM, RAM_SIZE, at, clock, config};
 const PORTS: [u32; 2] = [0x4200_0000, 0x4200_0400];
 
 /// The registers of a port: the level of its pin, a write sets it; the ports' wake-up, a write arms it that many
-/// picoseconds later, and a read samples the port's pin; and plain bytes, the count of the pin's changes.
+/// picoseconds later, and a read samples the port's pin; and plain bytes, the count of the pin's edges.
 const PIN: u32 = 0;
 const ARM: u32 = 4;
 const CHANGES: u32 = 8;
 
-/// The model of both ports, a pin each; its wake-up turns pin 0 over.
+/// Every pad of the chip and the board.
+const PAD: Pad = Pad::new(MicroVolts::from_mv(3_300), MicroVolts::from_mv(1_650));
+
+/// The model of both ports, a pin each, which drives its net; its wake-up turns pin 0 over.
 #[derive(Clone, Debug, PartialEq)]
 struct Gpio {
-    outs: Outputs<Digital, 2>,
-    pins: [Input<Digital>; 2],
+    outs: Outputs<PadOutput, 2>,
+    pins: [Pad; 2],
+    /// The level that each pin drives.
+    driven: [Level; 2],
     changes: [u32; 2],
+}
+
+impl Gpio {
+    /// Pin `pin` drives `level` from `at` on; without a net it reads it itself.
+    fn set(&mut self, pin: usize, level: Level, at: Instant) {
+        self.driven[pin] = level;
+        let output = PAD.drive(level.into());
+        self.outs.set(pin, output);
+        self.pins[pin].reads_own(&output, at);
+    }
 }
 
 /// The port `P` of the model.
@@ -69,7 +87,9 @@ impl<const P: usize> MemoryView for Port<'_, P> {
         value: u32,
     ) -> Result<(), BusFault> {
         match access.offset() {
-            PIN => self.0.outs.set(P, Level::from(value != 0).into()),
+            PIN => self
+                .0
+                .set(P, Level::from(value != 0), access.instant().into()),
             ARM => view.wake_at(Some(
                 access.instant() + SimDuration::from_ps(u64::from(value)),
             )),
@@ -122,8 +142,7 @@ impl sim::memory::Chip for Mcu {
         PortTarget::<1>::TARGET,
     ];
     const MODELS: &'static [Model<Self>] = &[Model::at(&PORTS, |m, _, at| {
-        let level = m.gpio.outs.values()[0].level_from(at);
-        m.gpio.outs.set(0, (!level).into());
+        m.gpio.set(0, !m.gpio.driven[0], at);
     })];
 }
 
@@ -139,51 +158,30 @@ struct PinsOut;
 struct PinIn<const P: usize>;
 
 impl Producer<Mcu> for PinsOut {
-    type Outputs = Outputs<Digital, 2>;
+    type Outputs = Outputs<PadOutput, 2>;
     const MODEL: Option<ModelId> = Some(ModelId::Target(PORTS[0]));
     const OUTPUTS: fn(&mut Mcu) -> &mut Self::Outputs = |m| &mut m.gpio.outs;
 }
 
 impl<const P: usize> Consumer<Mcu> for PinIn<P> {
-    type Value = Digital;
+    type Value = PadInput;
     const MODEL: Option<ModelId> = Some(ModelId::Target(PORTS[P]));
-    const INPUT: fn(&mut Mcu) -> &mut Input<Digital> = |m| &mut m.gpio.pins[P];
-    const REACTION: fn(&mut Mcu, &mut View<'_>, Change<Digital>) = |m, view, _| {
-        m.gpio.changes[P] += 1;
+    const INPUT: fn(&mut Mcu) -> &mut Input<PadInput> = |m| m.gpio.pins[P].input();
+    const REACTION: fn(&mut Mcu, &mut View<'_>, Change<PadInput>) = |m, view, _| {
+        m.gpio.changes[P] += u32::from(m.gpio.pins[P].edge().is_some());
         let _ = view.store(CHANGES, Width::W32, m.gpio.changes[P]);
     };
 }
 
 // ---- the board ----
 
-/// A net of two ends that drive it: high where one of them drives high.
-#[derive(Clone, Debug, PartialEq)]
-struct Net {
-    ends: [Input<Digital>; 2],
-    line: Outputs<Digital, 1>,
-}
-
-impl Net {
-    const fn new() -> Self {
-        Self {
-            ends: [Input::new(Digital::LOW); 2],
-            line: Outputs::new([Digital::LOW]),
-        }
-    }
-
-    fn on_end(&mut self, change: Change<Digital>) {
-        let mut ends = self.ends.iter();
-        let high = ends.any(|end| end.signal().level_from(change.at) == Level::High);
-        self.line.set(0, Level::from(high).into());
-    }
-}
-
-/// The external model: it answers a change of its line by the same level, `DELAY` later.
+/// The external model: it answers an edge of its line by the same level, `DELAY` later, and releases its answer's net
+/// before the first.
 #[derive(Clone, Debug, PartialEq)]
 struct Echo {
-    line: Input<Digital>,
-    answer: Outputs<Digital, 1>,
-    /// Its last four changes, the latest first.
+    line: Pad,
+    answer: Outputs<PadOutput, 1>,
+    /// The instants of its last four edges, the latest first.
     heard: [Instant; 4],
 }
 
@@ -193,18 +191,26 @@ const DELAY: SimDuration = SimDuration::from_ps(1_000_001);
 #[derive(Clone, Debug, PartialEq)]
 struct Toy<const REVERSED: bool> {
     mcu: Mcu,
-    nets: [Net; 2],
+    nets: [Net<2>; 2],
     echo: Echo,
-    button: Outputs<Digital, 1>,
+    /// Its line to the interrupt, and its pad, released until host code presses it.
+    button: PinOutputs<1, 1>,
+}
+
+impl<const R: bool> Toy<R> {
+    /// Host code presses the button: its line and its net go high.
+    fn press(&mut self) {
+        self.button.set_signal(0, Digital::HIGH);
+        self.button.set_pad(0, PAD.drive(Digital::HIGH));
+    }
 }
 
 /// The names of the models outside the chip.
 const NETS: [&str; 2] = ["out", "back"];
 const ECHO: &str = "echo";
 
-/// What the net `N` drives, and its driving end `E`.
-struct NetOut<const N: usize>;
-struct NetEnd<const N: usize, const E: usize>;
+/// The net `N`.
+struct Wire<const N: usize>;
 
 /// The echo's line and its answer.
 struct Heard;
@@ -213,39 +219,33 @@ struct Answer;
 /// Host code's button.
 struct Button;
 
-impl<const R: bool, const N: usize> Producer<Toy<R>> for NetOut<N> {
-    type Outputs = Outputs<Digital, 1>;
-    const MODEL: Option<ModelId> = Some(ModelId::Name(NETS[N]));
-    const OUTPUTS: fn(&mut Toy<R>) -> &mut Self::Outputs = |b| &mut b.nets[N].line;
-}
-
-impl<const R: bool, const N: usize, const E: usize> Consumer<Toy<R>> for NetEnd<N, E> {
-    type Value = Digital;
-    const MODEL: Option<ModelId> = Some(ModelId::Name(NETS[N]));
-    const INPUT: fn(&mut Toy<R>) -> &mut Input<Digital> = |b| &mut b.nets[N].ends[E];
-    const REACTION: fn(&mut Toy<R>, &mut View<'_>, Change<Digital>) =
-        |b, _, change| b.nets[N].on_end(change);
+impl<const R: bool, const N: usize> NetOf<Toy<R>> for Wire<N> {
+    type Net = Net<2>;
+    const NAME: &'static str = NETS[N];
+    const NET: fn(&mut Toy<R>) -> &mut Net<2> = |b| &mut b.nets[N];
 }
 
 impl<const R: bool> Consumer<Toy<R>> for Heard {
-    type Value = Digital;
+    type Value = PadInput;
     const MODEL: Option<ModelId> = Some(ModelId::Name(ECHO));
-    const INPUT: fn(&mut Toy<R>) -> &mut Input<Digital> = |b| &mut b.echo.line;
-    const REACTION: fn(&mut Toy<R>, &mut View<'_>, Change<Digital>) = |b, view, change| {
-        b.echo.heard.rotate_right(1);
-        b.echo.heard[0] = change.at;
-        view.wake_at(Some(change.at + DELAY));
+    const INPUT: fn(&mut Toy<R>) -> &mut Input<PadInput> = |b| b.echo.line.input();
+    const REACTION: fn(&mut Toy<R>, &mut View<'_>, Change<PadInput>) = |b, view, change| {
+        if b.echo.line.edge().is_some() {
+            b.echo.heard.rotate_right(1);
+            b.echo.heard[0] = change.at;
+            view.wake_at(Some(change.at + DELAY));
+        }
     };
 }
 
 impl<const R: bool> Producer<Toy<R>> for Answer {
-    type Outputs = Outputs<Digital, 1>;
+    type Outputs = Outputs<PadOutput, 1>;
     const MODEL: Option<ModelId> = Some(ModelId::Name(ECHO));
     const OUTPUTS: fn(&mut Toy<R>) -> &mut Self::Outputs = |b| &mut b.echo.answer;
 }
 
 impl<const R: bool> Producer<Toy<R>> for Button {
-    type Outputs = Outputs<Digital, 1>;
+    type Outputs = PinOutputs<1, 1>;
     const MODEL: Option<ModelId> = None;
     const OUTPUTS: fn(&mut Toy<R>) -> &mut Self::Outputs = |b| &mut b.button;
 }
@@ -256,30 +256,30 @@ impl<const R: bool> Board for Toy<R> {
     const MODELS: &'static [Model<Self>] = &[
         Model::named(ECHO, |b, _, at| {
             let level = b.echo.line.signal().level_from(at);
-            b.echo.answer.set(0, level.into());
+            b.echo.answer.set(0, PAD.drive(level.into()));
         }),
-        Model::named(NETS[0], |_, _, _| {}),
-        Model::named(NETS[1], |_, _, _| {}),
+        <Wire<0> as NetOf<Self>>::MODEL,
+        <Wire<1> as NetOf<Self>>::MODEL,
     ];
     const CONNECTIONS: &'static [Connection<Self>] = if R {
         &[
-            Connection::of::<NetOut<1>, 0, OnChip<PinIn<1>>>(),
+            Connection::of::<LineOf<Wire<1>>, 0, OnChip<PinIn<1>>>(),
             Connection::of::<Button, 0, Line<3>>(),
-            Connection::of::<Button, 0, NetEnd<1, 1>>(),
-            Connection::of::<Answer, 0, NetEnd<1, 0>>(),
-            Connection::of::<NetOut<0>, 0, Heard>(),
-            Connection::of::<NetOut<0>, 0, OnChip<PinIn<0>>>(),
-            Connection::of::<OnChip<PinsOut>, 0, NetEnd<0, 0>>(),
+            Connection::of::<Button, 0, PadOf<Wire<1>, 1>>(),
+            Connection::of::<Answer, 0, PadOf<Wire<1>, 0>>(),
+            Connection::of::<LineOf<Wire<0>>, 0, Heard>(),
+            Connection::of::<LineOf<Wire<0>>, 0, OnChip<PinIn<0>>>(),
+            Connection::of::<OnChip<PinsOut>, 0, PadOf<Wire<0>, 0>>(),
         ]
     } else {
         &[
-            Connection::of::<OnChip<PinsOut>, 0, NetEnd<0, 0>>(),
-            Connection::of::<NetOut<0>, 0, OnChip<PinIn<0>>>(),
-            Connection::of::<NetOut<0>, 0, Heard>(),
-            Connection::of::<Answer, 0, NetEnd<1, 0>>(),
-            Connection::of::<Button, 0, NetEnd<1, 1>>(),
+            Connection::of::<OnChip<PinsOut>, 0, PadOf<Wire<0>, 0>>(),
+            Connection::of::<LineOf<Wire<0>>, 0, OnChip<PinIn<0>>>(),
+            Connection::of::<LineOf<Wire<0>>, 0, Heard>(),
+            Connection::of::<Answer, 0, PadOf<Wire<1>, 0>>(),
+            Connection::of::<Button, 0, PadOf<Wire<1>, 1>>(),
             Connection::of::<Button, 0, Line<3>>(),
-            Connection::of::<NetOut<1>, 0, OnChip<PinIn<1>>>(),
+            Connection::of::<LineOf<Wire<1>>, 0, OnChip<PinIn<1>>>(),
         ]
     };
 
@@ -326,12 +326,15 @@ const ISR: u32 = FLASH + 0x200;
 
 /// The chip at reset.
 fn mcu() -> Mcu {
+    let (low, mut pin) = (PAD.drive(Digital::LOW), PAD);
+    pin.reads_own(&low, Instant::from_ps(0));
     Mcu {
         flash: sim_model_bench::memory::Flash,
         ram: Ram,
         gpio: Gpio {
-            outs: Outputs::new([Digital::LOW; 2]),
-            pins: [Input::new(Digital::LOW); 2],
+            outs: Outputs::new([low; 2]),
+            pins: [pin; 2],
+            driven: [Level::Low; 2],
             changes: [0; 2],
         },
         clock: clock(),
@@ -345,11 +348,11 @@ fn toy<const R: bool>() -> Bus<Toy<R>> {
         mcu: mcu(),
         nets: [Net::new(), Net::new()],
         echo: Echo {
-            line: Input::new(Digital::LOW),
-            answer: Outputs::new([Digital::LOW]),
+            line: PAD,
+            answer: Outputs::new([PAD.release(Pull::None)]),
             heard: [Instant::from_ps(0); 4],
         },
-        button: Outputs::new([Digital::LOW]),
+        button: PinOutputs::new([Digital::LOW], [PAD.release(Pull::None)]),
     })
 }
 
@@ -364,6 +367,11 @@ fn core<C: CortexMChip>(mut bus: Bus<C>, code: &[u16]) -> CortexM<C> {
         .copy_from_slice(&flash.0);
     let translator = Translator::new().expect("the translator builds");
     CortexM::new(config(FLASH, true), bus, translator)
+}
+
+/// The instant of the last change of a pad, given as a copy.
+fn last_at(mut pad: Pad) -> Instant {
+    pad.input().last().at
 }
 
 /// Past the end of the exchange.
@@ -388,7 +396,7 @@ fn the_exchange_s_instants_are_exact() {
     let state = core.bus().state();
     let heard = [362, 176, 5].map(at);
     assert_eq!(state.echo.heard[..3], heard);
-    assert_eq!(state.mcu.gpio.pins[1].last().at, heard[0] + DELAY);
+    assert_eq!(last_at(state.mcu.gpio.pins[1]), heard[0] + DELAY);
     assert_eq!((state.mcu.gpio.changes, core.state().r[4]), ([3, 3], 1));
     assert_eq!(core.stop().map(|stop| stop.pc), Some(ENTRY + 0x24));
 }
@@ -425,11 +433,11 @@ fn the_order_of_the_connections_changes_no_result() {
 fn host_code_drives_a_net_and_reads_it() {
     let mut core = core(toy::<false>(), &LOOP);
     let now = core.run_until(at(100));
-    core.drive(|b| b.button.set(0, Digital::HIGH));
+    core.drive(Toy::press);
     let state = core.bus().state();
-    let level = |net: usize| state.nets[net].line.values()[0].level_from(now);
+    let level = |net: usize| state.nets[net].signal().level_from(now);
     assert_eq!((level(0), level(1)), (Level::Low, Level::High));
-    assert_eq!(state.mcu.gpio.pins[1].last().at, now);
+    assert_eq!(last_at(state.mcu.gpio.pins[1]), now);
     core.run_until(at(200));
     assert_eq!(core.bus().state().mcu.gpio.changes, [0, 1]);
 }
@@ -441,7 +449,7 @@ fn a_board_drives_an_interrupt_line_of_the_core() {
     let mut core = core(toy::<false>(), &LISTEN);
     core.run_until(at(100));
     assert_eq!(core.stop(), None);
-    core.drive(|b| b.button.set(0, Digital::HIGH));
+    core.drive(Toy::press);
     core.run_until(at(200));
     assert_eq!(core.stop().map(|stop| stop.pc), Some(ISR));
 }
@@ -466,7 +474,8 @@ fn the_chip_runs_alone() {
     let mut core = core(Bus::<Mcu>::new(mcu()), &EXCHANGE);
     core.run_until(at(1_000));
     let gpio = &core.bus().state().gpio;
-    assert_eq!(gpio.outs.values(), &[Digital::HIGH, Digital::LOW]);
+    let levels = [Digital::HIGH, Digital::LOW];
+    assert_eq!(gpio.outs.values(), &levels.map(|level| PAD.drive(level)));
     assert_eq!((gpio.changes, core.stop()), ([0; 2], None));
 }
 

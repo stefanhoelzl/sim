@@ -30,6 +30,18 @@ note: erroneous constant encountered
   |     let wiring = All::<C>::WIRING;
   |                  ^^^^^^^^^^^^^^^^
 
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |     let set = const { set_of::<C>(owner_of::<C>(E::TO).place as usize) };
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |     let wiring = All::<C>::WIRING;
+  |                  ^^^^^^^^^^^^^^^^
+
 error[E0080]: evaluation panicked: a chip's connections are in the order of their producers: no model, a target's by its base, a name
  --> $RUST/core/src/panic.rs
   |

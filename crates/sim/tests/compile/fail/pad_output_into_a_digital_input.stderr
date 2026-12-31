@@ -1,0 +1,21 @@
+error[E0277]: the trait bound `Outputs<PadOutput, 1>: Carries<Digital>` is not satisfied
+  --> tests/compile/fail/pad_output_into_a_digital_input.rs:30:73
+   |
+30 |     const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Pads, 0, Seen>()];
+   |                                                                         ^^^^ the trait `Carries<Digital>` is not implemented for `Outputs<PadOutput, 1>`
+   |
+help: the trait `Carries<Digital>` is not implemented for `Outputs<PadOutput, 1>`
+      but trait `Carries<PadOutput>` is implemented for it
+  --> src/signal.rs
+   |
+   | impl<T: Value, const N: usize, const W: usize> Carries<T> for Outputs<T, N, W> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `PadOutput`, found `Digital`
+note: required by a bound in `Connection::<C>::of`
+  --> src/memory.rs
+   |
+   |     pub const fn of<P, const LINE: usize, K>() -> Self
+   |                  -- required by a bound in this associated function
+...
+   |         P: Producer<C, Outputs: Carries<K::Value>>,
+   |                                 ^^^^^^^^^^^^^^^^^ required by this bound in `Connection::<C>::of`

@@ -46,7 +46,7 @@ code; the per-access figures include the guest loop around the access.
 | B time-base read | about 541 | at most 25 at a constant address, 45 at a run-time address | derived: A plus a load of the cycle count, a subtraction, and a scaled shift; not measured per read |
 | C status re-read in an ISR | about 790-870 | as A | as A |
 | D data register with a side effect | about 600 | at most 350 (was 150, restated to the mechanism's measured floor) | measured floor: a helper call returning a constant, 92 (trampoline 42, adapter 22, call 19); the model's own work on top is a guess |
-| E write that acts (BSRR, CCR) | about 940 | at most 175, plus about 85 per changed connected pin (was 150, restated to the measured floor) | as D; measured today: the register write itself 160, the rest output evaluation and bookkeeping |
+| E write that acts (BSRR, CCR) | about 940 | at most 175, plus about 85 per changed connected pin (was 150, restated to the measured floor); through a net with two readers, 1 200 for one changed pin and 9 200 for 16 ([decision](external-connections/README.md#decisions)) | as D; measured today: the register write itself 160, the rest output evaluation and bookkeeping |
 | E' write that only stores | about 220 | at most 10 | as A, a store |
 | H DMA memory to memory | 7 677 per 4 KB | near `memcpy` | guess |
 | H DMA beat to a peripheral | about 1 075 per write | at most 250 | guess: a D or E access per beat plus arbitration |

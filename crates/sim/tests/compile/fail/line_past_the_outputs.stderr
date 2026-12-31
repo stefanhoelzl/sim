@@ -7,7 +7,7 @@ error[E0080]: evaluation panicked: a connection's LINE is a line of its producer
  ::: src/memory.rs
   |
   | /             assert!(
-  | |                 LINE < <P::Outputs as OutputSet>::LINES,
+  | |                 LINE < <P::Outputs as Carries<K::Value>>::LINES,
   | |                 "a connection's LINE is a line of its producer's outputs"
   | |             );
   | |_____________- in this macro invocation
@@ -17,7 +17,7 @@ note: erroneous constant encountered
   |
   | /         const {
   | |             assert!(
-  | |                 LINE < <P::Outputs as OutputSet>::LINES,
+  | |                 LINE < <P::Outputs as Carries<K::Value>>::LINES,
   | |                 "a connection's LINE is a line of its producer's outputs"
   | |             );
   | |         }

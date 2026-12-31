@@ -1,0 +1,33 @@
+error[E0080]: evaluation panicked: a pad of a net is one of its count of pads
+ --> $RUST/core/src/panic.rs
+  |
+  |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `<sim::memory::PadOf<Of, 2> as sim::memory::Consumer<Wired>>::INPUT` failed here
+  |
+ ::: src/memory/board.rs
+  |
+  | /         assert!(
+  | |             P < T::Net::PADS,
+  | |             "a pad of a net is one of its count of pads"
+  | |         );
+  | |_________- in this macro invocation
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |     (K::INPUT)(state).take(&value, at)
+  |     ^^^^^^^^^^
+
+note: the above error was encountered while instantiating `fn memory::commit::<Wired, Pads, 0, PadOf<Of, 2>>`
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |         let change = (K::INPUT)(state).last();
+  |                      ^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |     core::ptr::from_mut((K::INPUT)(state)).addr()
+  |                         ^^^^^^^^^^

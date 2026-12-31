@@ -1,7 +1,7 @@
 # Milestone: external-connections
 
 Status: planning; the [concept](concept.md) agreed with the human (2026-12-30), the milestone review done and its
-findings settled below, the spike done ([report](spike-report.md)) and decided, features 1 and 3 done.
+findings settled below, the spike done ([report](spike-report.md)) and decided, features 1, 3, and 4 done.
 
 ## Goal
 Models outside the MCU connect to its pins: a flash, a sensor, a display, a test partner. Every digital
@@ -29,16 +29,16 @@ Proposed; each design note may split or merge them.
 | 1 | [Digital signals](digital-signals.md): `Digital` in place of `Level`, `Pulses`, and `Clock`, against a brute-force oracle that lists every edge; the delivery that visits only the outputs that were set; the core on a clock that stops | 0 | done |
 | 2 | The delivery that visits only the outputs that were set | | in feature 1 |
 | 3 | [Boards](boards.md): the chip's lists over the board's state, merged with the board's; models with a name in place of a target, a model of several targets, connections made from their two ends, and one external model | 1 | done; the spike's [report](board-report.md) |
-| 4 | Pads and nets, `Waveform` without its analog form, supplies and thresholds, with a bench GPIO model of 16 pins and its mux; outputs of two value types in one model, and a wake-up that reaches several targets' bytes; the [measurements](concept.md#performance) of a bit-banged edge and of a read of `IDR`; the human decides on them | 3 | open |
+| 4 | [Pads and nets](pads.md): supplies, thresholds, and pulls, with a bench GPIO model of two ports and its mux; outputs of two value types in one model | 3 | spike done ([report](pads-report.md)) and decided; done |
 | 5 | The bench protocol: a bench peripheral that shifts a word out and in by a select, a clock, and two data lines, an external model that answers, and the decoder of both; the same exchange by GPIO writes, cut at every edge | 4 | open |
 | 6 | A bench UART with its decoder, and `sigbench`'s kernel K3 `serial` | 4 | open |
 | 7 | An external model that replays a list of edges, and K5's pin matrix | 4 | open |
-| 8 | `Analog`, its conversion by the pad's thresholds, and the first model that reads or drives a voltage | 4 | open |
+| 8 | `Waveform` and `Analog`, its conversion by the pad's thresholds, and the first model that reads or drives a voltage | 4 | open |
 
 Features 6 and 7 add their models to the C model that QEMU and Renode run, too.
 
 ## Public API
-`Digital`, `Analog`, `Waveform`, `PadOutput`, `PadState`, `PadInput`, `Pull`, the pad, the net, the decoders, and
+`Digital`, `Analog`, `Waveform`, `PadOutput`, `PadInput`, `Pull`, the pad, the net, the decoders, and
 the board's type are public API: a model's or a board's author writes against them. Each design note gives its part word
 for word for the human to agree.
 
@@ -88,3 +88,10 @@ The human's, 2026-12-31, on the spike of the board:
 - One way to write a connection, a producer's line to a consumer, also inside a chip, in place of `Connect`.
 - A model lists its targets itself.
 - Outputs of two value types in one model come with feature 4, their first user.
+
+The human's, 2026-12-31, on the spike of pads and nets:
+- The target of a bit-banged edge is 1 200 host instructions for one pin and 9 200 for 16. Why: fast enough for now, by
+  the [estimate](concept.md#performance) of the real-time factor.
+- A net is a model of its own, not a step of the bus's delivery.
+- `IDR` has a read callback, not bytes that a guard protects. Why: it is simple, and needs nothing from the framework.
+- A model's signals and pads are in one list of outputs.

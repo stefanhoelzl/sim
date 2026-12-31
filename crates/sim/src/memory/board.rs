@@ -15,19 +15,20 @@ use core::fmt::Debug;
 use core::marker::PhantomData;
 
 use super::{
-    Access, All, BusFault, Bytes, Chip, Connection, Consumer, Counted, Ids, Interceptor,
+    Access, All, BusFault, Bytes, Chip, Connection, Consumer, Counted, End, Ids, Interceptor,
     MAX_CONNECTIONS, MAX_TARGETS, Master, Model, ModelId, PLACES, Producer, Step, Target, View,
-    owner_of,
+    stepped,
 };
-use crate::signal::{self, Edges, Input, Marks};
+use crate::signal::sealed::AnyNet;
+use crate::signal::{self, Edges, Input, Marks, Outputs, PadInput, PadOutput};
 use crate::time::Instant;
 
 /// A chip, external models, and nets as one machine. Every `Board` is a [`Chip`], so [`Bus<B>`](super::Bus) and
 /// `CortexM<B>` run it.
 ///
 /// The chip knows no board. An external model is a model outside the chip, and a net is an external line, itself a
-/// model, which joins the outputs that drive it to one signal; both have a name ([`Model::named`]), and their state is
-/// the board's. The board's connections join them with each other, with host code's outputs, and with the chip's own
+/// model, which joins what its pads do to one signal ([`NetOf`]); both have a name ([`Model::named`]), and their state
+/// is the board's. The board's connections join them with each other, with host code's outputs, and with the chip's own
 /// ends, named through [`OnChip`]. [`MAX_TARGETS`] and [`MAX_CONNECTIONS`] bound the models and the connections of the
 /// chip and the board together. A temporary crate interface, until the public API for building machines.
 ///
@@ -156,6 +157,52 @@ impl<B: Board, K: Consumer<B::Chip>> Consumer<B> for OnChip<K> {
         |state, view, change| (K::REACTION)(B::chip_mut(state), view, change);
 }
 
+/// A net of the board `B`, named by a type of the board's author: its place in the state, and its name.
+///
+/// The board lists [`MODEL`](NetOf::MODEL) among its models. A connection into [`PadOf`] gives the net what a pad does
+/// to it, one from [`LineOf`] gives a pad what the net carries ([`Net`](crate::signal::Net) has an example).
+pub trait NetOf<B: Chip>: 'static {
+    /// The net's type, a [`Net`](crate::signal::Net) of its count of pads.
+    type Net: AnyNet;
+    /// The name of its model, one that no other model of the board has.
+    const NAME: &'static str;
+    /// The net in the board's state.
+    const NET: fn(&mut B::State) -> &mut Self::Net;
+    /// Its model, for the board's list.
+    const MODEL: Model<B::State> = Model::named(Self::NAME, |_, _, _| {});
+}
+
+/// The consumer that takes what a pad does to the net `T`, as the net's pad `P`; one past the net's pads doesn't
+/// compile. Where several pads decide alike, the one of the lowest `P` does.
+#[derive(Clone, Copy, Debug)]
+pub struct PadOf<T, const P: usize>(PhantomData<T>);
+
+impl<B: Chip, T: NetOf<B>, const P: usize> Consumer<B> for PadOf<T, P> {
+    type Value = PadOutput;
+    const MODEL: Option<ModelId> = Some(ModelId::Name(T::NAME));
+    const INPUT: fn(&mut B::State) -> &mut Input<PadOutput> = {
+        // compile-time: the pad is one of the net's, so that a commit reaches its input (specs/architecture/pads.md,
+        // "Guarantees").
+        assert!(
+            P < T::Net::PADS,
+            "a pad of a net is one of its count of pads"
+        );
+        |state| (T::NET)(state).pad(P)
+    };
+    const REACTION: fn(&mut B::State, &mut View<'_>, signal::Change<PadOutput>) =
+        |state, _, change| (T::NET)(state).on_change(change.at);
+}
+
+/// The producer of what the net `T` gives its pads, line 0.
+#[derive(Clone, Copy, Debug)]
+pub struct LineOf<T>(PhantomData<T>);
+
+impl<B: Chip, T: NetOf<B>> Producer<B> for LineOf<T> {
+    type Outputs = Outputs<PadInput, 1>;
+    const MODEL: Option<ModelId> = Some(ModelId::Name(T::NAME));
+    const OUTPUTS: fn(&mut B::State) -> &mut Self::Outputs = |state| (T::NET)(state).line();
+}
+
 /// The state of the board `B`.
 type StateOf<B> = <B as Board>::State;
 
@@ -229,10 +276,10 @@ impl<B: Board, const H: usize, const L: usize> Lifted<B, H, L> {
             rank: of.rank,
             to: of.to,
             consumer: of.consumer,
-            owner: owner_of::<B>(of.to),
             commit: Self::commit,
             marks: Self::marks,
-            react: Self::react,
+            react: <Self as End<B>>::react,
+            step: stepped::<B, Self>,
             input: Self::input,
         })
     } else {
@@ -307,12 +354,17 @@ impl<B: Board, const H: usize, const L: usize> Lifted<B, H, L> {
         (const { <B::Chip as Chip>::CONNECTIONS[Self::AT].marks })(B::chip_mut(state))
     }
 
-    fn react(state: &mut StateOf<B>, view: &mut View<'_>) {
-        (const { <B::Chip as Chip>::CONNECTIONS[Self::AT].react })(B::chip_mut(state), view);
-    }
-
     fn input(state: &mut StateOf<B>) -> usize {
         (const { <B::Chip as Chip>::CONNECTIONS[Self::AT].input })(B::chip_mut(state))
+    }
+}
+
+impl<B: Board, const H: usize, const L: usize> End<B> for Lifted<B, H, L> {
+    const TO: Option<ModelId> = <B::Chip as Chip>::CONNECTIONS[Self::AT].to;
+
+    #[inline]
+    fn react(state: &mut StateOf<B>, view: &mut View<'_>) {
+        (const { <B::Chip as Chip>::CONNECTIONS[Self::AT].react })(B::chip_mut(state), view);
     }
 }
 
