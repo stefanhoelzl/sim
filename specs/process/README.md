@@ -156,6 +156,7 @@ has taken. Each file names its goal, an optional `Depends on:` line, and its top
 one line per item; `/progress milestone` shows them. The human edits these files directly; an agent edits them too,
 but each edit only on the human's approval of it. The files:
 - [tooling.md](../backlog/tooling.md): the tools' own debt
+- [cortex-m33.md](../backlog/cortex-m33.md): the peripherals inside the Cortex-M33 are complete
 - [soc-boot.md](../backlog/soc-boot.md): the STM32U585 boots peripheral by peripheral, up to Zephyr and STM32CubeU5
   examples
 - [hardware-captures.md](../backlog/hardware-captures.md): the HW-CHECK questions settled on a real STM32U585 through

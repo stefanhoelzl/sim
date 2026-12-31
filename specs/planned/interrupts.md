@@ -6,7 +6,7 @@ left, each with what it waits for. The milestone's own files are at commit `f126
 ([planned](README.md#files)).
 
 ## The parts left
-The backlog's `A-scs-rest` ([soc-boot](../backlog/soc-boot.md)), each with its cases on the board:
+The backlog's milestone [cortex-m33](../backlog/cortex-m33.md) has them as items, each with its cases on the board:
 - **NVIC:** NVIC_IABRn, ICTR, STIR, and NVIC_ITNSn.
 - **SCB:** AIRCR with priority grouping, VTOR, CCR, SCR with SLEEPONEXIT and SEVONPEND, SHCSR, the fault status and
   address registers, and the ID registers, as registers.
