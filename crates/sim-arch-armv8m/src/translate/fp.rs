@@ -179,7 +179,7 @@ impl Emitter<'_> {
 
     /// The save block at `site`: `PreserveFPState`'s stores [DDI0553 rB.z §E2.1.331 p.2058-2060] at FPCAR, then the
     /// instruction at `ret` again; or, where the state holds a fault of the save, `TakePreserveFPException` in Rust.
-    /// Where the first memory a store takes holds every word below its write limit, they are written in place, and the
+    /// Where the first memory a store takes holds every word below its limit, they are written in place, and the
     /// block goes back through the indirect table, but with an ITSTATE, which the table's key doesn't hold. Every other
     /// way leaves by the exit that lets the engine end the run, drop changed code, and ask what the core does. The
     /// registers, UNKNOWN after the save, keep their values.
@@ -217,7 +217,7 @@ impl Emitter<'_> {
     }
 
     /// The 17 words between the state and the memory from the address on that `at` writes into a register: stores if
-    /// `write`, else loads, in place, where the first memory that takes them holds every one, by one test, else to
+    /// `write`, else loads, in place, where the first memory that takes them holds every one below its limit, else to
     /// `slow`; whether there is such a memory, else no code. Clobbers ecx and xmm0.
     // #[gamma::skip(fn_value.bool_false, reason = "each word by the engine's access gives the same, only slower")]
     fn words_in_place(
@@ -226,17 +226,15 @@ impl Emitter<'_> {
         slow: DynamicLabel,
         at: impl Fn(&mut Self, Rd),
     ) -> bool {
-        let Some((memory, below)) = self.frame_memory(write, CONTEXT) else {
+        let Some((k, memory)) = self.frame_memory(write) else {
             return false;
         };
         let base = memory.base.wrapping_neg().cast_signed();
         let host = self.out.context_at(memory.host);
         at(self, Rd(Index::RCX));
-        asm!(self
-            ; add ecx, base
-            ; cmp ecx, below.cast_signed() ; jae =>slow
-            ; add rcx, QWORD [rsp + host]
-        );
+        asm!(self ; add ecx, base);
+        self.below_frame_limit((k, memory), (write, CONTEXT), slow);
+        asm!(self ; add rcx, QWORD [rsp + host]);
         // #[gamma::skip(collection.reverse_array, reason = "four stores or loads, in any order")]
         for at in [0_i32, 0x10, 0x20, 0x30] {
             if write {

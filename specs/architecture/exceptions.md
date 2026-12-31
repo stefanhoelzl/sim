@@ -136,7 +136,7 @@ No Operation (NOP), where the block's check leads, so that a later stop in the b
   Then:
   - `PushStack` [§E2.1.335]: the bit SPREALIGN, the 8 words at SP less 0x20, RETPSR with the flags, ITSTATE, T, and the
     Interrupt Program Status Register (IPSR) packed.
-    Where the first memory holds the whole frame below its write limit, one test, the stores go in place; else each
+    Where the first memory holds the whole frame below its limit, one test, the stores go in place; else each
     word goes through the engine's access, so code tracking and a fault hold for them as for an instruction's.
   - `ExceptionTaken` [§E2.1.122]: the `EXC_RETURN` value in LR, the vector loaded as data at the Vector Table Offset
     Register (VTOR) + 4n [§E2.1.426], `ActivateException`, the monitor cleared, the event register set, the T bit of
@@ -277,8 +277,10 @@ transcribed from the pseudocode, and of
   Why: taking an exception is the architecture's code like any instruction, its accesses take the fast path, and a fault
   while stacking takes the one fault path ([FAILED_APPROACHES.md](../../FAILED_APPROACHES.md), "In-run exception
   stops").
-- The two blocks go with the others at a flush. Why: their stores carry the write limits, which a flush renews, and
-  a patched exit in them relies on the flush to go.
+- The two blocks go with the others at a flush. Why: the entry's stores carry the write limit, which a flush renews, but on
+  a chip that lists an interceptor, where it's a word of the context
+  ([access site](access-site.md#the-limits-of-a-chip-that-lists-an-interceptor)); and a patched exit in either block relies
+  on the flush to go.
 - The return block is the translation of an `EXC_RETURN` address and checks the mode first. Why: the key holds only
   the pc, and in Thread mode the value is an address ([FAILED_APPROACHES.md](../../FAILED_APPROACHES.md), "An exit
   kind").

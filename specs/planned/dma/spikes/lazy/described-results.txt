@@ -1,0 +1,79 @@
+The spike of feature 11 in the described form (../../lazy-transfers.md). Throwaway code; base 024eb720b. Host and flags as in results.txt:
+host instructions under callgrind (--smc-check=all) of the window; no wall time was taken.
+
+The tree: framework.patch, bench-dma.patch, tests.patch, then described.patch, in this order, on 024eb720b.
+described.patch   sim: TransferPlan and Transfers with the catch-up (lazy.rs), View::plain private; BenchDma's channels and 2D unit
+                  described; the enumeration's test DMA and lazy_master.rs's through them; contend.rs, the DMA whose channels contend,
+                  eager and slot by slot, the reference; described.rs, the same DMA described, a transfer per round; the port of
+                  ../watches/fetchend.rs.
+described-leave-outs.sh   each rule of this form left out.
+
+## The windows
+inlined: feature 9's code, an interceptor listed that does nothing (listed.py), `made` (master.rs) forced inline: the baseline, the
+listing's cost fixed. +10: the same on framework.patch, the stand-in of feature 10. a: the first form's prototype, whose numbers are those
+of results.txt. a, same care: a with the output's range set once, not twice, and the 2D unit's pixels made from their place, not from the
+unit's own field, as the described form does; neither belongs to a form. described: this prototype. unlisted: the same, its machine listing
+none. The percentages are against inlined.
+
+benchmark                    inlined         +10           a a, same care   described    unlisted      +10        a a, s. c. described unlisted
+dmabench-copy               1184434980    1160271779       8794037       8357784       8574343    1197319532   -2.04%  -99.26%  -99.29%  -99.28%   +1.09% 
+dmabench-message-irq         187094265     186472183     191007772     190987004     192089833     188083637   -0.33%   +2.09%   +2.08%   +2.67%   +0.53% 
+dmabench-message-poll        472755423     474659150     481965026     481959539     484998120     474736265   +0.40%   +1.95%   +1.95%   +2.59%   +0.42% 
+dmabench-ring-in               6891916       6899156       7030146       7029910       7059741       6913997   +0.11%   +2.01%   +2.00%   +2.44%   +0.32% 
+dmabench-ring-out             75916866      76062075      76668990      76668872      76813397      76190840   +0.19%   +0.99%   +0.99%   +1.18%   +0.36% 
+dmabench-periph              122877557     121429221     126005764     125943814     127031844     123324024   -1.18%   +2.55%   +2.50%   +3.38%   +0.36% 
+dmabench-list                 64162325      63896284      65322377      65322601      65645049      64192486   -0.41%   +1.81%   +1.81%   +2.31%   +0.05% 
+dmabench-2d-poll            2066624190    2060114216     506412894     498177199     511435452    2052571012   -0.32%  -75.50%  -75.89%  -75.25%   -0.68% 
+dmabench-2d-irq             1229354593    1229053682      53336319      43278749      42924008    1226518036   -0.02%  -95.66%  -96.48%  -96.51%   -0.23% 
+dmabench-head                 13349542      13363852      13657298      13652342      13789939      13463608   +0.11%   +2.31%   +2.27%   +3.30%   +0.85% 
+dmabench                    3387332098    3381835587    3305339061    3304221466    3323870583    3400945669   -0.16%   -2.42%   -2.45%   -1.87%   +0.40% 
+membench-registers           104036642     104099826     104101133     104101133     104101024     101076783   +0.06%   +0.06%   +0.06%   +0.06%   -2.85% 
+membench-code                127477204     127874822     127877904     127877904     127877246     124136262   +0.31%   +0.31%   +0.31%   +0.31%   -2.62% 
+coremark                      17466108      17567750      17567763      17567763      17567640      17521499   +0.58%   +0.58%   +0.58%   +0.58%   +0.32% 
+sigbench-sampling             39944149      39978099      39976629      39976629      39976603      38912520   +0.08%   +0.08%   +0.08%   +0.08%   -2.58% 
+
+All 80 benchmarks print the same cycles, window cycles, and stops as a, and so as main. Of the 69 beside dmabench's no window moves by
+more than 0.02 % against a. An earlier build whose count lay beside the other fields of a transfer, behind an Option, took 488.9 M in
+message-poll, whose core polls a channel's registers.
+
+By function, a then described: message-poll: go_on 27.8 to 28.5 M, the register read 11.7 to 13.0 M (16.9 M in the earlier build). 2d-irq: the
+catch-up 15.0 to 4.8 M, the pixel loop's shape. copy: View::intercept and release 0.53 to 0.31 M, the range set twice in a.
+Lines of code, no comment, no blank: dma.rs and dma_2d.rs 867 on main, 1 125 in a, 1 186 described; lazy.rs 70 and 146; the contending
+test DMA's part 122 and 179.
+
+## The pace
+Units whose instant differs from the clock's edge, of 707 520 a clock: starts at the edges 0 to 59, a unit each 1 to 11 cycles, 1, 7, 64,
+and 1 000 units. The instant by start, finish, and units, rounded down and up; by start and the first unit's whole picoseconds.
+160 MHz: 0, 0, 0.  48 MHz: 256 160, 256 160, 512 160.  120 MHz: the same.  32 768 Hz: 251 756, 262 420, 638 811.
+
+## Exactness
+board/tests/dma_lazy.rs   20 000 seeds, 859 661 lazy transfers, a lap of a circle one: 0 differ from the machine that lists none
+the C model's traces      128, and every hand-worked case of BenchDma, on the machine that lists it: all pass
+the enumeration           cells.rs through Transfers, but for the range that holds a register: every test passes
+described.rs              20 000 seeds, 285 051 lazy transfers in 763 345 rounds, 2 733 141 slots, 1 393 510 of them of 100 ps and
+                          1 339 631 of 111 1/9 ps, each at its instant: 0 differ from contend.rs
+lazy_master.rs            its 48 seeds; code in an output, 20 000 programs, 590 004 lazy transfers: 0 differ; a fetch past a stale
+                          halfword, 240 runs: 0 differ
+A debug build of sim, sim-engine, sim-arch-armv8m, sim-model-cortex-m, and sim-model-bench: every test passes but native.rs's one of the
+context's layout, which the stand-in of feature 10 changes; the watchdog off, whose CPU limit the seeds pass. A release build also fails the tests that expect a debug build's panic.
+
+## Each rule left out (SEEDS=3000; the first seed that differs; "hangs": the time stands still, stopped after 30 s)
+Of the enumeration's tests 310 pass and 3 fail with nothing left out.
+the first unit at its instant: hangs 
+the first unit at its instant, the enumeration: FAILED. 123 passed; 190 failed 
+a unit too few: hangs 
+conflicts of one master: seed 26 FAILED. 0 passed; 1 failed 
+the standing one goes on eagerly: seed 283 FAILED. 0 passed; 1 failed 
+the model picks up what a start made eager: hangs 
+also after a descriptor's load: hangs 
+a flag once: seed 1 FAILED. 0 passed; 1 failed 
+a circle described anew: seed 41 FAILED. 0 passed; 1 failed 
+the registers with the units moved: seed 6 FAILED. 0 passed; 1 failed 
+a 2D input that shares bytes with the output: seed 21 FAILED. 0 passed; 1 failed 
+a stop ends the transfer where it is taken: FAILED. 299 passed; 14 failed 
+the same beside a core: hangs 
+the word in flight: seed 18 FAILED. 0 passed; 1 failed
+the level at the first slot: seed 60 FAILED. 0 passed; 1 failed 
+a fetch's fault that waits: FAILED. 0 passed; 1 failed 
+The rules shared with the first form, the whole flash, another master's ranges, the engine's, weren't left out again.
+Beside them, before the rule was built: a request that changes at a slot's instant, which counts from the next slot: seed 60.

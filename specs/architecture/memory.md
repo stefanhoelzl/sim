@@ -151,7 +151,9 @@ reads, writes, or both: a DMA's output is a range of both, its input one of writ
 - **`Bytes`** is what a catch-up reaches of the chip beside the state: the plain bytes by address, by the chip type's
   route and the description as constant data. It runs no callback and calls no interceptor, so no walk nests. It
   answers a bus fault where a callback of the direction runs or no bytes are.
-- **The translator** gets no map on a chip that lists an interceptor, so each of its accesses takes the helper.
+- **The generated code** serves an access itself only below the ranges, by a limit that it reads from the context
+  ([access site](access-site.md#the-limits-of-a-chip-that-lists-an-interceptor)); every other access takes the helper, and
+  on a marked page the walk. A set of a range ends the core's run, so that it holds from the core's next instruction.
 
 A chip that lists none compiles to no part of this.
 

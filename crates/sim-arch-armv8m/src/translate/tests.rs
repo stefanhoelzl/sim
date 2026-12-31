@@ -23,6 +23,7 @@ mod encodings;
 mod flag_words;
 mod fp;
 mod less_code;
+mod limits;
 pub(crate) mod native;
 mod quiet;
 mod site;
@@ -242,6 +243,7 @@ sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 /// A layout of a context the test never runs: offsets and addresses that only have to be distinct.
 fn layout() -> Layout {
     Layout {
+        limits: None,
         pc: 8,
         reason: 16,
         patch: 24,

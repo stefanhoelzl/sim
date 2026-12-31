@@ -26,7 +26,7 @@ model, no master, and no connection into the core compiles every check of its ta
  │  Translator::run(Budget to the end) ──► access at a ──► a slot moved? the bus wakes the models and masters
  │    │                                       │             due at or before a first
  │    │                                       ▼
- │    │                          callback, reactions: a slot before the end, or a core input changed
+ │    │                          callback, reactions: a slot before the end, a range set, or a core input changed
  │    │                                       │ the answer's end bit
  │    │                                       ▼
  │    │                          the instruction completes in its cold copy; Ended at the boundary after it
@@ -54,7 +54,8 @@ model, no master, and no connection into the core compiles every check of its ta
 - **Agenda**: the slots of one chip, the models' and then the masters', in a tournament tree allocated once by
   `Bus::new`; the **head** is its root, the earliest slot (`Bus::head`).
 - **The run's end**: the instant the engine's budget ends at, which `Bus::end_run_at` sets; `Instant::MAX` at
-  `Bus::new`. An operation that sets a slot before it, or changes an input of the core, ends the run.
+  `Bus::new`. An operation that sets a slot before it, sets a range of an interceptor, or changes an input of the core,
+  ends the run.
 - **Watched leaf**: the bus's leaf of a target that has a model or a master, has connections, or consumes one, on a
   chip whose accesses may end a run (`Bus::ENDS_RUNS`); every other target keeps the plain leaf.
 - **Cold copy**: an instruction's code again, with an entry after each of its accesses and exits that leave for the
@@ -221,7 +222,10 @@ and of the connection; `View::wake_at` sets it, and walks its leaf of the tree t
 target with no model and no master or of `View::of`, keeps nothing (`wake-has-a-slot`). `View::with_wake` gives a
 model's unit test a view whose slot is the test's own.
 
-Setting a slot before the run's end sets the agenda's `moved` flag. A watched leaf first tests that flag, one load:
+Setting a slot before the run's end sets the agenda's `moved` flag, and so does setting a range of an interceptor
+(`View::intercept`), since the generated code's limits follow the ranges only where a run starts
+([access site](access-site.md#the-limits-of-a-chip-that-lists-an-interceptor)). A watched leaf first tests that flag, one
+load:
 - **Clear:** no slot lies before the end, so none is due at the access's instant, which lies before it. The callback
   runs. Where the target has connections, the leaf then tests whether the callback set one of their outputs, and calls
   the delivery, out of its line, only there (`ending_wired`), also where the callback refused. After it, the leaf takes
@@ -230,17 +234,17 @@ Setting a slot before the run's end sets the agenda's `moved` flag. A watched le
 - **Set:** the general path, out of the leaf's line, compares the head with the access's instant `a`; a head at or
   before `a` makes the bus wake every model and master due at or before `a` first, not only the callback's own. So an
   instruction's later accesses at its instant (`LDM`, `STM`, a split access) see a wake-up an earlier access moved
-  there. Then the callback and the delivery run. The run ends where a slot lies before the end, or where a wake-up's
+  there. Then the callback and the delivery run. The run ends where they leave the flag set, or where a wake-up's
   or a reaction's change reached an input of the core. The wake-ups' stores join the record, and the answer is a
   recorded change ([signals](signals.md)).
 
 **The quick path.** The engine's helpers make an access of a watched target that backs no bytes in the function of its
-route (`read_quick_watched`, `write_quick_watched`), with the tests of a clear flag. Where the callback set no output
-and no slot before the end, nothing remains to do, and the value is the answer. Where it set one, the access has made
-its transfer and leaves its delivery: the answer is `General::Delivery`, with which a cold function of the engine calls
-`Bus::deliver_quick`, the delivery, the end, and the answer. A slot before the end, or for a read a count without its constants,
-leaves the whole access to the general path, with nothing done ([the frameless helper](route.md#the-frameless-helper)).
-A target that backs bytes takes the watched leaf.
+route (`read_quick_watched`, `write_quick_watched`), with the tests of a clear flag. Where the callback set no output,
+no slot before the end, and no range of an interceptor, nothing remains to do, and the value is the answer. Where it set
+one, the access has made its transfer and leaves its delivery: the answer is `General::Delivery`, with which a cold
+function of the engine calls `Bus::deliver_quick`, the delivery, the end, and the answer. A slot before the end, or for
+a read a count without its constants, leaves the whole access to the general path, with nothing done ([the frameless
+helper](route.md#the-frameless-helper)). A target that backs bytes takes the watched leaf.
 
 `Bus::ENDS_RUNS` holds where the chip has a model or a master (`Bus::WAKES`) or a connection reaches the core. Where
 it doesn't, every leaf is the plain one, and the engine's helpers of a target don't test the end bit. The architecture
@@ -315,7 +319,8 @@ A's edges to that instant once. Every conversion is `sim::time`'s.
   before it, and so do a master's wake-up and its transfers, after the models' wake-ups at that instant; the accesses
   that the starting instruction makes after a start at its own instant are the exception ([limits](#limits)).
 - A run stops before the first instruction that starts at or after the agenda's head, or at the boundary after an
-  instruction whose access moved the head before the run's end or changed an input of the core.
+  instruction whose access moved the head before the run's end, set a range of an interceptor, or changed an input of the
+  core.
 - At the return of a run, whether it ended at its deadline or by a stop of the core, every wake-up due at or before the
   core's now has run, and none after it.
 - Where runs split changes no access's instant or value, no wake-up's instant, no byte, and no cycle count.
@@ -394,7 +399,11 @@ A's edges to that instant once. Every conversion is `sim::time`'s.
 - A store that changes its own instruction's bytes and ends the run in one access gets a copy of the new bytes, which
   may fault its fetch or break `copy-of-an-access`. No known firmware does both.
 - An access of an exception's frame, in its entry or its return block, has no copy: an end from it takes effect at
-  the run's old end, not at the exception's boundary. Frames go to RAM, which runs no callback.
+  the run's old end, not at the exception's boundary. Frames go to RAM, which runs no callback. Where a stack pointer lies
+  in the registers of a peripheral whose access starts a lazy master's transfer
+  ([interceptors](memory.md#interceptors)), a frame may start it. An access of the same run that takes the helper, such as
+  an unaligned load or store in a small range, then comes after the lazy units due, as on hardware, and before the
+  eager ones, which wake after the run.
 - An access with no callback, to bytes a wake-up stores, made by the same instruction at the same instant after a
   callback moved a slot to that instant, sees the bytes from before that wake-up: only a callback compares the head. For
   a model those are its own bytes; for a master that the callback started, any byte it writes, such as the word after a

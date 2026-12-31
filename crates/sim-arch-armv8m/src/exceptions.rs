@@ -100,7 +100,7 @@ impl Frame {
     /// Its bytes [DDI0553 rB.z §E2.1.62 p.1947 lines 11-17].
     pub(crate) const fn size(self) -> u32 {
         match self {
-            Self::Basic => 0x20,
+            Self::Basic => sim::BlockOut::FRAME,
             Self::Fp => 0x68,
         }
     }

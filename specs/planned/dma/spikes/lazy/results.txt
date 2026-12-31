@@ -1,0 +1,154 @@
+The spike of feature 11 (../../lazy-transfers.md). Throwaway code; base 024eb720b. Host: Ryzen 7 7840U, valgrind as `./x bench`.
+Every number is host instructions under callgrind (--smc-check=all) of the window; no wall time was taken.
+
+The tree: framework.patch, bench-dma.patch, tests.patch, in this order, on 024eb720b.
+framework.patch   sim: View::plain, Bytes::copy, load_slice, store_slice, Transfers (lazy.rs, which calls public functions alone);
+                  the stores of a catch-up recorded; `made` of master.rs built into its caller. sim-engine: a stand-in of feature 10,
+                  the limits in the context of spikes/watches/check-every-access.patch, and the rules of translated code.
+bench-dma.patch   BenchDma lazy through them, listed on the bench machine; board/tests/dma_lazy.rs, lazy against eager.
+tests.patch       Transfers in the enumeration's test DMA; contend.rs, channels that contend; lazy_master.rs, code in an output.
+by-words.patch, by-slices.patch   a channel's block moved by load and store of a word; by load_slice and store_slice of 1 KB.
+register-reads.patch              a catch-up told that a read callback of the master's own runs it, and that no byte is looked at.
+listed.py         on 024eb720b: an interceptor listed that does nothing, the generated code's map kept.
+windows.py        the windows of runners in a directory `bin/` beside it. leave-outs.sh: each rule left out.
+
+## Every benchmark
+base: 024eb720b. listed: with listed.py. lazy: the prototype.
+Every benchmark prints the same cycles, window cycles, and stops on `lazy` as on `base` (80 of 80).
+
+benchmark                           base      listed        lazy    listed      lazy
+coremark                        17457896    17466108    17567763    +0.05%    +0.63%
+embench-aha-mont64              10894011    10894119    10895592    +0.00%    +0.01%
+embench-crc32                   16389299    16389331    16389883    +0.00%    +0.00%
+embench-cubic                   17906635    17906695    17907987    +0.00%    +0.01%
+embench-edn                     17973872    17973932    17975342    +0.00%    +0.01%
+embench-huffbench               12540724    12540780    12541924    +0.00%    +0.01%
+embench-matmult-int             19173905    19173969    19175396    +0.00%    +0.01%
+embench-minver                  16027934    16027994    16029521    +0.00%    +0.01%
+embench-nbody                   11312516    11312536    11312995    +0.00%    +0.00%
+embench-nettle-aes              15654056    15654124    15655775    +0.00%    +0.01%
+embench-nettle-sha256           11447451    11447511    11448921    +0.00%    +0.01%
+embench-nsichneu                16041956    16042024    16043772    +0.00%    +0.01%
+embench-picojpeg                17017653    17017717    17019339    +0.00%    +0.01%
+embench-qrduino                 13675676    13675740    13677361    +0.00%    +0.01%
+embench-sglib-combined          14745505    14745549    14746147    +0.00%    +0.00%
+embench-slre                    14496272    14496304    14496974    +0.00%    +0.00%
+embench-st                      14729122    14729250    14731131    +0.00%    +0.01%
+embench-statemate                9941998     9942062     9943489    +0.00%    +0.01%
+embench-ud                      15293135    15293207    15294279    +0.00%    +0.01%
+embench-wikisort                10902341    10902377    10903516    +0.00%    +0.01%
+membench-system-queue           14243974    14245654    14269019    +0.01%    +0.18%
+membench-system-stream          15339139    15343155    15399069    +0.03%    +0.39%
+membench-system-lists           16330522    16333154    16374901    +0.02%    +0.27%
+membench-system-alloc           15427572    15430992    15476366    +0.02%    +0.32%
+membench-system-packets         17193785    17201553    17309737    +0.05%    +0.67%
+membench-system-calls           20481948    20484636    20528426    +0.01%    +0.23%
+membench-system-copies          14066720    14068812    14098201    +0.01%    +0.22%
+membench-system-interpreter     16834403    16839267    16900335    +0.03%    +0.39%
+membench-arrays-dot             17333418    17337778    17394767    +0.03%    +0.35%
+membench-arrays-biquad          13552879    13554339    13579130    +0.01%    +0.19%
+membench-arrays-fft             17456650    17459470    17497218    +0.02%    +0.23%
+membench-arrays-strided         14392769    14395289    14425512    +0.02%    +0.23%
+membench-arrays-cipher          18152048    18161108    18276378    +0.05%    +0.68%
+membench-arrays-hash            12194114    12196314    12231843    +0.02%    +0.31%
+membench-arrays-bignum          15740443    15741643    15758918    +0.01%    +0.12%
+membench-arrays-pixels          13980029    13982621    14016158    +0.02%    +0.26%
+membench-system                 66613197    66641605    67038628    +0.04%    +0.64%
+membench-arrays                261968770   261994122   262333162    +0.01%    +0.14%
+membench-code-queue             28743790    29633053    29656418    +3.09%    +3.18%
+membench-code-stream            28052870    28852159    28910621    +2.85%    +3.06%
+membench-code-lists             29018108    29811855    29853602    +2.74%    +2.88%
+membench-code-alloc             26274141    26948754    26994128    +2.57%    +2.74%
+membench-code-packets           30612758    31453614    31565011    +2.75%    +3.11%
+membench-code-calls             46776150    48425571    48469361    +3.53%    +3.62%
+membench-code-copies            29288398    30220244    30249633    +3.18%    +3.28%
+membench-code-interpreter       21490319    21829746    21890814    +1.58%    +1.86%
+membench-code                  123880056   127477204   127877904    +2.90%    +3.23%
+membench-registers-poll-short    90179917    93128093    93136278    +3.27%    +3.28%
+membench-registers-timebase    119812323   122774119   122786251    +2.47%    +2.48%
+membench-registers-status      106131391   109006471   109024066    +2.71%    +2.73%
+membench-registers-items       192848296   195927024   195940398    +1.60%    +1.60%
+membench-registers-writes       67317202    70320458    70324378    +4.46%    +4.47%
+membench-registers-config      103596147   106743671   106757218    +3.04%    +3.05%
+membench-registers-poll-long    91982233    95008991    95015505    +3.29%    +3.30%
+membench-registers             101033339   104036642   104101133    +2.97%    +3.04%
+irqbench-svc-call               68883973    68884369    69410861    +0.00%    +0.76%
+irqbench-svc-number             67188315    67188695    67952911    +0.00%    +1.14%
+irqbench-svc-unprivileged       64234458    64234998    64819744    +0.00%    +0.91%
+irqbench                        61517347    61518719    62071290    +0.00%    +0.90%
+irqbench-pendsv-switch         167049596   167377136   167506196    +0.20%    +0.27%
+irqbench-systick-poll            9936950     9937311     9945043    +0.00%    +0.08%
+irqbench-systick-wfi             4187672     4183395     4260315    -0.10%    +1.73%
+irqbench-systick-preempt        13207572    13203890    13286259    -0.03%    +0.60%
+sigbench-periodic               38447603    38946642    38971635    +1.30%    +1.36%
+sigbench-deadline               37575283    38082831    38139179    +1.35%    +1.50%
+sigbench-sampling               38889780    39944149    39976629    +2.71%    +2.79%
+sigbench-chain                  73004720    74280394    74306990    +1.75%    +1.78%
+sigbench-clocks                 45361538    46097037    46119356    +1.62%    +1.67%
+sigbench                      7771021192  7881617419  7881967423    +1.42%    +1.43%
+dmabench-copy                 1175957468  1272563364     8794037    +8.22%   -99.25%
+dmabench-message-irq           185048313   193410681   191007772    +4.52%    +3.22%
+dmabench-message-poll          466105316   484018963   481965026    +3.84%    +3.40%
+dmabench-ring-in                 6822305     7079884     7030146    +3.78%    +3.05%
+dmabench-ring-out               75605665    76864066    76668990    +1.66%    +1.41%
+dmabench-periph                121463601   128606735   126005764    +5.88%    +3.74%
+dmabench-list                   63471017    66082445    65322377    +4.11%    +2.92%
+dmabench-2d-poll              2054185510  2156432190   506412894    +4.98%   -75.35%
+dmabench-2d-irq               1224773281  1290717793    53336319    +5.38%   -95.65%
+dmabench-head                   13130710    13637032    13657298    +3.86%    +4.01%
+dmabench                      3350529973  3481512201  3305339061    +3.91%    -1.35%
+
+## Where the listing's cost lies
+unlisted: the prototype with BenchDma's interceptor not listed. inlined: `listed`, and `made` (master.rs) built into its caller.
+
+benchmark                       base  unlisted    listed   inlined      lazy
+dmabench-copy             1175957468    -0.43%    +8.22%    +0.72%   -99.25%
+dmabench-message-irq       185048313    +1.02%    +4.52%    +1.11%    +3.22%
+dmabench-message-poll      466105316    +1.19%    +3.84%    +1.43%    +3.40%
+dmabench-ring-in             6822305    +0.84%    +3.78%    +1.02%    +3.05%
+dmabench-ring-out           75605665    +0.58%    +1.66%    +0.41%    +1.41%
+dmabench-periph            121463601    +0.46%    +5.88%    +1.16%    +3.74%
+dmabench-list               63471017    +0.50%    +4.11%    +1.09%    +2.92%
+dmabench-2d-poll          2054185510    +0.89%    +4.98%    +0.61%   -75.35%
+dmabench-2d-irq           1224773281    +0.99%    +5.38%    +0.37%   -95.65%
+dmabench-head               13130710    +1.48%    +3.86%    +1.67%    +4.01%
+membench-registers         101033339    +0.04%    +2.97%    +2.97%    +3.04%
+membench-code              123880056    +0.21%    +2.90%    +2.90%    +3.23%
+coremark                    17457896    +0.37%    +0.05%    +0.05%    +0.63%
+sigbench-sampling           38889780    +0.06%    +2.71%    +2.71%    +2.79%
+
+## Forms, before the last change of the engine (spikes measured on one tree, so comparable among themselves)
+                      copy          2d-poll       2d-irq
+as the prototype      8792893       506412890     53336115
+by words              89889529      514474390     53368015
+by slices of 256 B    10754149      511683040     53458415
+by slices of 1 KB     9713557       510981840     53458415
+register reads told   8795173       282762040     53336615
+
+## Calls and inclusive cost (the prototype)
+copy, 570 blocks: BenchDma::write 2 850 calls, 1 223 130; go_on 1 140, 905 388; catch-ups before its wake-ups 1 140, 769 956, of
+  which Bytes::copy 505 476; Transfers::start 570, 604 680; View::plain 1 710, 136 800; walks 2 850, 202 350.
+  So 5 085 a block, 887 of it the copy of 8 KB or, one block in five, of 128 bytes.
+2d-poll, 250 operations: catch-ups before own callbacks 628 500 calls, 325 872 450, of which the model's 290 677 650.
+2d-irq, 100 operations: the model's catch-up 100 calls, 15 557 900 for 652 800 pixels; walks 7 400, 575 200; stores of plain bytes
+  by the helper 319 000, 6 061 000.
+The other seven kernels: no call of View::intercept, so no lazy transfer. Transfers::start without a range set: 99 in `list`, about 210
+in the message kernels, 491 in `periph`, its loop over the other channels included.
+
+## Exactness
+board/tests/dma_lazy.rs   20 000 seeds, 221 328 lazy transfers of BenchDma, against the machine that lists none: 0 differ
+the C model's traces      128, and every hand-worked case of BenchDma, on the machine that lists it: all pass
+the enumeration           cells.rs with Transfers::start in place of its own choice: every test passes
+contend.rs                3 000 seeds, 18 336 lazy transfers, 418 793 slots, each at its instant: 0 differ
+lazy_master.rs            its 48 seeds, with the limits in the context; code in an output: 1 000 programs, whole and in slices of
+                          33 333 ps, 29 040 lazy transfers: 0 differ
+No test of the other crates changes its result but native.rs's one of the context's layout, and those that expect a debug build's panic,
+which weren't run in one.
+
+## Each rule left out (at the seeds named, the first that differs)
+conflicts of one master 26; the standing one goes on lazily 283; an overlap in one copy 20; a 2D input that shares bytes 21;
+a descriptor's load not a transfer: none of 5 000 (it needs a cell by hand);
+an input's own bytes for its whole flash: 12 tests of the enumeration; another master's ranges: 160; a target with a model: none, since
+the enumeration's has a read callback too (it needs the 52 pairs, on a target whose model only wakes);
+the word in flight read at its write: contend.rs fails;
+the discard at the set, one instruction a run, a catch-up's stores tested: each fails at the first program.

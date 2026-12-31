@@ -24,6 +24,7 @@ mod debug;
 mod end_to_end;
 mod fp_lines;
 mod instants;
+mod interceptors;
 mod lazy_master;
 mod lines;
 mod loads;

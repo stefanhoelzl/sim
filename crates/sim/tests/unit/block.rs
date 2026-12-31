@@ -27,6 +27,7 @@ fn layout(saved: Vec<MapReg>) -> Layout {
         map: Vec::new(),
         routines: None,
         fp: FpForm::Fma,
+        limits: None,
     }
 }
 

@@ -231,37 +231,73 @@ impl AddressRange {
 /// The ranges of a bus's interceptors, each with its master's slot, sorted, so that two buses with the same ones are
 /// equal. The marks of the route's table follow from them (`marks-are-the-ranges`, specs/architecture/route.md): only
 /// [`Ranges::add`], [`Ranges::remove`], and a clone's [`Ranges::mark`] write either.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct Ranges(Vec<(usize, AddressRange)>);
+#[derive(Clone, Debug, Default)]
+pub(super) struct Ranges {
+    list: Vec<(usize, AddressRange)>,
+    /// How often the list changed, from which a translator sees that its limits are older. Not part of `==`.
+    changes: u64,
+}
+
+impl PartialEq for Ranges {
+    fn eq(&self, other: &Self) -> bool {
+        self.list == other.list
+    }
+}
 
 impl Ranges {
     /// Whether there is one.
     #[inline]
     pub(super) const fn stand(&self) -> bool {
-        !self.0.is_empty()
+        !self.list.is_empty()
     }
 
     /// Whether the master whose slot is `slot` has one.
     pub(super) fn of_slot(&self, slot: usize) -> bool {
-        self.0.iter().any(|(of, _)| *of == slot)
+        self.list.iter().any(|(of, _)| *of == slot)
     }
 
     /// Whether an access of the kinds of `access` to one of its bytes calls the interceptor of the master at `slot`.
     pub(super) fn meet(&self, slot: usize, access: &AddressRange) -> bool {
-        self.0
+        self.list
             .iter()
             .any(|(of, range)| *of == slot && range.meets(access))
     }
 
     /// Whether one of any interceptor meets an access of the kinds of `access` to one of its bytes.
     pub(super) fn touch(&self, access: AddressRange) -> bool {
-        self.0.iter().any(|(_, range)| range.meets(&access))
+        self.list.iter().any(|(_, range)| range.meets(&access))
+    }
+
+    /// How often the list changed ([`Bus::range_changes`](super::Bus::range_changes)).
+    pub(super) const fn changes(&self) -> u64 {
+        self.changes
+    }
+
+    /// The bytes from `base` on, of `len`, below the lowest range of writes, where `write`, else of reads.
+    // Measured: compiled here, it moves the crate's codegen units, and dynasmrt's `write_value` is no longer inlined into
+    // the block's assembler: CoreMark's window +0.27 % on a chip that lists no interceptor (FAILED_APPROACHES.md, "JIT:
+    // backend and translation").
+    #[inline]
+    pub(super) fn free(&self, (base, len): (u32, u32), write: bool) -> u32 {
+        let memory = AddressRange {
+            start: base.into(),
+            end: u64::from(base) + u64::from(len),
+            read: !write,
+            write,
+        };
+        let met = self.list.iter().filter(|(_, range)| range.meets(&memory));
+        let starts = met.map(|(_, range)| range.start.saturating_sub(memory.start));
+        // Below `len`, since the range meets the memory.
+        starts
+            .min()
+            .and_then(|free| u32::try_from(free).ok())
+            .unwrap_or(len)
     }
 
     /// The place of `of` in the list, or where it would go.
     fn place(&self, (slot, range): &(usize, AddressRange)) -> Result<usize, usize> {
         let key = |(slot, range): &(usize, AddressRange)| (*slot, range.key());
-        self.0.binary_search_by_key(&(*slot, range.key()), key)
+        self.list.binary_search_by_key(&(*slot, range.key()), key)
     }
 
     /// Adds the range `of` a slot and marks its pages in `table`; whether the slot is an interceptor's, without which it
@@ -270,7 +306,8 @@ impl Ranges {
         let listed = table.intercepts(of.0);
         if listed && of.1.start < of.1.end {
             let (Ok(at) | Err(at)) = self.place(&of);
-            self.0.insert(at, of);
+            self.list.insert(at, of);
+            self.changes += 1;
             table.mark(table::touched(&of.1));
         }
         listed
@@ -279,10 +316,11 @@ impl Ranges {
     /// Takes one range equal to that `of` a slot away, and the marks of its pages in `table` that no other touches.
     pub(super) fn remove(&mut self, table: &mut Table, of: (usize, AddressRange)) {
         let Ok(at) = self.place(&of) else { return };
-        self.0.remove(at);
+        self.list.remove(at);
+        self.changes += 1;
         let (first, past) = table::touched(&of.1);
         table.unmark((first, past));
-        for (_, range) in &self.0 {
+        for (_, range) in &self.list {
             let (other, end) = table::touched(range);
             let shared = (first.max(other), past.min(end));
             if shared.0 < shared.1 {
@@ -293,7 +331,7 @@ impl Ranges {
 
     /// Marks the pages of every range in `table`.
     pub(super) fn mark(&self, table: &mut Table) {
-        for (_, range) in &self.0 {
+        for (_, range) in &self.list {
             table.mark(table::touched(range));
         }
     }

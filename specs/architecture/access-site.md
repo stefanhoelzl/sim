@@ -47,7 +47,8 @@ code takes effect at the next instruction with no test after any access.
   `MapRange`s.
 - **Small range**: every other merged plain range, which the routines serve.
 - **Write limit**: per memory or small range and width, the offset below which the code serves a store: the range's
-  bytes below the code translated from its targets. It's an immediate of the code.
+  bytes below the code translated from its targets. It's an immediate of the code; a block of a chip that lists an
+  interceptor reads it from the context ([below](#the-limits-of-a-chip-that-lists-an-interceptor)).
 - **Hull**: per target, the hull of every range the translators fetched code from since the bus got its owner
   (`Code::fold`), the source of the write limits.
 - **Exit of a change of code**: the exit after an instruction that may change translated code
@@ -88,13 +89,47 @@ their state words, so a fault leaves the state as before the instruction. The ad
   default memory map (`memory_map::normal`), where one host access gives what the access's transfers give. A form
   that requires alignment tests its alignment first and goes to the helper where it fails.
 - **A read compares against its range's end**, `len - bytes`, an immediate: a read never stops below translated
-  code, since reading code changes nothing.
+  code, since reading code changes nothing. On a chip that lists an interceptor it compares with a word of the context.
 - **A write compares against its write limit**, an immediate of the code, which the engine sets into the `BlockOut`
-  before a translation (`BlockOut::set_write_limits`) and the emitter reads (`BlockOut::write_limit`).
+  before a translation (`BlockOut::set_write_limits`) and the emitter reads (`BlockOut::write_limit`). On a chip that
+  lists an interceptor it compares with a word of the context too.
 - **The base word**: each memory has one context word, its host address, the region's address plus the memory's
   offset in it; the context holds the site's words, the budget, the memories' host addresses, and the routines'
   addresses, before the indirect table, so that the site reaches them at 8-bit displacements where they fit.
 - **A signed load** sign-extends at the inline access; after the routine or the helper, the cold path extends eax.
+
+### The limits of a chip that lists an interceptor
+An interceptor sets ranges at run time, and an access to one must first call it ([memory](memory.md#interceptors)). So
+on a chip whose `Chip::INTERCEPTORS` isn't empty the site compares with a limit that it reads from the context, by one
+instruction in place of one: `cmp ecx, [rsp + D + limit] ; jae cold`, for reads and writes alike.
+
+```text
+ a set or a release of a range ──► the bus counts it (Bus::range_changes); a set ends the core's run
+        │
+        ▼
+ Translator::run: another count, or another code key? ──► the free bytes of each memory (Bus::free) ──► the words
+        ▼
+ the site: below its word: inline
+           at or above it: the cold path ──► the helper ──► a marked page? ──► the walk
+```
+
+- **The words** (`Layout::limits`): for each memory, for reads and then for writes, one for each width and one for the
+  eight words of an exception's frame (`BlockOut::limit_at`, `BlockOut::frame_limit_at`). They lie after the indirect
+  table, whose offset is the same on every chip. The 17 words of an
+  [FP context](floating-point.md#the-context-across-exceptions), a frame's or the lazy save's, have none of their own:
+  the code compares their last word's offset with a word's limit, after a test that it didn't wrap past 0.
+- **A limit** leaves the access wholly inside the memory's bytes below the lowest range of its direction, and a write
+  below its write limit too. So a range in the middle of a memory leaves what lies below it inline, and sends what lies
+  past its start to the helper, which finds by the page's mark whether to walk. A range of writes alone, a DMA's input, leaves the
+  reads inline, and a range in one memory leaves the others inline.
+- **The routines** keep their immediates. While a range touches a small range, the three context words of its direction
+  name one more routine, which serves nothing.
+- **When the engine writes them:** where a run starts, if the count of changes or the code key is another than the
+  words are of; and at each key check that takes another code key, as after a lowering. The engine flushes, patches,
+  and compiles no block for a set or a release.
+- **A set ends the core's run** after its instruction ([agenda](agenda.md#the-check-on-the-callback-path)), so the range
+  holds from the next instruction on. A release ends nothing: the limits stay low until the next run, which costs time
+  and changes no result.
 
 ### The routines
 `sim-engine`'s `routine.rs` writes six routines per translator, a load and a store per width, after the stubs and
@@ -105,7 +140,8 @@ a word tests the alignment once, so an unaligned access to a small range goes to
 target's own ranges, whose leaf compares the offset with the range's limit, an immediate, and reads the range's host
 address from a table after the routines, rip-relative. An address in a smaller gap goes on to the window below it and
 misses at a limit; an address below a leaf's base wraps past every limit, so no leaf tests a lower bound. A store's
-leaves hold the write limits, which the engine patches in place (`routine::Imm`).
+leaves hold the write limits, which the engine patches in place (`routine::Imm`). One more routine, `clc ; ret`, serves
+nothing ([the limits](#the-limits-of-a-chip-that-lists-an-interceptor)).
 
 The routine's convention is `routine-carry`: in, the address in eax and a store's value in edx; it clobbers rax, rcx,
 rdx, and the host flags; out, CF set where it served the access, a load's value in eax, and, where it didn't, CF clear
@@ -124,7 +160,8 @@ A write limit is a range's bytes below the hull of the first of its parts that h
 range plain for reads alone has none. The engine keeps the limits its code holds (`Limits`). After a block's fetches,
 it folds the bus's translated ranges into the hulls (`Code::fold`). Where a hull grew and a limit falls below the one
 held, it lowers it: the bus's code takes a fresh key (`Code::lowered`), whose key check flushes the cache, counted, and
-takes the lowered limits and patches the routines' immediates (`Engine::relimit`); then the engine writes the block
+takes the lowered limits and patches the routines' immediates (`Engine::relimit`), and on a chip that lists an
+interceptor writes the context's words, each still at or below the ranges; then the engine writes the block
 again, whose fetches grow no hull. Every translator of the bus's code flushes at its next key check and takes the
 bus's limits there, so the limits are the bus's, never one translator's. A change of code empties the translated ranges
 and keeps the hulls, so a lowered limit stays until another bus or a clone. A lowering inside the chain's lookup
@@ -191,8 +228,10 @@ code](../../crates/sim-arch-armv8m/src/translate/mod.rs)), so the exit's give-ba
   the code-in-RAM firmware give the same observations and cycles.
 - A store into translated code takes effect at the next instruction, also inside a store of several words, whose
   other words the instruction completes first.
-- The map, the limits, and the routines are functions of the chip, the core, and its code; a patch and its `CPUID`
-  are invisible to firmware.
+- The map, the limits, and the routines are functions of the chip, the core, its code, and the interceptors' ranges; a
+  patch and its `CPUID` are invisible to firmware.
+- On a chip that lists an interceptor, an access of the core that meets a range set before its instruction calls the
+  interceptor first, but for the [limits](#limits).
 
 ## Invariants not enforced by types
 - **`access-in-run`** (`sim-engine` native.rs, `cycle`): an access's cycle lies from the run's entry to `end`, so the
@@ -225,14 +264,26 @@ code](../../crates/sim-arch-armv8m/src/translate/mod.rs)), so the exit's give-ba
   faults, whole and split, on each kind of chip; a load that delivers a pending output; a split store that changes no
   code), the `no_jump_into_a_patch` of each encoding over every changed-exit boundary, the code-in-RAM firmware at every
   slicing, and `./x memcheck`.
-- **`write-below-code`** (`sim-engine` lib.rs, `Engine::translate` and `Engine::check`; map.rs,
-  `Map::write_limits`; `Engine::rewrite_routines`; the emitter's `BlockOut::write_limit`): every write limit an
-  immediate of a translator's code, in a block or a routine, lies at or below the lowest byte of its range's targets in
-  the hulls of the bus's translated code. No type carries it: numbers in machine code, from `Code`'s hulls. Exit: a
-  store served into translated code, stale code running. Tests: lowered.rs (a lowering drops the blocks before it, a
-  second translator's lowering reaches the first, a change of code keeps the lowered limit, a store just below and at
-  a lowered limit, a lowering inside the chain); patched.rs's stores below and at the code; sim-model-bench's
-  flushes.rs and wipes.rs; the code-in-RAM firmware at every slicing.
+- **`write-below-code`** (`sim-engine` lib.rs, `Engine::translate` and `Engine::check`; map.rs, `Map::write_limits`;
+  `Engine::rewrite_routines` and `Engine::write_words`; the emitter's `BlockOut::write_limit` and `BlockOut::limit_at`):
+  every write limit that a translator's code compares with, an immediate in a block or a routine or a word of the
+  context, lies at or below the lowest byte of its range's targets in the hulls of the bus's translated code. No type
+  carries it: numbers in machine code and in the context, from `Code`'s hulls. Exit: a store served into translated
+  code, stale code running. Tests: lowered.rs (a lowering drops the blocks before it, a second translator's lowering
+  reaches the first, a change of code keeps the lowered limit, a store just below and at a lowered limit, a lowering
+  inside the chain); patched.rs's stores below and at the code; sim-model-bench's flushes.rs and wipes.rs; the
+  code-in-RAM firmware at every slicing; on a chip that lists an interceptor, listed.rs and `sim-model-cortex-m`'s
+  `interceptors::code`, a frame over code translated after its block among them.
+- **`limits-below-the-ranges`** (`sim-engine` lib.rs, `Engine::follow` and `Engine::write_words`; `sim` memory/view.rs,
+  `View::intercept`): a run that starts finds each limit of its context at or below the lowest range of its memory and
+  direction, and the routines' words of a direction with a range in a small range the routine that serves nothing. No type
+  carries it: words that machine code reads. Exit: an access that misses its catch-up, stale bytes. Tests:
+  `sim-model-cortex-m`'s `interceptors` (every act of a core by name, random programs, two interceptors), lazy_master.rs,
+  and `sim-engine`'s `words`.
+- **`limits-inside-the-memory`** (`sim-engine` map.rs, `words` and `Map::take_free`; native.rs, `Context::limits`): each
+  limit of the context leaves its access inside the memory's bytes: at most their number less the access's plus 1, and 0
+  before the first run. No type carries it: the words bound a host access of machine code. Exit: a host access outside the
+  bus's region. Tests: `sim-engine`'s `words`, and `./x memcheck`.
 - **`routine-carry`** (`sim-engine` routine.rs, the leaves and the gap leaves; the site's `jb`): a routine sets CF
   exactly where it served the access and leaves eax and edx as they came where it didn't. No type carries it:
   generated code. Exit: a missed access taken as served returns garbage, or a served one happens twice. Tests:
@@ -249,6 +300,12 @@ code](../../crates/sim-arch-armv8m/src/translate/mod.rs)), so the exit's give-ba
 - The site's words at 8-bit displacements, the reads' limits as immediates, and one base word per memory bring the
   site's wall time to that of a translator with RAM inline, at equal instruction counts
   (`specs/planned/memory-access/site-layout.md` at `53b89502d`, "Speed").
+- On a chip that lists an interceptor, an access of the generated code costs the same host instructions, since the compare
+  reads memory in place of an immediate, and CoreMark takes 3.8 % more host cycles, the median of Embench 2.6 %
+  (`specs/planned/dma/spikes/interceptors/engine-results.txt` at `12631f410`). An access past a range's start, on a page
+  with no range, takes the helper: 66 host instructions a load and 69 a store, the loop's share included, against 11
+  inline. Writing the words anew after a change costs about 275, with two memories and no small range
+  (`specs/planned/dma/spikes/interceptors/engine-author-results.txt` at `265c36b44`).
 - A lowering flushes once each time the engine translates code below the lowest translated byte of a writable range,
   outside every benchmark's window.
 
@@ -256,6 +313,11 @@ code](../../crates/sim-arch-armv8m/src/translate/mod.rs)), so the exit's give-ba
 - A callback register in a target that also has plain ranges pays the routine's search before the helper.
 - A store at or past the lowest byte of its target's translated code takes the helper: code in RAM below its data
   makes every store past it a call.
+- A limit is an upper bound: a range in the middle of a memory sends every access past its start to the helper, such as
+  those of a stack that lies past a DMA's buffers.
+- While a range touches one small range, every small range of its direction takes the helper.
+- An exception's frame that starts a transfer doesn't end its run ([agenda](agenda.md#limits)): the limits of that run are
+  from before the range.
 - The map leaves out a range plain for writes alone; no model has one.
 - The tree's weights, 64 KiB and 16, come from measurements on U585-like maps, not on a chip of many targets of
   callbacks beside plain ones.
@@ -280,6 +342,16 @@ code](../../crates/sim-arch-armv8m/src/translate/mod.rs)), so the exit's give-ba
   a register goes to the helper, which knows its memory type.
 - Reads against the range's end and writes against a write limit, both immediates. Why: the limit's load is the
   site's last cost (`specs/planned/memory-access/site-layout.md` at `53b89502d`).
+- On a chip that lists an interceptor both are words of the context. Why: a change of a range then writes a few words, with
+  no flush, no second version of a block, and no test at a block's entry, one way for a rare change and a frequent one;
+  the project accepts its cost, 3 to 4 % of compute code's host cycles.
+- A limit for each memory, direction, and width, at the lowest range's start. Why: what lies below a DMA's buffers, the
+  reads of its input, and the other memories stay inline, at no cost over one word for all.
+- An exception's frame has a limit of its own. Why: its one compare stays one; with the last word's limit compared too, an
+  entry and a return cost up to 1.7 % more. An FP context's moves compare the last word's: two tests in place of one,
+  only where an FP context moves, and no more words.
+- A lowering flushes on a chip that lists an interceptor too, whose blocks hold no write limit. Why: one mechanism on every
+  chip, and another translator of the bus learns of a lowering by the key.
 - A translation below a limit lowers it with a counted flush, and the hulls keep the lowered limit. Why: a lowering
   happens about once per range, and the limits are the bus's.
 - An access through the helper that changes code patches a `jmp` to its exit and serializes, not a test after every

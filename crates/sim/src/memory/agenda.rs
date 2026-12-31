@@ -54,6 +54,12 @@ impl Slots<'_> {
         (&mut self.agenda.ranges, &mut self.agenda.table)
     }
 
+    /// The core's run ends at the boundary after its instruction, as where a slot moved before its end
+    /// ([`Agenda::moved`]): a range was set, which the next run's limits keep the generated code below.
+    pub(super) const fn end_run(&mut self) {
+        self.agenda.moved = true;
+    }
+
     /// The slot of model `model`.
     #[inline]
     pub(super) fn get(&self, model: usize) -> Option<Instant> {
@@ -70,7 +76,7 @@ impl Slots<'_> {
     }
 
     /// Sets the slot of model `model` to `at`, and walks its leaf to the root; a slot set before the end of the run
-    /// lies before it from then on ([`Agenda::moved`]).
+    /// lies before it from then on ([`Agenda::moved`], which [`Slots::end_run`] sets too).
     #[inline]
     pub(super) fn set(&mut self, model: usize, at: Option<Instant>) {
         let agenda = &mut *self.agenda;
@@ -97,11 +103,13 @@ impl Slots<'_> {
 pub(super) struct Agenda {
     /// The tree of [`Slots`]: twice the leaves' width, the smallest power of two that holds every model, at least 1.
     nodes: Box<[Option<Instant>]>,
-    /// The end of the core's run: an operation that moves a slot before it ends the run.
+    /// The end of the core's run: an operation that moves a slot before it, or sets a range of an interceptor, ends the
+    /// run.
     end: Instant,
-    /// Whether a slot may lie before the end: set where one was set there since the end was set, so that an access
-    /// tests it, one load, before it compares the head with its instant ([`Agenda::head`]); a slot set and emptied
-    /// again leaves it set, which ends the run early at worst.
+    /// Whether the run ends at the boundary after the access that runs: a slot may lie before the end, or an interceptor
+    /// set a range ([`Slots::end_run`]). Set where either happened since the end was set, so that an access tests it, one
+    /// load, before it compares the head with its instant ([`Agenda::head`]); a slot set and emptied again leaves it set,
+    /// which ends the run early at worst.
     pub(super) moved: bool,
     /// Whether an operation ended the core's run since the last end was set or taken.
     pub(super) ended: bool,

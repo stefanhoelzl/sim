@@ -1,0 +1,17 @@
+diff --git a/crates/sim-model-bench/src/board/dma.rs b/crates/sim-model-bench/src/board/dma.rs
+index 4507d6d19..9c4838441 100644
+--- a/crates/sim-model-bench/src/board/dma.rs
++++ b/crates/sim-model-bench/src/board/dma.rs
+@@ -197,7 +197,11 @@ impl Channel {
+         let flag = self.beats_to_flag();
+         let due = u32::try_from((now - at.get()) / BEAT + 1).unwrap_or(u32::MAX).min(flag);
+         let len = due * self.width().bytes();
+-        let copied = bytes.copy(self.src, self.dst, len);
++        let (width, mut copied) = (self.width(), Ok(()));
++        for k in 0..due {
++            let at = k * width.bytes();
++            copied = bytes.load(self.src + at, width).and_then(|v| bytes.store(self.dst + at, width, v));
++        }
+         debug_assert!(copied.is_ok(), "a lazy block lies in plain bytes");
+         (self.src, self.dst) = (self.src.wrapping_add(len), self.dst.wrapping_add(len));
+         self.count -= due;
