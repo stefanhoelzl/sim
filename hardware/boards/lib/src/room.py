@@ -111,19 +111,24 @@ def lacking(ways: list[tuple[int, list[Point]]], things: list[tuple[Box, int, in
 
 
 def come_up(
-    things: list[tuple[Box, int, int]], lines: list[tuple[Point, Point, int]], wish: Point, toward: Point, more: float
-) -> Point:
-    """Where a line comes up in front of a side, all in places along the side and out from it: as near to `wish` as it
-    finds room, which counts how far aside of it and how far out. It keeps from every thing the room for the lines
-    that lie between, and it runs straight to where it leaves its tester (`toward`), or straight out past the row
-    first. Each of the other `lines` runs straight too, from where it begins to where it leaves its tester. None runs
-    over another: what is part of a line with a lower number lies on the one side, the others on the other. What of
-    that room is missing counts too (`ASTRAY`).
+    things: list[tuple[Box, int, int]],
+    lines: list[tuple[Point, Point, int]],
+    ends: tuple[Point, Point],
+    more: float,
+) -> tuple[Point, float]:
+    """Where a line comes up in front of a side, all in places along the side and out from it: as near to `wish`, the
+    first of its `ends`, as it finds room, which counts how far aside of it and how far out. It keeps from every thing
+    the room for the lines that lie between, and it runs straight to where it leaves its tester (`toward`, the other
+    end), or straight out past the row first. Each of the other `lines` runs straight too, from where it begins to
+    where it leaves its tester. None runs over another: what is part of a line with a lower number lies on the one
+    side, the others on the other. What of that room is missing counts too (`ASTRAY`), and comes back
+    beside the place.
 
     Each thing's box and the numbers of the first and the last line it is part of, counted from this line (0 and 0: only
     clear of it); each line's two ends and its number. `more`: how much wider the line's via is than the line, to one
     side.
     """
+    wish, toward = ends
     x, y = (axis.ravel() for axis in np.meshgrid(wish[0] + np.arange(-ALONG, ALONG, STEP), np.arange(0, OUT, STEP)))
     y += wish[1]
     boxes = np.array([box for box, _, _ in things if box[3] > wish[1] - NEAR])
@@ -149,16 +154,29 @@ def come_up(
                     left = dx * (v - y) - dy * (u - x)
                     lacks = np.where(ahead, np.maximum(lacks, asks - sense * left), lacks)
         missing = np.minimum(missing, lacks)
-    for (u, v), (tu, tv), k in lines:
+    for begin, end, k in lines:
+        asks = float(_between(np.array(k), np.array(k))) + more
+        lacks = _aside((x, y), [begin, end], k, asks)
+        # or straight out first, past what begins on its way
+        top = max(q[1] for q, _, _ in lines if min(begin[0], end[0]) <= q[0] <= max(begin[0], end[0]))
+        lacks = np.minimum(lacks, _aside((x, y), [begin, (begin[0], top + OWN), end], k, asks))
+        missing = np.maximum(missing, lacks)
+    best = int(np.argmin(cost + ASTRAY * missing))
+    return (float(x[best]), float(y[best])), float(missing[best])
+
+
+def _aside(at: tuple[np.ndarray, np.ndarray], way: list[Point], k: int, asks: float) -> np.ndarray:
+    """What each place lacks of the room `asks` to a line with the number `k` on its way, on the side where it has to
+    lie; beside each piece of the way.
+    """
+    (x, y), lacks = at, np.zeros_like(at[0])
+    for n, ((u, v), (tu, tv)) in enumerate(itertools.pairwise(way), 1):
         length = math.dist((u, v), (tu, tv))
         ex, ey = (tu - u) / length, (tv - v) / length
-        left = ex * (y - v) - ey * (x - u)
-        asks = float(_between(np.array(k), np.array(k))) + more
-        missing = np.where(
-            ex * (x - u) + ey * (y - v) > 0, np.maximum(missing, asks + (left if k < 0 else -left)), missing
-        )
-    best = int(np.argmin(cost + ASTRAY * missing))
-    return float(x[best]), float(y[best])
+        left, along = ex * (y - v) - ey * (x - u), ex * (x - u) + ey * (y - v)
+        beside = (along > 0) & ((along < length) | (n == len(way) - 1))
+        lacks = np.where(beside, np.maximum(lacks, asks + (left if k < 0 else -left)), lacks)
+    return lacks
 
 
 def _between(first: np.ndarray, last: np.ndarray) -> np.ndarray:

@@ -9,13 +9,14 @@ from enum import Enum, auto
 
 
 class Supply(Enum):
-    """What a test unit switches of the target's supply. VDDA follows VDD. The pin assignment places the switches: in
+    """What a test unit switches of the target's supply. The pin assignment places the switches: in
     front of the target's supply pins (`SWITCHED`), or in the circuit of the signal pin a supply is switched onto
     (`ON_PIN`).
     """
 
     VDDIO2 = auto()
     VDDUSB = auto()
+    VDDA = auto()
     VDD = auto()
     VDD_LOWER = auto()
     VBAT = auto()
@@ -27,7 +28,7 @@ class Supply(Enum):
 # switch with more than one control (VDD's: off, and the lower voltage) has the others on the tester pins beside its
 # line. A supply switched onto a wired pin (5 V onto PA9) has its switch in that pin's circuit, and its control on the
 # tester pin beside the pin's line
-SWITCHED = (Supply.VBAT, Supply.VDDIO2, Supply.VDDUSB, Supply.VDD)
+SWITCHED = (Supply.VBAT, Supply.VDDA, Supply.VDDIO2, Supply.VDDUSB, Supply.VDD)
 BESIDE = {Supply.VDD: (Supply.VDD_LOWER,)}
 ON_PIN = {Supply.VBUS: "PA9"}
 # A switch that stands at no pin, since its rail reaches the target through its plane: it stands beside its tester, and
@@ -39,8 +40,8 @@ ASIDE = (Supply.VDD,)
 # of which has no lane of its own
 SIDE = 25.9
 PINS_A_SIDE = 36
-SWITCH = {Supply.VBAT: 4.0, Supply.VDDIO2: 4.0, Supply.VDDUSB: 4.0, Supply.VDD: 7.3}
-CIRCUITS = {"PA9": 4.0, "PA12": 5.5, "PA11": 0.0, "PA15": 7.4, "VLXSMPS": 6.1}
+SWITCH = {Supply.VBAT: 4.0, Supply.VDDA: 4.0, Supply.VDDIO2: 4.0, Supply.VDDUSB: 4.0, Supply.VDD: 7.3}
+CIRCUITS = {"PA9": 4.0, "PA12": 5.5, "PA11": 0.0, "PA15": 7.0, "PB15": 7.0, "VLXSMPS": 6.1}
 CIRCUITS |= {"PC14": 3.6, "PC15": 0.0, "PH0": 4.8, "PH1": 0.0}  # the crystals
 # The pins of a rail with several that its switch can't stand at
 NO_ROOM: dict[Supply, tuple[int, ...]] = {}

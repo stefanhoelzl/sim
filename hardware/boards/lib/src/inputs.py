@@ -36,6 +36,7 @@ class Role:
     measured: bool = False  # needs a tester pin that measures voltages
     five_volts: bool = False  # carries 5 V
     follows: tuple[Role, ...] = ()  # the roles the tester reacts to on this one
+    apart: bool = False  # runs on its own time: another tester than the unit's may have it, however fast the unit is
     still: bool = False  # stands still while the unit's other lines run: their time says nothing about its own
 
     def pins(self, peripheral: str) -> frozenset[str]:

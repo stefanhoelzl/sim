@@ -34,6 +34,7 @@ INNER = 42.6  # mm from the middle to the innermost lane at most: a tester's own
 GIVES = 3.0  # mm further out that it lies at most at a side where a slave's vias need the room (`Board.beyond`)
 BEHIND = 1.55  # mm from what stands furthest out at a side of the board to the innermost lane there
 CUT = 86.7  # where the outermost of the slaves' lanes cuts a corner (x + y), inside the corner's mounting hole
+CLOSER = 5  # lanes nearer the middle, at most, that a slave's lanes lie where they run alone, and one
 PITCH = 0.4  # mm between the lanes: a via on a lane keeps its distance from the lane beside
 BRIDGES = 1.0  # mm between two columns
 CORNER = 1.0  # mm more behind what stands furthest out at a corner: the slaves' lines meet the lanes along the sides
@@ -376,6 +377,11 @@ class Lanes:
         self.past: Point | None = None  # where on the innermost lane the columns end
         self.lines: dict[tuple[float, int], list[Point]] = {}
 
+    def draw_in(self, side: int) -> None:
+        """Moves the lanes at a side (`inner`'s first four) one lane's width nearer the board's middle."""
+        self.inner = tuple(v - PITCH * (n == side) for n, v in enumerate(self.inner))
+        self.lines.clear()
+
     def plain(self, k: int) -> list[Point]:
         """The k-th lane as it lies among all the others."""
         return self.line(k, self.count - 1)
@@ -465,9 +471,18 @@ def _lanes(
     taken: set[int] = set()
     nets: dict[int, str] = {}
     drops: dict[int, tuple[float, list[Point]]] = {}
+    # the lines that begin under the master lie on the bottom layer: they reach only lanes inside those that run back,
+    # so the first slave has all of its own there; and the SWD data of each other slave, which leaves the master
+    # before that of a slave behind it, its innermost lane
+    inside = sum(len(board.exits[r]) if n == 0 else 1 for n, r in enumerate(slaves))
     for ref in back:  # its lines set out toward the master: the one that meets its lane last lies innermost
         size = len(board.exits[ref])
-        for first in range(count - size + 1):
+        apart = _alone(board, master, ref)
+        for closer, first in itertools.product(
+            range(CLOSER if apart is not None else 1), range(inside, count - size + 1)
+        ):
+            if apart is not None and closer and first == inside:
+                lanes.draw_in(apart)
             lanes.back = taken | set(range(first, first + size))
             ends = _met(lanes, board, ref, first, leaving=True)[::-1]
             ways = {
@@ -510,6 +525,18 @@ def _lanes(
             nets[k], drops[k] = net, (s, way[::-1])
     lanes.nets = [nets[k] for k in range(count)]
     return drops
+
+
+def _alone(board: Board, master: str, ref: str) -> int | None:
+    """The side at which the lanes of a slave before the master run alone, as `Lanes.inner` counts: the slave's, unless
+    it is the master's. No lane of another slave comes there, so they may lie nearer the middle than their places
+    among all lanes ask, if they are free there.
+    """
+    sides = ((0, -1), (1, 0), (0, 1), (-1, 0))
+    mine, others = (
+        max(range(4), key=lambda n, at=board.places[r]: at.x * sides[n][0] + at.y * sides[n][1]) for r in (ref, master)
+    )
+    return mine if mine != others else None
 
 
 def _across(
@@ -581,7 +608,7 @@ def _aim(lane: list[Point], ends: list[End], home: float, on: int, *, kept: bool
             across.append(step[0] * aim[1] - step[1] * aim[0])
         else:
             apart = min((b - a for a, b in itertools.pairwise(sorted(across))), default=math.inf)
-            if (kept and met != sorted(met)) or apart < river.WIDTH + river.CLEARANCE + EXACT:
+            if (kept and met != sorted(met)) or apart < river.WIDTH + bends.APART + EXACT:
                 continue  # or two of the lines would run too near each other
             if best is None or cost < best[0] - EXACT:
                 best = cost, aim

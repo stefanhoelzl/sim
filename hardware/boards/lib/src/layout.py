@@ -28,12 +28,12 @@ HOLE = "MountingHole:MountingHole_3.2mm_M3"
 PLANE_CLEARANCE = 0.2  # mm
 INNER = 24.0  # mm from the middle: what is no line of the target runs around this square (layer User.1)
 DETOUR = 1.5  # how much longer a track may get than the straight way
-ORPHANS = ("track_dangling", "via_dangling")  # copper that joins nothing: a layout's leftover
 TITLE = (0.0, -45.6)  # mm: the middle of the silkscreen's first line, at the top edge, over the bus
 LETTERS, LINES = 1.2, 2.0  # mm: how tall the silkscreen's letters are, and from one line to the next
 SMALL, WIDE = 1.0, 0.95  # mm: the letters of a probe pad's name; and how wide a letter is, as a part of its height
 NAMED = 1.0  # mm that a probe pad's name lies nearer its own pad than any other probe pad
 CLEAR, HOLE_ROOM = 0.25, 4.0  # mm a word keeps from a part, a pad, or a via; and from a mounting hole's middle
+MARK, DOT = (-5.3, -5.3), 0.2  # mm: a tester's mark at its first pin, from its middle, and how far that reaches
 WORD_STEP, WORD_FAR = 0.25, 15.0  # mm between the places tried for a word, and from its part at most
 GIT_TIMEOUT = 10  # s
 OURS = (pathlib.Path(__file__).parents[1], BUILD.parent)  # the folders of the board's files: the library's, its own
@@ -75,6 +75,9 @@ def words(board: Board) -> list[dict[str, str | float]]:
         item, reach = board.items[ref], place_.PROBE_SIZE / 2 + CLEAR
         own = (at.x - reach, at.y - reach, at.x + reach, at.y + reach)
         taken.append(own if item.part is p.PROBE else at.box(item, CLEAR))
+        if item.part is p.TESTER:
+            x, y = lands.turned(MARK, at.turn)
+            taken.append(_around((at.x + x, at.y + y), DOT + CLEAR))
     taken += [_around(v.at, v.size / 2 + CLEAR) for v in board.vias]
     taken += [_around(hole, HOLE_ROOM) for hole in HOLES]
     names = [
@@ -244,8 +247,7 @@ def build(circuit: Circuit, hints: dict[str, Hint]) -> Board:
 
 
 def check(path: pathlib.Path) -> None:
-    """KiCad's check of the board, its copper areas filled: no error, no copper that joins nothing, and no net left
-    open.
+    """KiCad's check of the board, its copper areas filled: no error, no warning, and no net left open.
 
     Raises:
         ValueError: what it found.
@@ -259,11 +261,7 @@ def check(path: pathlib.Path) -> None:
         capture_output=True,
     )
     result = json.loads(report.read_text())
-    found = result["violations"]
-    bad = [v for v in found if v["severity"] == "error" or v["type"] in ORPHANS]
-    bad += [
-        {"type": "unconnected", "items": v["items"]} for v in result.get("unconnected_items", [])
-    ]  # a net left open
+    bad = result["violations"] + result.get("unconnected_items", [])  # of every severity; and the nets left open
     if bad:
         where = "; ".join(f"{v['type']}: {v['items'][0]['description']} at {v['items'][0]['pos']}" for v in bad[:5])
         msg = f"{len(bad)} found by KiCad's check: {where}"

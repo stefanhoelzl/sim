@@ -11,13 +11,14 @@ the aim rests on, [Where the code differs](#where-the-code-differs) what the cod
 what no rule settles yet.
 
 ```text
- pins ─► testers ─► rows ─► make way ─► blocks ─► bus round the board ─► lines ─► hops ─► checks
+ pins ─► rows ─► testers ─► blocks ─► bus round the board ─► lines ─► hops ─► checks
 ```
 
-Each name is a step of the one run. The pin assignment (`pins`) comes in. Each tester gets its place in front of the
-middle of its stretch. The rows in front of the target's sides are worked out. A tester makes way where the rows
-need its room, and the blocks are laid down. The bus round the board is laid, then the lines from the testers to the
-rows, one by one. What is left goes to a plane or over a hop. KiCad checks the board.
+Each name is a step of the one run. The pin assignment (`pins`) comes in. The rows in front of the target's sides are
+worked out, with the places where the lines out of order come up. Then each tester gets its place, in front of the
+middle of its stretch or aside from it where the rows need its room, and the blocks are laid down. The bus round the
+board is laid, then the lines from the testers to the rows, one by one. What is left goes to a plane or over a hop.
+KiCad checks the board; a warning stops the build like an error.
 
 ```text
  mm from the board's middle, straight out of a side of the target, through a tester in front of it (the STM32U585's)
@@ -57,7 +58,7 @@ tester, the room for a row and its lines reaches from 13.8 mm out to the lanes.
 ## Order
 What the pin assignment gives the router.
 - **R-4** Every target pin that gets a track is in the pin assignment: a signal pin with its tester pin, and a switched
-  supply (VBAT, VDDIO2, VDDUSB, VDD) with the pad its switch stands at and the tester pins of its controls. VDD's
+  supply (VBAT, VDDA, VDDIO2, VDDUSB, VDD) with the pad its switch stands at and the tester pins of its controls. VDD's
   switch stands at no pad, since VDD reaches the target through its island: its controls are the outermost pins of
   a tester, at an end of the tester's stretch, and its block stands beside that tester (R-20). The switch of another
   supply stands the same way where its side of the target has no room for it; its rail runs to its pins as a rail
@@ -140,7 +141,8 @@ What the pin assignment gives the router.
 - **R-19** Each supply pin of the target has a via under the chip to its plane, and its smallest capacitor straight in
   front of it, lengthwise in the pin's own lane. The lines beside run straight past it. Where a neighbour's
   capacitor stands in the way, it stands behind that one. A pin whose net is led out to its row (R-23) has the
-  capacitor in the lane of the ground pin beside it, joined to its way. In front of a target with two rows of pads a
+  capacitor in the lane of the ground pin beside it, joined to its way, or, without such a pin, at its supply's
+  switch, beside the larger one (the STM32U585's VDDA). In front of a target with two rows of pads a
   capacitor takes three lanes: it stands between its pin and one beside that has no line, the ground pin if it can be,
   or behind the others. Under such a target the ways to the vias step aside at less than 45 degrees (0.7 mm per mm
   inwards), so that two of them keep their distance.
@@ -150,13 +152,14 @@ What the pin assignment gives the router.
   regulator of the 2.3 V, is a block of its own: once the lines are laid it stands in the room they leave, turned by
   a quarter turn at most, where its two lines to the tester are shortest and where its vias of VDD lie straight out
   from a side of VDD's island (R-35); its lines are joined like any net that is left (R-37). A capacitor that its
-  pin's lane has no room for is a circuit too: the larger one of a pin that has two (VREF+, VDDA, VDD11), and a
+  pin's lane has no room for is a circuit too: the larger one of a pin that has two (VREF+, VDD11), and a
   line's (NRST). No capacitor is placed after the lines.
 - **R-21** A row is worked out for its whole side at once: its circuits and plain lines in the order of the pins, none
   over the next, each as near to straight in front of its pin as the others allow. A circuit that works only close to
   its pins (a crystal, the regulator's coil) counts ten times. Where more stands in front of a side than it is long,
-  the single series resistors stand in two ranks, the second 2.2 mm behind the first. The rows are worked out twice:
-  with each tester in front of the middle of its stretch, and again where the testers stand once they have made way.
+  the single series resistors stand in two ranks, the second 2.2 mm behind the first. The rows are worked out
+  once, before the testers have their places (R-15), and so are the places of the lines out of order (R-36): each line
+  heads for the middle of its tester's stretch.
 - **R-22** A row lies within the length of its side (25.9 mm at the STM32U585, 23 mm at the MCXN947). At a corner, one of the two sides may go past it, and the
   other stays within; a corner that the one side does not use, the other may. The corners go to the sides that
   need them more: so that every row fits, and all rows together stand as near to their pins as they can (R-21's
@@ -211,7 +214,10 @@ What the pin assignment gives the router.
 - **R-32** Each slave has a bundle of five lanes of its own from the master: SWD data, SWD clock, clock, SYNC, TRIG,
   in the order in which the bus meets the slave's exits (R-16). Nothing branches at a slave. The lanes of a slave
   that lies the other way (slave 3, over the top edge) run back from the columns, past the master. They are the
-  innermost five side by side that are free all the way: those that pass between the legs of the USB socket (R-17).
+  innermost five side by side that are free all the way and that leave inside them the first slave's five, since SYNC
+  and TRIG reach only lanes inside theirs, and one for the SWD data of each other slave: those that pass between the
+  legs of the USB socket (R-17). At a side where no other slave's lanes run they may lie up to four lanes nearer the
+  middle than their count asks, if none are free otherwise.
   At the corners they pass they lie as the outermost lanes do, since no other lane runs there. The other slaves
   take the lanes that are left, the first slave's innermost. Past the last column, where the lanes that run back
   have ended, the lanes outside them step in at 45 degrees into their room: from there on the bus has no gap.
@@ -238,7 +244,7 @@ What the pin assignment gives the router.
   from it on the top layer like a line in order (R-27 to R-30). It goes down at a via: a plain line at one under the
   chip, as a supply pin has (R-19), a line with a circuit at the one behind its circuit in the row (R-18, R-20). Its
   place lies between the two lines that its tester pin lies between, beyond the rows, and the lines beside it leave the
-  via its room. The crossings are laid before the lines, in the ring under the target: lanes round the target's
+  via its room. It runs from there straight to its tester, or straight out past the row first. The crossings are laid before the lines, in the ring under the target: lanes round the target's
   middle, 0.4 mm apart, from the inner ends of its pads outwards, their corners cut. A line goes straight from its pin
   into its lane, follows the ring the shorter way round, turns straight out level with its place, and comes up there.
   It runs along the board's sides and at 45 degrees only. The lanes have the order in which the fewest lines cross.
@@ -284,9 +290,9 @@ The board has the room for the second; the rules have to give it out so that not
 | Each line between the testers has a lane (R-31 to R-33). | the router: the lanes nest, a slave's exits meet them in their order, and no bridge crosses a line | yes |
 
 ## Where the code differs
-Measured on 2026-12-29 on the pin assignments in the boards' `build/pins.json`: every net of both boards is joined, and
-KiCad finds nothing. The STM32U585's board has 257 vias and 1.98 m of track on the bottom layer, the MCXN947's 314 and
-2.08 m, the bus included. The placement and the routing take 24 s and 65 s of processor time.
+Measured on 2026-12-31 on the pin assignments in the boards' `build/pins.json`: every net of both boards is joined, and
+KiCad finds nothing. The STM32U585's board has 268 vias and 2.01 m of track on the bottom layer, the MCXN947's 314 and
+2.05 m, the bus included. The placement and the routing take 33 s and 49 s of processor time.
 
 - **D-1 How many lines lie before a thing (R-29).** The code takes it from where the thing lies: the place of its
   points round the tester, against the ends of the tester's lines, or round the target, against the lines'
@@ -297,7 +303,7 @@ KiCad finds nothing. The STM32U585's board has 257 vias and 1.98 m of track on t
 - **D-3 A track between the pads of a part (R-12).** The wall holds the lines and what is left. The bus round the
   board and the layouts are not held to it. No track of the bus or of a layout lies so.
 - **D-4 The widths the pin assignment counts (R-22).** It does not count the capacitors that stand in a row as
-  circuits (on the STM32U585's board NRST's, VREF+'s, VDDA's, and VDD11's).
+  circuits (on the STM32U585's board NRST's, VREF+'s, and VDD11's).
 - **D-5 Guideline S-5.** It says that existing tools place and route. The router is the board's own code; KiCad
   checks the result.
 

@@ -10,7 +10,7 @@ from formulas import Result, capacitance, crystal, vdd
 if TYPE_CHECKING:
     from circuit import Circuit
 
-FED_BY_VDD = ("VDDIO2", "VDDUSB")
+FED_BY_VDD = ("VDDA", "VDDIO2", "VDDUSB")
 HOLDING = (*FED_BY_VDD, "VREF+")  # they can stand higher than VDD for a moment as it falls
 
 
