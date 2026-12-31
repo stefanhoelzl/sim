@@ -108,10 +108,40 @@ pub(crate) struct Code {
     translated: [u16; MAX_TARGETS],
     /// The targets in [`Code::translated`].
     count: usize,
+    /// How the translated code stands to the interceptors' ranges whose reads call.
+    outputs: Outputs,
+}
+
+/// How the code translated from a bus stands to the outputs of transfers that a master moves late: the ranges of its
+/// interceptors whose reads call (specs/architecture/access-site.md, "Code in an output").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Outputs {
+    /// The chip lists no interceptor: no fetch asks.
+    None,
+    /// None of it was fetched from one.
+    Apart,
+    /// The translation at hand met one: its bytes may be from before a unit that is due. The run ends before any more
+    /// code runs, and the next wake-ups ([`TrackedBus::wake`](crate::TrackedBus::wake)) bring the bytes up to date.
+    Met,
+    /// Some was: the bytes are brought up to date before each run, which is one instruction long.
+    Inside,
 }
 
 impl Code {
-    /// No translated range, no hull, and a fresh key.
+    /// [`Code::new`] of a bus whose chip lists an interceptor where `intercepts`.
+    pub(crate) fn of(intercepts: bool) -> Self {
+        let outputs = if intercepts {
+            Outputs::Apart
+        } else {
+            Outputs::None
+        };
+        Self {
+            outputs,
+            ..Self::new()
+        }
+    }
+
+    /// No translated range, no hull, and a fresh key, of a bus whose chip lists no interceptor.
     pub(crate) fn new() -> Self {
         Self {
             key: CodeKey::fresh(),
@@ -119,7 +149,30 @@ impl Code {
             hulls: Box::new([Range::default(); MAX_TARGETS]),
             translated: [0; MAX_TARGETS],
             count: 0,
+            outputs: Outputs::None,
         }
+    }
+
+    /// Whether the translation at hand met an output, so that nothing runs before the next wake-ups.
+    #[inline]
+    pub(crate) fn met(&self) -> bool {
+        self.outputs == Outputs::Met
+    }
+
+    /// Whether some of the code was fetched from an output.
+    #[inline]
+    pub(crate) fn in_output(&self) -> bool {
+        matches!(self.outputs, Outputs::Met | Outputs::Inside)
+    }
+
+    /// The bytes that the code was fetched from are up to date: where it is of an output, it stays so while ranges stand,
+    /// `stand`.
+    pub(crate) fn settled(&mut self, stand: bool) {
+        self.outputs = if self.in_output() && stand {
+            Outputs::Inside
+        } else {
+            Outputs::Apart
+        };
     }
 
     /// The key of the code.
@@ -214,6 +267,9 @@ impl Code {
         self.key = CodeKey::fresh();
         self.ranges = [Range::default(); MAX_TARGETS];
         self.count = 0;
+        if self.outputs != Outputs::None {
+            self.outputs = Outputs::Apart;
+        }
     }
 }
 
@@ -316,6 +372,9 @@ impl Fetch for Fetching<'_> {
             .fetch_held(addr, width)
             .map_err(|BusFault { .. }| fault)?;
         self.code.widen(id, addr, width);
+        if self.code.outputs == Outputs::Apart && self.bus.meets_output(addr, width) {
+            self.code.outputs = Outputs::Met;
+        }
         Ok(word)
     }
 }

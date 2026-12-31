@@ -23,8 +23,8 @@ Done when:
 - while no interceptor has a range configured in a memory, the generated code serves that memory inline;
 - a write by a DMA into translated code takes effect at the core's next instruction;
 - `dmabench` runs in `./x bench` and on QEMU with `-icount` and Renode with the same checksums;
-- no benchmark rises against `main` beyond what the human accepted: `membench-registers` within 7.5 %, every other
-  rise over 2 % named at the merge;
+- `membench-registers` rises by at most 7.5 % against feature 4b's tree (3ed21a613), the base the limit was set on;
+  every rise over 2 % against `main` is named at the merge, `membench-registers`' own about 11 % with its parts;
 - `./x gate` passes on the tip.
 
 ## Features
@@ -55,7 +55,8 @@ Proposed; each design note may split or merge them.
 | 8 | The spike of the general path ([concept](interceptors.md#the-spike-before-the-design)): the ranges of a target as data of the bus, not constants of its code, and on each page the test of what an interceptor whose window is everything configured; measured on `membench-registers`, `sigbench`, and `irqbench`, in host instructions and host cycles; it reports, and the human sets the bound; no product code | 5e | done ([report](spikes/interceptors/general-path.md)) |
 | 9 | Interceptors in the bus: a chip's list of interceptors, each with its place in the order; a range configured at run time, for reads, writes, or both, whose access by any master first calls the catch-up and passes; the page's mark in the route's entry and a bus's own table from its first change; a lazy model's catch-up, called before the model's own functions, before an access to a range it configured, and when control returns to host code, with the turn; its user a test DMA on a chip without a map, the core's accesses through the helper only until feature 10; a spike of the walk, a callback, and a range's set and release, before the interface is fixed; public API: the interceptor's interface ([note](interceptors-bus.md)) | 8 | done |
 | 10 | Interceptors in the engine: on a chip that lists an interceptor each inline access compares with a limit read from the context, which a change of a configured range writes, so that an access above it takes the helper and the walk; a chip that lists none keeps its immediates ([the measured forms](spikes/watches/forms.md)); the exception frames' and the small ranges' routines' tests with them; public API: none for a peripheral's author, the limit's place for an architecture's ([note](interceptors-engine.md)); it also fixes what listing an interceptor costs the eager transfers | 9 | done |
-| 11 | Lazy transfers, written against feature 9's interface, as an option beside a model's own: the transfer description, `Progress`, the catch-up's bulk move, the buffer of units in flight, the transforms; the order of one instant with its enumeration ([watches.md](watches.md)); translated code under an output discarded at the start, and a fetch from an output turns its transfer eager; the worst cases no firmware has, and NimBLE's CCM, as correctness tests; the schedule planned anew where a contending channel starts or stops, on the test DMA; `BenchDma` lazy where its endpoints are plain; public API: `Transfer`, `Progress`, `done`, `transform` ([note](lazy-transfers.md)) | 10 | note in rework |
+| 11 | Lazy transfers ([note](lazy-transfers.md)), in the described form: a master hands the framework a plan of a transfer, its ranges, its units, and its clock; `Transfers` decides lazy or eager, sets the ranges, and moves the units due at a catch-up, a plain copy by itself and every other unit by the master's transform; the order of one instant with its enumeration ([watches.md](watches.md)); code fetched from a lazy transfer's output runs one instruction at a time while it stands; the worst cases no firmware has, and NimBLE's CCM, as correctness tests; the contending test DMA; `BenchDma` lazy where its endpoints are plain; feature 9's two slow cells split; `View::is_intercepted` deleted; public API: `TransferPlan`, `Transfers`, and `Bytes`' copies | 10 | done |
+| 12 | Profiling for optimizations (the human, 2026-12-31): a profile of what the milestone added to the register path and to an eager unit, `membench-registers` about 11 % over `main` (guest time 3.5 points, the bench DMA and its lines 3.6, an interceptor listed 3.0, the lazy transfers 0.5), to find optimizations, each measured; the mutation run of the milestone's last feature | 11 | proposed |
 
 No chip's DMA model is part of the milestone, neither GPDMA1 nor DMA2D: no STM32 peripheral exists yet, and they
 come with the chip's peripherals. The concept's examples of them shape its interfaces
@@ -204,6 +205,15 @@ spike; an access in a range costs 145 more a read and 173 a write, `copy`'s two 
 release. The eager kernels fall by 0.9 to 2.2 %. Design read twelve findings, one large: `bytemuck` writes the table
 it was chosen not to write; the author's first spike found that an owned mapping needs its length compared, which
 the human accepted. Diff read eight findings, none large. Gate on the combined tree 683 s.
+
+Feature 10: on a chip that lists an interceptor each inline access compares with a limit read from the context, the
+start of the lowest range in its memory; the translator of such a chip has its map again. A chip that lists none
+keeps its generated code, its worst window +0.16 %. With one listed and no range, CoreMark and Embench take no more
+host instructions and about 4 % and 3.4 % more host cycles, as accepted; `2d-irq` takes 7.05 % more while ranges
+stand. The feature also puts a master's transfer inline in its wake-up again: an interceptor listed costs an eager
+kernel of `dmabench` at most 1.54 %, where feature 9's code cost up to 8.22 %; `membench-registers` keeps its 2.98 %,
+the helper's three instructions. Lazy as eager beside a core on 134 880 runs. Design read nine findings, diff read
+seven, none large. Gate on the combined tree 2026-12-31, after the numbers' file was written anew.
 
 What replaces them is general memory access (the human, 2026-12-30): every access has a master, a target, and any
 number of interceptors, models with a static window, a default result, and ranges configured at run time;

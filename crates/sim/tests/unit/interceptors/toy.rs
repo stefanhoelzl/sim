@@ -1,16 +1,30 @@
 //! What the toy chips of the interceptors share: instants, transfers, the targets' shapes, the ranges of a transfer, and
 //! the copy that a test master's catch-up makes, one unit after the other, each a word.
 
+use core::num::NonZeroU64;
+use core::ops::Range;
+
 use sim::memory::{
     Access, AddressRange, Bus, BusFault, Bytes, CallbackRange, Chip, General, MemoryView, Shape,
     Step, Target, Transfer, View, Width,
 };
 use sim::signal::{Input, Level, Output};
-use sim::time::Instant;
+use sim::time::{Clock, CycleAt, Freq, Instant};
 
 /// The instant of `ps` picoseconds.
 pub(super) const fn ps(ps: u64) -> Instant {
     Instant::from_ps(ps)
+}
+
+/// The clock whose edge k lies k times `period` picoseconds after `first`.
+pub(super) fn every(first: u64, period: u64) -> Clock {
+    let period = NonZeroU64::new(period).expect("a period");
+    Clock::new(Freq::MAX, ps(0)).divided(period, CycleAt::new(first))
+}
+
+/// The addresses of the `words` words from `base` on, as a transfer's description names them.
+pub(super) fn words(base: u32, words: u32) -> Range<u64> {
+    base.into()..u64::from(base) + 4 * u64::from(words)
 }
 
 /// The word transfer at `addr`.

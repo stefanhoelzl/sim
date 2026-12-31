@@ -337,69 +337,6 @@ fn a_release_takes_one_equal_range_away() {
     assert_eq!(dropped(second), [0, 0, 0]);
 }
 
-/// Whether an access of the kinds asked would call: by any range of either kind that shares a byte, the view's own; none
-/// after its release, and none of a view with no slot, whose release takes nothing.
-#[test]
-fn a_view_asks_whether_an_access_would_call() {
-    #[derive(Clone, Debug, PartialEq)]
-    struct Asks(Vec<bool>);
-    struct One;
-    const RANGE: AddressRange = AddressRange {
-        start: 0x1010,
-        end: 0x1020,
-        read: false,
-        write: true,
-    };
-    impl Chip for One {
-        type State = Asks;
-        const TARGETS: &'static [Target<Asks>] = &[
-            plain::<_, 0x100>(0x1000),
-            Target {
-                base: 0x2000,
-                shape: Shape::of::<Regs<4>>(),
-                read: |_, _, _| Ok(0),
-                write: |asks, view, _, _| {
-                    let ask = |view: &View<'_>, start, end, read, write| {
-                        view.is_intercepted(AddressRange {
-                            start,
-                            end,
-                            read,
-                            write,
-                        })
-                    };
-                    view.intercept(RANGE);
-                    asks.0 = vec![
-                        ask(view, 0x1000, 0x1010, true, true),
-                        ask(view, 0x1000, 0x1011, true, true),
-                        ask(view, 0x101F, 0x1030, false, true),
-                        ask(view, 0x1020, 0x1030, true, true),
-                        ask(view, 0x1010, 0x1020, true, false),
-                    ];
-                    view.release(RANGE);
-                    asks.0.push(view.is_intercepted(RANGE));
-                    Ok(())
-                },
-            },
-        ];
-        const MASTERS: &'static [Master<Asks>] = &[Master {
-            target: 0x2000,
-            wake: |_, _, _| None,
-            answer: |_, _, _, _| None,
-        }];
-        const INTERCEPTORS: &'static [Interceptor<Asks>] = &[Interceptor {
-            target: 0x2000,
-            catch_up: |_, _, _| {},
-        }];
-    }
-    let mut bus = Bus::<One>::new(Asks(vec![]));
-    bus.write(word(0x2000), 0, || ps(100)).expect("a register");
-    assert_eq!(bus.state().0, [false, true, true, false, false, false]);
-    let mut bytes = [0; 4];
-    let mut view = View::of(&mut bytes);
-    view.release(RANGE);
-    assert!(!view.is_intercepted(RANGE));
-}
-
 /// A clone has the ranges, and marks of its own: the original's release leaves them. Buses are equal by their ranges, in
 /// whatever order these were set.
 #[test]

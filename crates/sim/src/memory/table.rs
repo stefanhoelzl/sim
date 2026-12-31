@@ -21,6 +21,7 @@ use std::sync::{Mutex, PoisonError};
 
 use memmap2::MmapMut;
 
+use super::intercept::Places;
 use super::{AddressRange, All, Chip, MAX_TARGETS, Target, Width, tree};
 
 mod unmapped;
@@ -56,6 +57,8 @@ pub(super) struct Table {
     fill: fn(&mut Top),
     /// The interceptor of each slot of the chip's agenda, [`All::INTERCEPTORS`]'s.
     interceptors: &'static [u16; MAX_TARGETS],
+    /// The chip's targets, on a chip that lists an interceptor.
+    places: Option<&'static Places>,
 }
 
 /// The bytes of the table that a bus reads: the chip type's, or a mapping of the bus's own, which goes with it.
@@ -86,6 +89,7 @@ impl Table {
             held: Held::Type(top.as_flattened()),
             fill: fill::<C>,
             interceptors: &All::<C>::INTERCEPTORS.of_slot,
+            places: All::<C>::INTERCEPTED,
         }
     }
 
@@ -114,6 +118,7 @@ impl Table {
             held: Held::Type(self.top.as_flattened()),
             fill: self.fill,
             interceptors: self.interceptors,
+            places: self.places,
         }
     }
 
@@ -135,6 +140,11 @@ impl Table {
         let page = (addr >> PAGE) as usize;
         let top = bytes.first_chunk::<{ 2 * PAGES }>();
         route_of(top.map_or(MARK.to_le_bytes(), |top| top.as_chunks::<2>().0[page]))
+    }
+
+    /// The chip's targets; none on a chip that lists no interceptor.
+    pub(super) const fn places(&self) -> Option<&'static Places> {
+        self.places
     }
 
     /// Whether the slot `slot` is that of a master with an interceptor.

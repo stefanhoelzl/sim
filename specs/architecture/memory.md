@@ -150,12 +150,42 @@ reads, writes, or both: a DMA's output is a range of both, its input one of writ
   nor a reaction: the bus caught it up before, and it may be in the middle of a unit.
 - **`Bytes`** is what a catch-up reaches of the chip beside the state: the plain bytes by address, by the chip type's
   route and the description as constant data. It runs no callback and calls no interceptor, so no walk nests. It
-  answers a bus fault where a callback of the direction runs or no bytes are.
+  answers a bus fault where a callback of the direction runs or no bytes are. The bus notes the hull of what a
+  catch-up stored, for the translated code ([access site](access-site.md#code-in-an-output)).
+- **Its own next wake-up** bounds a catch-up: it goes no further than 1 ps before the master's slot, which an access
+  can pass in a run that goes on. So what the master does there, such as a flag, comes before every later unit. The
+  wake-up empties the slot before its own catch-up, which has no such bound.
 - **The generated code** serves an access itself only below the ranges, by a limit that it reads from the context
   ([access site](access-site.md#the-limits-of-a-chip-that-lists-an-interceptor)); every other access takes the helper, and
   on a marked page the walk. A set of a range ends the core's run, so that it holds from the core's next instruction.
 
 A chip that lists none compiles to no part of this.
+
+### Lazy transfers
+A master needs no catch-up of its own: it describes each transfer once, at its start, to its `Transfers`, whose
+`catch_up` is the interceptor's.
+
+```text
+ a channel starts ──► Transfers::start(TransferPlan) ──► a pace, plain bytes, no conflict? ──► no: eager, the master's
+                                                                │ yes: the ranges are set
+ the bus calls the catch-up ──► the units due by the pace's edges ──► a copy: Bytes::copy
+                                                                 └──► else: the master's transform, "units k to n"
+```
+
+- **The plan** names the ranges of the inputs and the outputs, the units, and their **pace**, a clock whose edge k is the
+  instant of unit k. The clock counts exactly, so a unit is due at its own edge
+  also where the edges don't lie on whole picoseconds.
+- **Plain bytes** (`Place::plain`): a range lies in the bytes of one target that no model, no master, and no connection
+  has, and that has no callback. An input may lie in a target whose only callbacks are of writes, a flash; its range is
+  then all of the target's bytes, since such a callback may change any of them. No range of an interceptor stands where
+  the transfer's own accesses would meet it.
+- **A conflict:** two transfers of one master, one of which writes a byte that the other reaches, run eagerly, since only
+  the master knows their order at an instant. The start of the second makes a lazy first one eager from there, its ranges
+  released and its count kept for `Transfers::end`. The widened range of a flash's input is the one compared.
+- **The registers** of a lazy transfer stand at its start, and a read adds `Transfers::moved`. The master's wake-ups are
+  those of the units that set a flag, and the last one's.
+- **Everywhere else eager:** on a chip that doesn't list the master, and through a view of a model's test, `start`
+  answers that the transfer is eager.
 
 ### The window check
 A route never needs a window check on a page the window holds whole. Where the bus needs one, in the fetch and on a page
@@ -319,9 +349,33 @@ and helpers in one instance.
   target's bytes. Exit: a function that sees a unit too late. No test finds a breach from outside; the
   copier of `sim`'s `interceptors::cells` is eager where its output lies in such a target.
 - **`no-lazy-beside-a-conflict`** (the author of an `Interceptor`): two transfers of one master whose order at an
-  instant shows both run eagerly, as do two lazy masters' where their ranges overlap, which
-  `View::is_intercepted` tells. No type carries it: the order is the master's own. Exit: a unit on the wrong side of
-  the other's. Tests: `sim`'s `interceptors::cells`, the second channel and the second copier.
+  instant shows both run eagerly, as do two lazy masters' where their ranges overlap. `Transfers` finds both by the
+  plans; a conflict through the master's own registers, or through another model's function, stays the master's to find,
+  and so does every one of a master without `Transfers`. No type carries it: the order is the master's own. Exit: a unit
+  on the wrong side of the other's. Tests: `sim`'s `interceptors::cells`, the second channel and the second copier, and
+  `interceptors::plans`.
+- **`plan-in-bounds`** (`sim` memory/transfers.rs, `Running::of` and `Transfers::bit`): a master names one of its
+  channels, and a plan has at most 4 ranges. No type carries it: both are values. Exit: a panic, in a release build
+  too. Tests: `sim`'s `interceptors::plans`, each function with a channel past the last, and a plan of five ranges.
+- **`transform-in-its-ranges`** (the author of a transform; `sim` memory/transfers.rs, `Transfers::catch_up`): the ranges of
+  a plan hold every byte that its units reach, and the transform reads and writes inside them, in the units' order. No type
+  carries it: the transform gets the chip's bytes. Exit: a panic where a byte isn't plain; else a unit that something
+  sees too early or too late. Tests: `a_transform_that_faults_panics`; the 2D unit of `sim-model-bench`'s `dma_lazy`. One
+  plan leaves bytes out: that of the 2D unit's eager operation whose lines go backwards, which holds none below the first
+  pixel. Nothing shows it, since the unit comes last at an instant, after the catch-up before the master's wake-up.
+- **`eager-ones-are-described`** (the author of a master with `Transfers`): the master starts and ends each eager
+  transfer there too, before the instant of its first access, with what a wake-up reads besides, such as a list's next
+  descriptor, among its inputs. No type carries it: the bus makes a master's transfers without a plan. Exit: a lazy unit of
+  the same instant moves before the access. Tests: `dma_lazy`'s cases of a list's next descriptor and of its status word.
+- **`pick-up-after-start`** (the same): after a start the master goes on eagerly with each channel that the start made
+  eager, from the count of `Transfers::end`. Exit: a transfer stands still, or moves units twice. Tests: `dma_lazy`'s
+  conflicts and seeds, and `sim`'s `interceptors::contend`.
+- **`stop-ends-at-once`** (the same): a stop calls `Transfers::end` in the function that takes it. Exit: a unit too
+  many. Tests: the stops of `interceptors::cells`, `a_stop_ends_a_lazy_block_at_once`.
+- **`flags-in-wake-ups`** (the same): the master plans a wake-up at each unit that sets a flag, and sets it once. Exit: a
+  flag late, lost, or twice. Tests: the C model's traces, `a_look_past_a_flag_s_wake_up_loses_no_flag`.
+- **`moved-in-a-read`** (the same): a register read adds `Transfers::moved` to what stood at the start, and no unit is due
+  at a start. Exit: a count that stands still, or a unit seen too late. Tests: the traces, `dma_lazy`'s seeds.
 
 ## Performance
 - A callback that firmware reaches often is the model's to mark `#[inline(always)]`, so the compiler builds it into the
@@ -347,14 +401,16 @@ and helpers in one instance.
 - A change of code flushes the whole translation cache, not the blocks it touched.
 - The speed of the access rests on inlining and dead-code removal under fat link-time optimization, which a later
   compiler can undo without a failed test; `./x bench` and the helpers' listing are the check.
-- Code translated from a range that a catch-up writes goes stale: the tracking doesn't see those writes. A `Bus::fetch`
-  has no instant and calls no interceptor.
+- A `Bus::fetch` has no instant and calls no interceptor; the translator's has the rules of
+  [code in an output](access-site.md#code-in-an-output).
+- The transform sees one channel at a time, each up to the catch-up's instant, not the units of all channels in their
+  order: two channels that share a buffer in the model can't be lazy together.
+- `Transfers` believes the description: a target whose functions refuse or change an access that its ranges call plain
+  would show a lazy unit too late.
+- A buffer across two targets runs eagerly, and a 2D area is one range, the skipped bytes included.
 - A `Bus::read` or `Bus::write` of host code that woke masters, and a `Translator::run` without a `CortexM`, catch
   nothing up after them: host code calls `Bus::wake` before it reads bytes by a view.
 - Of two cores on one bus, the one behind sees the units that the bus moved for the one ahead.
-- `View::is_intercepted` answers for the ranges alone: no for a lazy master's own registers, though an access there
-  calls its catch-up. A view with no slot, of a target with neither a model nor a master, answers no whatever ranges
-  stand.
 - An interceptor is a master's; a stall, a refusal, and a fetch have none.
 - A debugger's read isn't built. The bus's masters are the cores, which use it in turns, and those that a chip lists
   beside them ([masters](agenda.md#masters)); no chip has a DMA model.
@@ -405,6 +461,13 @@ and helpers in one instance.
   the targets' ranges cost register code up to 9 % of its host cycles.
 - An interceptor is a master's. Why: the turn is wrong for a lazy model that's no master, and
   no DMA needs one.
+- A master describes its transfers, and the framework decides lazy or eager, counts the units due, and moves a copy's
+  bytes. Why: how far a catch-up goes is then right in one place, also by a clock whose edges don't lie on whole
+  picoseconds; it costs up to 1 % in the eager kernels and 2.7 % in the lazy ones over a catch-up of the master's own.
+- The test for plain bytes is private to the bus. Why: only `Transfers` asks it.
+- A lazy transfer's catch-up isn't skipped for a poll of a register that no unit changes. Why: `dmabench-2d-poll` holds
+  its target with it.
+- At most 64 channels a master, checked at compile time. Why: the channels are the bits of a word.
 - The window's one compare against its size clamped to `2^32 - base`. Why: it decides both bounds for every window, with
   no invariant of its own.
 - A region shorter than the layout makes an access a bus fault, not a panic. Why: a panic reachable from an access costs

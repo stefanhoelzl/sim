@@ -131,6 +131,23 @@ instruction in place of one: `cmp ecx, [rsp + D + limit] ; jae cold`, for reads 
   holds from the next instruction on. A release ends nothing: the limits stay low until the next run, which costs time
   and changes no result.
 
+### Code in an output
+A catch-up stores with no access that the engine tests, so code translated from a range that a master writes late needs
+rules of its own. They hold for every range of an interceptor whose reads call, a DMA's output:
+1. **A set of the range discards** the code translated from it: `View::intercept` notes the range, and
+   `TrackedBus::wake`, before the next run, tests it against the code as it does a store.
+2. **A fetch from such a range** ends the run before any more code runs (`Code::met`): the translator reads ahead with no
+   instant, so the bytes may be from before a unit that's due. The next `TrackedBus::wake` first catches the masters up,
+   and discards the code where a catch-up stored into it. A fault of the fetch raises nothing (`Engine::unfetched`), since
+   it may come of the same old bytes: the next run fetches again, and raises a fault that stands.
+3. **While the cache holds such code, a run is one instruction long.** Before each, `TrackedBus::wake` does the same, so
+   the translator reads an instruction from the bytes at its instant. This lasts until no range of an interceptor stands
+   or a change discards the code; the transfer stays lazy.
+
+`Code` holds which of the three applies, and a chip that lists no interceptor asks at no fetch. The cold copy of an
+instruction under way still runs to the instruction's end: its bytes are those of the block's translation, since every
+unit due at its instant moved before it.
+
 ### The routines
 `sim-engine`'s `routine.rs` writes six routines per translator, a load and a store per width, after the stubs and
 outside every run; a site calls one through its context word, so block code stays position-independent. Each is a
@@ -317,7 +334,9 @@ code](../../crates/sim-arch-armv8m/src/translate/mod.rs)), so the exit's give-ba
   those of a stack that lies past a DMA's buffers.
 - While a range touches one small range, every small range of its direction takes the helper.
 - An exception's frame that starts a transfer doesn't end its run ([agenda](agenda.md#limits)): the limits of that run are
-  from before the range.
+  from before the range, and so is the code that it translated from it.
+- Code that runs in the output of a lazy transfer is slow, an entry of the generated code and a pass over the wake-ups per
+  instruction; no firmware of [the study](../planned/dma/dma-report.md) has it.
 - The map leaves out a range plain for writes alone; no model has one.
 - The tree's weights, 64 KiB and 16, come from measurements on U585-like maps, not on a chip of many targets of
   callbacks beside plain ones.
@@ -329,6 +348,9 @@ code](../../crates/sim-arch-armv8m/src/translate/mod.rs)), so the exit's give-ba
   latest at the run's end.
 
 ## Decisions
+- Code fetched from a lazy transfer's output runs one instruction at a time while it stands, by the engine alone. Why: exact,
+  with nothing for a master's author to write; turning the transfer eager asks a function of every author, who can get it
+  wrong.
 - The fast path is the chip's memory map, data from the models' shapes. Why: the translator knows no kind of target.
 - Plain ranges adjacent in guest addresses with the same access merge, then read-write first, larger first. Why: the
   merge is exact by the region's layout, and the order serves RAM inline, as a translator with RAM inline does.

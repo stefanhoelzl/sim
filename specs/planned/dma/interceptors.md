@@ -195,8 +195,11 @@ The human's, 2026-12-30.
 - A change reaches the inline access by a limit read from the context, the choice of 2026-12-28 for feature 6b, and
   by no entry check or second version of a block. Why: the simpler design, one way for a rare change and a frequent
   one, and a way left open for an MPU under an RTOS; its cost of 3 to 4 % of compute code's host cycles is accepted.
-- No bound of the interceptors' own: the measure is the gate's, each benchmark against `main`, `membench-registers`
-  within the 7.5 % accepted before, every other rise over 2 % named at the merge. Why: every benchmark runs on the
+- No bound of the interceptors' own: the measure is the gate's, each benchmark against `main`, every rise over 2 %
+  named at the merge; `membench-registers` within the 7.5 % accepted before, which was set against feature 4b's tree
+  (3ed21a613) and not against `main`, as this line said until the design read of feature 11. Against `main` it stands
+  at 7.28 % and comes to about 11 % with an interceptor listed and the lazy transfers; the human accepts that for now
+  (2026-12-31), and feature 12 profiles for optimizations. Why: every benchmark runs on the
   bench machine, and a second measure against another base says nothing more.
 - Who makes an access is its master, the milestone's term, not an actor. Why: one term per concept.
 - The milestone's goal, its "done when," and its features 8 to 11 in [its file](README.md).

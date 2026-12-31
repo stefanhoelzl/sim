@@ -195,8 +195,10 @@ Tests and coverage: see [testing](testing.md).
     `wake_ups_and_runs_ended_early_allocate_nothing` in `crates/sim-model-cortex-m/tests/unit/agenda.rs`, and
     `a_sleep_beside_a_master_and_a_quick_delivery_allocate_nothing` in `crates/sim-model-cortex-m/tests/unit/asleep.rs`.
   - the interceptors (`sim`): a range's set and release, the walk, and the catch-ups' calls, once the bus has its
-    table and the list its room; the test is `sets_releases_and_walks_allocate_nothing` in
-    `crates/sim/tests/unit/interceptors/ranges.rs`.
+    table and the list its room; the starts, conflicts, catch-ups, and ends of a master's `Transfers`; the tests are
+    `sets_releases_and_walks_allocate_nothing` in `crates/sim/tests/unit/interceptors/ranges.rs`,
+    `transfers_allocate_nothing` in `warm.rs` beside it, and `lazy_transfers_allocate_nothing` in
+    `crates/sim-model-bench/src/board/tests/dma_lazy.rs`.
   - the start of a run on a chip that lists an interceptor (`sim-engine`): the context's limits written after a set or a
     release, with no flush and no block compiled; the tests are `sets_and_releases_allocate_flush_and_compile_nothing` in
     `crates/sim-model-cortex-m/tests/unit/interceptors/warm.rs`.

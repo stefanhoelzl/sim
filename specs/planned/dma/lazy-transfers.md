@@ -1,7 +1,7 @@
 # Feature 11: lazy transfers
 
-Status: design note, drafted in the form that the human asked for on 2026-12-31, "the described form"; the human's
-answers to [the questions](#questions-for-the-human) and the design read are next. Milestone: [dma](README.md). Builds
+Status: built; drafted in the form that the human asked for on 2026-12-31, "the described form"; the
+[questions](#questions-for-the-human) decided by the human ([Decisions](#decisions)), the design read's findings in [The design read](#the-design-read). Milestone: [dma](README.md). Builds
 on [feature 9](interceptors-bus.md) and on feature 10, which this note takes as
 [interceptors.md](interceptors.md#the-fast-path) and the human's decisions on its note describe it: a set of a range
 ends the core's run, and what listing an interceptor costs the eager transfers is fixed there. Every `file:line` is at
@@ -265,7 +265,7 @@ product's code, and feature 10's own part may move them.
 | | At most |
 |---|---:|
 | `copy`; `2d-poll`; `2d-irq` | 10 M; 550 M; 50 M |
-| each kernel of `dmabench` that stays eager | +3.5 % |
+| each kernel of `dmabench` that stays eager | +2 %; the prototype has +1.2 to +3.4 %, so the author looks for the rest, and a miss goes to the human with its numbers |
 | `membench-registers`; `membench-code` | +0.5 % |
 | a chip that lists none | no window by more than 0.25 % |
 
@@ -339,6 +339,43 @@ Whether a chip that lists none holds its target isn't measured **[U]**: the one 
 6. **What of `BenchDma` is lazy:** (a) [the table](#benchdma); (b) lists by software and fixed addresses too, which no
    kernel has. **Recommended: (a).**
 
+## The design read
+The described form can be built on the code. Two of its rules failed on the prototype, both reproduced; what the author
+builds beyond the text above:
+- **A list's next descriptor** is an input of the list block's plan from the block's start, with its source, its
+  destination, and its status word exactly 4 ranges; at the load it's too late, since the catch-up before the wake-up
+  has moved a higher lazy channel's unit of the same instant. The case as a cell: channel 1 copies onto the next
+  descriptor's `DST` and `COUNT` while channel 0's block ends; eager loads `COUNT` 1, lazy loaded 3. The rule: what a
+  master accesses at a wake-up's instant is described before that instant.
+- **A catch-up goes no further than just before the master's own pending wake-up,** in the bus's one `catch_up`
+  (`memory.rs`): `wake_master` empties the slot first, so its own catch-up isn't bounded. Without it a walk of plain
+  bytes passes a unit that sets a flag, and the model, which compares counts for equality, loses `HALF` and `MARK`:
+  8 words by software, `MARK` 2, one `Bus::read` of the output at cycle 24 with no wake before it, then the wake-ups;
+  eager reads `STATUS` 11, lazy read 1. The enumeration runs with it, `Overdue` included.
+- **A flash's input widens before the conflicts are compared,** in both directions and for eager plans too; the cells
+  go through `Transfers` in both orders of the starts.
+- **The 2D unit is lazy** where, beside [the table](#benchdma), an input that shares a byte with the output is the
+  output's own pixels in the same format, every address is aligned, and no pixel is an error; each with a test.
+- **A plain copy** is one input and one output of equal length, a multiple of the units, whose output doesn't start
+  above the input by less than a unit; else `start` answers eager, and the text says so.
+- **A transform's fault, a plan of more than 4 ranges, `n` past `N`:** the text says what happens, and none is dropped
+  in a release build.
+- **The rules that no type carries** are named invariants with their exits and tests, beyond the three: every eager
+  transfer is started and ended through `Transfers`; the ranges cover what the units touch; the transform stays inside
+  them, in order; a register read adds `moved`; no unit is due at a start. `#[must_use]` on `start` and `end`.
+- **The engine's rules:** a fetch's fault in a translation that first met an output raises nothing, the run ends and
+  the next fetches again, at each caller of `Engine::faulted`; the runs of one instruction last as the prototype has
+  them, until no range stands or the code is discarded, and the text says which; a test of a store that starts a
+  transfer over its own instruction.
+- **The numbers' base** is the built feature 10 (67ceb2512) with the patch that lists `BenchDma`: the author's first
+  step is the profile of the eager kernels there, reported before the rest is built. On the stale base three kernels
+  miss 2 % even with the first form's care: `periph` +2.50, `head` +2.27, `message-irq` +2.08 %.
+- **Tests and deletions:** the split of `a_master_due_before_an_access_in_a_range` (`cells.rs`); the mutation run is
+  feature 12's, the milestone's last; the enumeration's test DMA keeps its own choice and catch-up for the form whose range
+  holds a register, so they aren't deleted.
+- **Docs:** `access-site.md` or `translator.md` for the engine's rules, the hot path's line in `coding-guidelines.md`.
+- **Citations at 67ceb2512:** `memory.rs:1432`, `intercept.rs:429`, `master.rs:307`, `lib.rs:245`.
+
 ## Invariants
 Feature 9's hold; `Transfers` keeps its `ranges-in-plain-bytes`. New, the author's, by no type:
 - **`pick-up-after-start`**: after `Transfers::start` the master plans every channel, and one that it made eager goes on
@@ -369,3 +406,19 @@ The human's are in [interceptors.md](interceptors.md#decisions), [interceptors-b
 [concept.md](concept.md#decisions), and [watches.md](watches.md#decisions). Question 2 would replace one of them. The
 plan's `done(now)`, `Progress`, and stride of [concept.md](concept.md#a-lazy-transfer) go with question 1 in either
 form.
+- Questions 2 to 6 (the human, 2026-12-31): code fetched from a lazy transfer's output runs one instruction at a time
+  while it stands, by the engine alone, which replaces the decision of 2026-12-27 that the transfer turns eager; each
+  kernel that stays eager costs at most 2 % more, (b) of question 3 and not the recommended (a), since `dmabench` has
+  no number on `main` for the gate to guard; `View::plain` is private; no catch-up that skips the bytes for a
+  register's poll; `BenchDma` is lazy as [its table](#benchdma) says.
+- On the design read (the human, 2026-12-31): the 2D unit's three more conditions; `View::is_intercepted` of feature 9
+  is deleted with its tests, since `Transfers` decides through the private `View::plain` and nothing else calls it; it
+  comes back with `View::plain` public when an author writes a lazy model by hand; the public text says what `start`
+  answers for a copy whose ranges don't fit, what a transform's fault and a plan past its bounds do, and has its
+  `# Errors`, `# Panics`, examples, and `#[must_use]`. The mutation run moves to feature 12, the milestone's last.
+- Two harnesses of feature 9's tests change with `View::is_intercepted`'s deletion (the human, 2026-12-31): the
+  enumeration's test DMA in `cells.rs` and `Copier::can_be_lazy` in `seeds/copiers.rs` go through `Transfers`, their
+  cells, seeds, expected values, and assertions unchanged.
+- The described form, (b) of question 1 (the human, 2026-12-31). Why: how far a catch-up goes is right in one place
+  for every author, also by a clock whose edges don't lie on whole picoseconds; up to 1 % more in the eager kernels
+  and 2.7 % in the lazy ones is accepted.

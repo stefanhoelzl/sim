@@ -350,6 +350,9 @@ The human's are in [interceptors.md](interceptors.md#decisions) and, for the ord
 - A range's end isn't bounded: "The address past the last. No access reaches 2^32, so what lies past it calls
   nothing." And the text of `specs/architecture/` as built: "Interceptors" in `memory.md`, "The turn" in `agenda.md`,
   "A bus's own table" in `route.md`, the hot path's line in `coding-guidelines.md` (the human, 2026-12-30).
+- The two cases of `a_master_due_before_an_access_in_a_range` in the enumeration's cells are split into smaller
+  tests, their cases and assertions unchanged (the human, 2026-12-31): under coverage one took 310 ms of the
+  watchdog's 300. Feature 11's author does it.
 - The length's compare is accepted (the human, 2026-12-30, on the author's spike): three host instructions an access
   on a chip that lists an interceptor, not one; the bus owns its table and frees it, with no `unsafe` and no
   dependency. Not taken: a pool of tables never freed, the crate `yoke`, a type of `sim`'s own with `unsafe`.

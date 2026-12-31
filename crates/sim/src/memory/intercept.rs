@@ -2,15 +2,16 @@
 //! configure at run time, and the bytes that a catch-up reaches.
 
 use core::fmt::Debug;
+use core::ops::Range;
 
 use super::table::{self, Table};
 use super::view::load;
-use super::{BusFault, CallbackRange, MAX_TARGETS, TargetId, Transfer, View, Width, is_called};
+use super::{BusFault, CallbackRange, Hull, MAX_TARGETS, TargetId, Transfer, Width, is_called};
 use crate::time::Instant;
 
 /// A master of a chip that stands in the way of accesses: it configures ranges at run time
-/// ([`View::intercept`]), and before an access that touches one the bus calls its catch-up. The access then passes. A
-/// master's own transfers don't call its interceptor.
+/// ([`View::intercept`](super::View::intercept)), and before an access that touches one the bus calls its catch-up. The
+/// access then passes. A master's own transfers don't call its interceptor.
 ///
 /// ```
 /// use sim::memory::{
@@ -40,8 +41,7 @@ use crate::time::Instant;
 ///
 ///     /// The wake-up at the start, which sets the ranges, and at the last unit, which the bus has moved by then.
 ///     fn wake(&mut self, view: &mut View<'_>, now: Instant) {
-///         // Lazy only where no other interceptor has a range over these bytes.
-///         if self.start.is_none() && !RANGES.into_iter().any(|range| view.is_intercepted(range)) {
+///         if self.start.is_none() {
 ///             (self.start, self.moved) = (Some(now), 0);
 ///             RANGES.into_iter().for_each(|range| view.intercept(range));
 ///             view.wake_at(self.at(4));
@@ -195,6 +195,14 @@ pub struct AddressRange {
 }
 
 impl AddressRange {
+    /// A range of no byte and no access.
+    pub(super) const EMPTY: Self = Self {
+        start: 0,
+        end: 0,
+        read: false,
+        write: false,
+    };
+
     /// The bytes of `transfer`, a write where `write`, else a read.
     pub(super) fn of(transfer: Transfer, write: bool) -> Self {
         let start = u64::from(transfer.addr());
@@ -355,6 +363,8 @@ pub struct Bytes<'a> {
     table: &'a Table,
     /// The chip's targets.
     places: &'static Places,
+    /// The hull of the addresses written.
+    stored: Hull,
 }
 
 impl Debug for Bytes<'_> {
@@ -376,22 +386,51 @@ impl<'a> Bytes<'a> {
             region,
             table,
             places,
+            stored: Hull::EMPTY,
         }
     }
 
-    /// The place in the region of the `width` at `addr`: none where the target's bytes don't hold all of it, or a
+    /// The hull of the addresses written so far.
+    pub(super) const fn stored(&self) -> Hull {
+        self.stored
+    }
+
+    /// The place in the region of the `len` bytes at `addr`: none where the target's bytes don't hold all of them, or a
     /// callback of a range runs there, by `of`.
     #[inline]
-    fn place(&self, addr: u32, width: Width, of: fn(&CallbackRange) -> bool) -> Option<u32> {
-        let targets = &self.places.targets;
-        // The route 0 and SHARED name no target, and nor does the scan by address in a gap.
-        let named = targets.get(self.table.plain(addr).wrapping_sub(1));
-        let place =
-            named.or_else(|| (self.places.holding)(addr).map(|id| &targets[usize::from(id)]))?;
+    fn place(&self, addr: u32, len: u64, of: fn(&CallbackRange) -> bool) -> Option<u32> {
+        let place = self.places.at(self.table, addr)?;
         let offset = addr.wrapping_sub(place.base);
-        let end = u64::from(offset) + u64::from(width.bytes());
+        let end = u64::from(offset) + len;
         let plain = end <= u64::from(place.len) && !is_called(place.ranges, (offset, end), of);
         plain.then_some(place.at.wrapping_add(offset))
+    }
+
+    /// The places in the region of the `len` bytes at `addr` that a read reaches with no callback.
+    #[inline]
+    fn read_at(&self, addr: u32, len: u64) -> Result<Range<usize>, BusFault> {
+        let at = self.place(addr, len, |range| range.read);
+        self.in_region(at, len)
+    }
+
+    /// Those that a write reaches with no callback, which count as written from here on.
+    #[inline]
+    fn write_at(&mut self, addr: u32, len: u64) -> Result<Range<usize>, BusFault> {
+        let at = self.place(addr, len, |range| range.write);
+        let at = self.in_region(at, len)?;
+        let lo = u64::from(addr);
+        self.stored = self.stored.join(Hull { lo, hi: lo + len });
+        Ok(at)
+    }
+
+    /// The `len` places from `at` on, where there are some and the region holds them.
+    #[inline]
+    fn in_region(&self, at: Option<u32>, len: u64) -> Result<Range<usize>, BusFault> {
+        let end = at.and_then(|at| usize::try_from(u64::from(at) + len).ok());
+        let end = end.filter(|&end| end <= self.region.len());
+        at.zip(end)
+            .map(|(at, end)| at as usize..end)
+            .ok_or(BusFault::new())
     }
 }
 
@@ -401,8 +440,8 @@ impl Bytes<'_> {
     /// # Errors
     /// A [`BusFault`] where a read there runs a callback or finds no bytes.
     pub fn load(&self, addr: u32, width: Width) -> Result<u32, BusFault> {
-        let at = self.place(addr, width, |range| range.read);
-        load(self.region, at.ok_or(BusFault::new())? as usize, width)
+        let at = self.read_at(addr, u64::from(width.bytes()))?;
+        load(self.region, at.start, width)
     }
 
     /// Writes the low bytes of `value`, of `width`, at `addr`.
@@ -410,9 +449,83 @@ impl Bytes<'_> {
     /// # Errors
     /// A [`BusFault`] where a write there runs a callback or finds no bytes.
     pub fn store(&mut self, addr: u32, width: Width, value: u32) -> Result<(), BusFault> {
-        let at = self.place(addr, width, |range| range.write);
-        let at = at.ok_or(BusFault::new())?;
-        View::in_region(self.region, at, width.bytes()).store(0, width, value)
+        let at = self.write_at(addr, u64::from(width.bytes()))?;
+        let (value, width) = (value.to_le_bytes(), at.len());
+        self.region[at].copy_from_slice(&value[..width]);
+        Ok(())
+    }
+
+    /// Copies the `len` bytes from `from` on to `to`, the lowest first: where the output overlaps what is read later,
+    /// that is read as written.
+    ///
+    /// # Errors
+    /// A [`BusFault`] where a read or a write there runs a callback or finds no bytes; then nothing is copied.
+    ///
+    /// ```
+    /// use sim::memory::{BusFault, Bytes};
+    ///
+    /// /// Copies the 64 bytes at 0x200 to 0x300, and then fills 64 more with the first four of them.
+    /// fn copies(bytes: &mut Bytes<'_>) -> Result<(), BusFault> {
+    ///     bytes.copy(0x200, 0x300, 64)?;
+    ///     bytes.copy(0x300, 0x304, 64)
+    /// }
+    /// ```
+    pub fn copy(&mut self, from: u32, to: u32, len: u32) -> Result<(), BusFault> {
+        let mut from = self.read_at(from, len.into())?;
+        let mut to = self.write_at(to, len.into())?.start;
+        // An output that starts inside the input goes in pieces of its distance, each read as the last one left it.
+        let above = to.wrapping_sub(from.start);
+        let piece = if above == 0 {
+            from.len()
+        } else {
+            above.min(from.len())
+        };
+        while !from.is_empty() {
+            let end = from.end.min(from.start + piece);
+            self.region.copy_within(from.start..end, to);
+            (from.start, to) = (end, to + piece);
+        }
+        Ok(())
+    }
+
+    /// Reads the bytes from `addr` on into `into`.
+    ///
+    /// # Errors
+    /// A [`BusFault`] as [`Bytes::load`].
+    ///
+    /// ```
+    /// use sim::memory::{BusFault, Bytes};
+    ///
+    /// /// The sum of the 16 bytes at 0x200.
+    /// fn sum(bytes: &Bytes<'_>) -> Result<u32, BusFault> {
+    ///     let mut line = [0; 16];
+    ///     bytes.load_slice(0x200, &mut line)?;
+    ///     Ok(line.iter().map(|&byte| u32::from(byte)).sum())
+    /// }
+    /// ```
+    pub fn load_slice(&self, addr: u32, into: &mut [u8]) -> Result<(), BusFault> {
+        let at = self.read_at(addr, into.len() as u64)?;
+        into.copy_from_slice(&self.region[at]);
+        Ok(())
+    }
+
+    /// Writes `from` from `addr` on.
+    ///
+    /// # Errors
+    /// A [`BusFault`] as [`Bytes::store`]; then nothing is written.
+    ///
+    /// ```
+    /// use sim::memory::{BusFault, Bytes};
+    ///
+    /// /// Fills the 16 bytes at 0x300.
+    /// fn fill(bytes: &mut Bytes<'_>) -> Result<(), BusFault> {
+    ///     bytes.store_slice(0x300, &[0xA5; 16])
+    /// }
+    /// ```
+    pub fn store_slice(&mut self, addr: u32, from: &[u8]) -> Result<(), BusFault> {
+        let at = self.write_at(addr, from.len() as u64)?;
+        self.region[at].copy_from_slice(from);
+        Ok(())
     }
 }
 
@@ -424,13 +537,48 @@ pub(super) struct Places {
     pub(super) holding: fn(u32) -> Option<TargetId>,
 }
 
-/// A target's bytes: its window's base, their place in the region and their number, and its callback ranges.
+impl Places {
+    /// The target that holds `addr`, by the route of `table`: none in a gap.
+    #[inline]
+    pub(super) fn at(&self, table: &Table, addr: u32) -> Option<&Place> {
+        // The route 0 and SHARED name no target, and nor does the scan by address in a gap.
+        let named = self.targets.get(table.plain(addr).wrapping_sub(1));
+        named.or_else(|| (self.holding)(addr).map(|id| &self.targets[usize::from(id)]))
+    }
+}
+
+/// A target's bytes: its window's base, their place in the region and their number, its callback ranges, and whether a
+/// model, a master, or a connection has the target, whose functions may see the bytes beside an access.
 #[derive(Clone, Copy)]
 pub(super) struct Place {
     pub(super) base: u32,
     pub(super) at: u32,
     pub(super) len: u32,
     pub(super) ranges: &'static [CallbackRange],
+    pub(super) seen: bool,
+}
+
+impl Place {
+    /// `range` as a master configures it whose units may reach its bytes later than at their instants: an output with its
+    /// reads and its writes, an input with its writes. Itself in a target of plain bytes; for an input in a target whose
+    /// only functions are write callbacks, such as a flash, which may change any of its bytes, all of them. None where
+    /// the target's bytes don't hold it, or another function of the chip may see them.
+    pub(super) fn plain(&self, range: AddressRange) -> Option<AddressRange> {
+        let start = u64::from(self.base);
+        let end = start + u64::from(self.len);
+        if self.seen || range.start >= range.end || range.end > end {
+            return None;
+        }
+        if self.ranges.is_empty() {
+            return Some(range);
+        }
+        let programs = !range.read && !self.ranges.iter().any(|called| called.read);
+        programs.then_some(AddressRange {
+            start,
+            end,
+            ..range
+        })
+    }
 }
 
 #[cfg(test)]
@@ -438,7 +586,7 @@ pub(super) mod tests {
     use super::super::{
         Access, Bus, BusFault, Bytes, CallbackRange, Chip, Interceptor, MAX_TARGETS, Master,
         MemoryView, NO_MODEL, Shape, Step, Target, Transfer, View, Width, interceptors,
-        interceptors_of,
+        interceptors_of, places,
     };
     use super::super::{AddressRange, All, Table};
     use crate::time::Instant;
@@ -515,6 +663,27 @@ pub(super) mod tests {
         assert_eq!(table.slot[0], 1);
         assert_eq!(table.of_slot[..3], [NO_MODEL, 0, NO_MODEL]);
         assert_eq!(table.of_slot.len(), MAX_TARGETS);
+    }
+
+    /// The targets as a master's views ask them: those of masters are seen by more than an access; a chip that lists no
+    /// interceptor has none to ask.
+    #[test]
+    fn a_master_s_target_is_seen_and_a_chip_that_lists_none_has_no_places() {
+        /// The first word, plain, with no master.
+        struct Alone;
+        impl Chip for Alone {
+            type State = ();
+            const TARGETS: &'static [Target<()>] = &[SEVEN];
+        }
+        let places = places::<Two>();
+        let seen: Vec<_> = places.targets[..3]
+            .iter()
+            .map(|of| (of.base, of.seen))
+            .collect();
+        assert_eq!(seen, [(0x400, true), (0x800, true), (0, true)]);
+        assert!(All::<Two>::INTERCEPTED.is_some());
+        assert!(All::<Alone>::INTERCEPTED.is_none());
+        assert!(!All::<Alone>::PLACES.targets[0].seen);
     }
 
     /// The compile-time check, at run time.

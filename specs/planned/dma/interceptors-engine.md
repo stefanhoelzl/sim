@@ -139,8 +139,8 @@ mix 3.9 % **[M]**. `made` (`master.rs:302`) is no longer inlined into `wake_mast
   each transfer, so feature 9's test of a range set by a master's `wake` that its next transfer meets keeps passing.
 - **Measured** with `made` forced inline: +0.37 to +1.67 % for the kernels, `copy` +0.72 %, `head` the worst
   ([the lazy spike's results](spikes/lazy/results.txt), "inlined") **[M]**.
-- **The target:** the human's, on the design read; proposed at most 2 % for each eager kernel over its window with none
-  listed, for the listing alone.
+- **The target:** at most 2 % for each eager kernel over its window with none listed, for the listing alone; built at
+  -0.07 to +1.54 %, the mix +0.92 % **[M]**.
 - **Not moved by it:** `membench-code` +2.90 %, `membench-registers` +2.97 %, `sigbench-sampling` +2.71 %, which are the
   helper's three instructions an access **[M]**.
 - **Measured by** the patch that lists `BenchDma` on the bench machine, not committed.
@@ -355,5 +355,9 @@ instruction. This note's proposals become decisions once agreed.
   its own cost alone, (b) of question 1 and not the recommended (a); an exception's frame has a limit word of its own,
   with `BlockOut::FRAME` and `frame_limit_at`; `View::intercept` ends the core's run; the lowering's flush stays on
   every chip; the targets as listed; 6b's two limits stay.
+- On the built code (the human, 2026-12-31): the listing's target is at most 2 % for each eager kernel, measured at
+  most 1.54 %; the frame's limit stays a limit in its wider form, after a frame written into the registers of a
+  peripheral whose access starts a lazy master's transfer, where an unaligned load or a store in a small range can
+  differ; and the text of `specs/architecture/` and of `FAILED_APPROACHES.md` as built.
 - The three changes in others' tests are approved: the two `Layout` literals name the new field, and the context's
   pinned size is 66 096.

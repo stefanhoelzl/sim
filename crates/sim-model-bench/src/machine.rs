@@ -49,7 +49,8 @@
 use core::marker::PhantomData;
 
 use sim::memory::{
-    Access, BusFault, Chip, Connect, Connection, Counted, Master, Model, Shape, Target, View,
+    Access, BusFault, Chip, Connect, Connection, Counted, Interceptor, Master, Model, Shape,
+    Target, View,
 };
 use sim::signal::{Change, Input, Level, Output, Pulses};
 use sim::time::{Clock, Freq, Instant};
@@ -787,6 +788,12 @@ const MASTERS: [Master<BenchMachine>; 1] = [Master {
     answer: |m, view, at, answer| m.board.dma.answer(view, at, answer),
 }];
 
+/// What moves the units of `BenchDma`'s lazy transfers.
+const INTERCEPTORS: [Interceptor<BenchMachine>; 1] = [Interceptor {
+    target: DMA_BASE,
+    catch_up: |m, bytes, through| m.board.dma.catch_up(bytes, through),
+}];
+
 /// The counts asked at an access: `BenchFlag`'s, the three `BenchCounter`s', and the four timers'.
 const COUNTS: [Counted<BenchMachine>; 8] = [
     Counted {
@@ -870,6 +877,28 @@ impl CortexMChip for Swapped {
     const LINES: Option<fn(&mut BenchMachine) -> &mut Lines> = BenchMachine::LINES;
 }
 
+/// A test chip: the bench machine that lists no interceptor, so that every transfer of `BenchDma` is eager.
+#[cfg(test)]
+pub(crate) struct Eager;
+
+#[cfg(test)]
+impl Chip for Eager {
+    type State = BenchMachine;
+    const TARGETS: &'static [Target<BenchMachine>] = &DESCRIPTION;
+    const CONNECTIONS: &'static [Connection<Self>] = &Wiring::<Self>::ALL;
+    const MODELS: &'static [Model<BenchMachine>] = &MODELS;
+    const MASTERS: &'static [Master<BenchMachine>] = &MASTERS;
+    const COUNTS: &'static [Counted<BenchMachine>] = &COUNTS;
+}
+
+#[cfg(test)]
+impl CortexMChip for Eager {
+    const CLOCK: fn(&BenchMachine) -> &Input<Clock> = BenchMachine::CLOCK;
+    const FPU: Fpu = BenchMachine::FPU;
+    const INTERRUPTS: u16 = BenchMachine::INTERRUPTS;
+    const LINES: Option<fn(&mut BenchMachine) -> &mut Lines> = BenchMachine::LINES;
+}
+
 /// A test chip: the bench machine whose SRAM refuses each write of its last 4 KB, by its state, so that a beat, a status
 /// word, and a pixel find a refusal that the description doesn't show.
 #[cfg(test)]
@@ -947,6 +976,7 @@ impl Chip for BenchMachine {
     const MODELS: &'static [Model<Self>] = &MODELS;
     const MASTERS: &'static [Master<Self>] = &MASTERS;
     const COUNTS: &'static [Counted<Self>] = &COUNTS;
+    const INTERCEPTORS: &'static [Interceptor<Self>] = &INTERCEPTORS;
 }
 
 impl CortexMChip for BenchMachine {

@@ -7,8 +7,8 @@
 //!                  │ a beat due: Read ─► Write          │ 1 to 3 steps
 //!                  │ a block's end: Write (its status word), load
 //! ```
-//! [`Doing`] names the transfer that the bus answers next. Every transfer is made at its own instant, so the registers
-//! are plain fields.
+//! [`Doing`] names the transfer that the bus answers next. A transfer of the wake-ups is made at its own instant, so the
+//! registers are plain fields; a block or an operation between plain bytes is the framework's, and runs none ([`lazy`]).
 //!
 //! # Requests
 //! A `BenchFifo`'s two request lines are levels, a `BenchCounter`'s a pulse per wrap. A request of the cycle r is judged
@@ -25,7 +25,9 @@
 //! - A start without `LIST` begins its block in the callback of the write, and only a load waits for the wake-up at the
 //!   same instant. Why: a load needs the bus and a block's check doesn't, so the start of a block costs no wake-up.
 
-use sim::memory::{Access, BusFault, CallbackRange, MemoryView, Step, Transfer, View, Width};
+use sim::memory::{
+    Access, BusFault, CallbackRange, MemoryView, Step, Transfer, Transfers, View, Width,
+};
 use sim::signal::{Change, Input, Level, Output, Pulses};
 use sim::time::Instant;
 
@@ -35,6 +37,10 @@ use super::{
     drive, register,
 };
 use crate::machine::MEMORIES;
+
+mod lazy;
+
+pub(super) use lazy::span;
 
 /// The channels.
 const CHANNELS: usize = 8;
@@ -96,6 +102,10 @@ enum Phase {
         left: u32,
         first: bool,
     },
+    /// In a block that the framework moves, its first beat at `at`: the registers stand at the block's start, and
+    /// [`Transfers::moved`] says how many beats came since. The wake-ups pass it by until their end
+    /// ([`BenchDma::finish`]).
+    Lazy { at: BenchCycle },
 }
 
 /// A block's start: the registers then, which a circle takes again, and the status word of its descriptor where it
@@ -125,6 +135,8 @@ struct Channel {
     block: Block,
     /// The blocks of the list that ended since the start, modulo 2^16.
     number: u16,
+    /// The beats of a lazy block whose flags the wake-ups have set.
+    shown: u32,
 }
 
 impl Channel {
@@ -164,13 +176,27 @@ impl Channel {
         };
     }
 
-    /// The register at `register`; an offset that names none reads 0.
-    fn read(&self, register: u32) -> u32 {
+    /// The flags of the beat that leaves `left` of the block, but for `DONE`.
+    #[inline]
+    fn flag(&mut self, left: u32, events: &mut DmaEvents) {
+        if left == self.block.count / 2 {
+            self.status |= HALF;
+            events.halves += 1;
+        }
+        if self.block.count - left == self.mark {
+            self.status |= AT_MARK;
+            events.marks += 1;
+        }
+    }
+
+    /// The register at `register`, the framework having moved the beats that `moved` answers since the registers' values,
+    /// both addresses advancing; an offset that names none reads 0.
+    fn read(&self, register: u32, moved: impl Fn() -> u32) -> u32 {
         match register {
             CTRL => self.ctrl | u32::from(self.is_on()),
-            SRC => self.src,
-            DST => self.dst,
-            COUNT => self.count,
+            SRC => self.src.wrapping_add(moved() * self.width().bytes()),
+            DST => self.dst.wrapping_add(moved() * self.width().bytes()),
+            COUNT => self.count - moved(),
             STATUS => self.status,
             NEXT => self.next,
             MARK => self.mark,
@@ -236,6 +262,11 @@ pub(crate) struct BenchDma {
     pub(crate) listens: [Output<Level>; 3],
     /// The interrupt lines: a channel's each, and the 2D unit's.
     pub(crate) lines: [Output<Level>; CHANNELS + 1],
+    /// The transfers as the framework has them: a channel's each, and the 2D unit's.
+    transfers: Transfers<{ CHANNELS + 1 }>,
+    /// What a wake-up does at its end beside its slot, one word so that an eager beat tests it once: a bit for each
+    /// transfer that began or ended since the framework was told, and [`LAZY`](lazy::LAZY) while one runs lazily.
+    left: u16,
 }
 
 impl Default for BenchDma {
@@ -252,6 +283,8 @@ impl Default for BenchDma {
             wraps: [Input::new(Pulses::ZERO); 3],
             listens: [Output::new(Level::Low); 3],
             lines: [Output::new(Level::Low); CHANNELS + 1],
+            transfers: Transfers::default(),
+            left: 0,
         }
     }
 }
@@ -296,11 +329,6 @@ fn arm(view: &mut View<'_>, at: BenchCycle) {
 
 // The wake-ups and the reactions.
 impl BenchDma {
-    /// The events since reset; the idle events are the `BenchFifo`s'.
-    pub(crate) const fn events(&self) -> DmaEvents {
-        self.events
-    }
-
     /// The wake-up at `at`: its first transfer.
     pub(crate) fn wake(&mut self, view: &mut View<'_>, at: Instant) -> Option<Step> {
         let t = self.cycle.of(at);
@@ -344,12 +372,16 @@ impl BenchDma {
         if self.unit.at() == t {
             self.doing = Doing::Pixel;
             let step = self.unit.pixel();
-            self.show_unit();
+            self.unit_acted();
             if step.is_some() {
                 return step;
             }
         }
-        view.wake_at(next.min(self.unit.at()).slot());
+        next = next.min(self.unit.at());
+        if self.left != 0 {
+            next = self.finish(view, t);
+        }
+        view.wake_at(next.slot());
         None
     }
 
@@ -363,7 +395,7 @@ impl BenchDma {
                     self.events.pixels += 1;
                     self.events.pixel_bytes += u64::from(self.unit.pixel_bytes());
                 }
-                self.show_unit();
+                self.unit_acted();
                 step
             }
             Doing::Channel(i, Part::Read(to)) => Some(self.read_done(i, to, value)),
@@ -374,6 +406,7 @@ impl BenchDma {
             }
             Doing::Channel(i, Part::Own) if value & OWN == 0 => {
                 self.channels[i].phase = Phase::Waiting;
+                self.left |= 1 << i;
                 None
             }
             Doing::Channel(i, Part::Own) => self.read_word(i, 0),
@@ -387,7 +420,7 @@ impl BenchDma {
         match self.doing {
             Doing::Pixel => {
                 self.unit.fail();
-                self.show_unit();
+                self.unit_acted();
             }
             Doing::Channel(i, _) => self.fail(i),
         }
@@ -453,12 +486,15 @@ impl BenchDma {
     }
 
     /// Channel `i` ends: at its last block, a stop, or an error. A held wrap goes with it.
+    #[inline]
     fn stop(&mut self, i: usize) {
         self.channels[i].phase = Phase::Off;
         self.channels[i].held = false;
+        self.left |= 1 << i;
         self.turn(i);
     }
 
+    #[inline]
     fn fail(&mut self, i: usize) {
         self.channels[i].status |= ERR;
         self.stop(i);
@@ -488,6 +524,7 @@ impl BenchDma {
             count: channel.count,
             status,
         };
+        self.left |= 1 << i;
         self.request(i, t);
     }
 
@@ -542,14 +579,7 @@ impl BenchDma {
         }
         self.events.beats[i] += 1;
         self.events.beat_bytes += u64::from(bytes);
-        if channel.count == channel.block.count / 2 {
-            channel.status |= HALF;
-            self.events.halves += 1;
-        }
-        if channel.block.count - channel.count == channel.mark {
-            channel.status |= AT_MARK;
-            self.events.marks += 1;
-        }
+        channel.flag(channel.count, &mut self.events);
         if channel.count > 0 {
             if let Phase::Beat {
                 left: left @ 1.., ..
@@ -595,6 +625,10 @@ impl BenchDma {
             }
         } else if channel.ctrl & CIRC != 0 {
             (channel.src, channel.dst, channel.count) = (src, dst, count);
+            if channel.req() == 0 {
+                // Each lap by software is a transfer of its own; the ranges of one at requests stay.
+                self.left |= 1 << i;
+            }
             self.request(i, t);
         } else {
             self.stop(i);
@@ -662,13 +696,24 @@ impl BenchDma {
             Phase::Off => {}
             Phase::Waiting if en => channel.phase = Phase::Load,
             _ if en => {}
-            _ => self.stop(i),
+            _ => {
+                self.take_over(view, i);
+                self.stop(i);
+            }
         }
-        match self.channels[i].phase {
-            Phase::Load => view.wake_at(t.slot()),
-            Phase::Beat { at, .. } => arm(view, at),
-            _ => {}
+        if self.channels[i].phase == Phase::Load {
+            view.wake_at(t.slot());
+        } else if self.left & 1 << i != 0 {
+            let next = self.tell(view, t);
+            view.wake_at(next.slot());
         }
+    }
+
+    /// After a step of the 2D unit's operation in a wake-up: its line, and where the operation ended, the framework is to
+    /// be told.
+    fn unit_acted(&mut self) {
+        self.left |= u16::from(!self.unit.is_on()) << CHANNELS;
+        self.show_unit();
     }
 
     /// The line of the 2D unit.
@@ -690,10 +735,10 @@ impl MemoryView for BenchDma {
 
     fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
         let reg = register(&access)?;
-        let channel = self.channels.get((reg / CHANNEL) as usize);
-        Ok(channel.map_or_else(
+        let i = (reg / CHANNEL) as usize;
+        Ok(self.channels.get(i).map_or_else(
             || self.unit.read(reg - UNIT),
-            |channel| channel.read(reg % CHANNEL),
+            |channel| channel.read(reg % CHANNEL, || self.transfers.moved(i)),
         ))
     }
 
@@ -708,8 +753,13 @@ impl MemoryView for BenchDma {
         let t = self.cycle.of(access.instant().into());
         let i = (reg / CHANNEL) as usize;
         if i >= CHANNELS {
+            let ran = self.unit.is_on();
             self.unit.write(reg - UNIT, value, t);
-            arm(view, self.unit.at());
+            if self.unit.is_on() != ran {
+                self.left |= 1 << CHANNELS;
+                let next = self.tell(view, t);
+                view.wake_at(next.slot());
+            }
             self.show_unit();
             return Ok(());
         }
