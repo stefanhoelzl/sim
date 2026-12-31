@@ -2,8 +2,8 @@
 
 Status: in planning; the design [decided](#decisions) with the human and the milestone read done (2026-12-29), its
 eleven findings folded in; features 0 to 4, 6, and 7 built, 5 in work.
-Builds on `main` at ef3676ad8, after the interrupts milestone. It takes the backlog's
-`A-thumb-fp-move` ([soc-boot](../../backlog/soc-boot.md)) and `A-fp-P4` ([ideas](../../backlog/ideas.md)).
+Builds on `main` at ef3676ad8, after the interrupts milestone. It took the backlog's
+`A-thumb-fp-move` and takes `A-fp-P4` ([ideas](../../backlog/ideas.md)).
 
 ## Goal
 A core with the FP extension runs the Cortex-M33's FPv5 single-precision instructions, exact in every result and every
