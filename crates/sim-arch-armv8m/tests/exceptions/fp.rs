@@ -243,7 +243,9 @@ fn cp11_follows_cp10() {
     }
 }
 
-/// A byte and a halfword reach their lanes: STRB r0, \[r1\]; STRH; LDRB; LDRH.
+/// A byte and a halfword reach their lanes: STRB r0, \[r1\]; STRH; LDRB; LDRH. But a store to FPCAR writes 0 to its other
+/// bytes, and SPLIMVIOL, bit 9 of FPCCR, goes with byte 0, whose store writes 0 to it, as on the board, where the manual
+/// has the narrow accesses UNPREDICTABLE (`sweep-fp` and `fp-choices/narrow-fpccr` of tests/vectors/programs).
 #[test]
 fn a_narrow_access_reaches_its_lanes() {
     const STRB: u16 = 0x7008;
@@ -271,6 +273,49 @@ fn a_narrow_access_reaches_its_lanes() {
     ] {
         let m = completed(&[&[load]], |s| s.r[1] = addr);
         assert_eq!(m.state().r[0], value, "{addr:#x}");
+    }
+}
+
+/// The word that a store of `value` by the instruction `store` at `offset` in the register `addr`, which holds `before`,
+/// leaves.
+fn narrow_store(store: u16, (addr, offset): (u32, u32), before: u32, value: u32) -> u32 {
+    // STR r2, [r3]; the store; LDR r2, [r3].
+    let m = completed(&[&[0x601A, store, 0x681A]], |s| {
+        (s.r[0], s.r[1], s.r[2], s.r[3]) = (value, addr + offset, before, addr);
+    });
+    m.state().r[2]
+}
+
+/// What the board's narrow stores leave of FPCAR and of FPCCR, SPLIMVIOL at 1 and at 0 before (`sweep-fp/fpcar-thread`
+/// and `fp-choices/narrow-fpccr` of tests/vectors/programs): each word is the recorded one.
+#[test]
+fn a_narrow_store_to_fpcar_and_fpccr_writes_what_the_board_s_does() {
+    const STRB: u16 = 0x7008;
+    const STRH: u16 = 0x8008;
+    let fpcar = 0x4F3E_2D18;
+    for (store, offset, value, word) in [
+        (STRH, 0, 0xA584, 0x0000_A580),
+        (STRH, 2, 0xB796, 0xB796_0000),
+        (STRB, 0, 0x84, 0x80),
+        (STRB, 1, 0xA5, 0xA500),
+        (STRB, 2, 0x96, 0x0096_0000),
+        (STRB, 3, 0xB7, 0xB700_0000),
+    ] {
+        let left = narrow_store(store, (FPCAR, offset), fpcar, value);
+        assert_eq!(left, word, "FPCAR + {offset}");
+    }
+    for (before, store, offset, value, word) in [
+        (0x772, STRB, 0, 0x00, 0x500),
+        (0x772, STRB, 0, 0xFF, 0x57B),
+        (0, STRB, 0, 0xFF, 0x07B),
+        (0x772, STRB, 1, 0x00, 0x272),
+        (0, STRB, 1, 0x07, 0x500),
+        (0x772, STRH, 0, 0, 0),
+        (0x772, STRH, 2, 0xFFFF, 0xD000_0772),
+        (0x772, STRB, 3, 0xFF, 0xD000_0772),
+    ] {
+        let left = narrow_store(store, (FPCCR, offset), before, value);
+        assert_eq!(left, word, "FPCCR + {offset} over {before:x}");
     }
 }
 
@@ -379,7 +424,7 @@ fn vlldm_and_vlstm_raise_undefinstr_without_the_check() {
 
 /// A list of no register, which is UNPREDICTABLE, also from D16 on, which the FPU lacks [§C2.4.362 p.1153, §C2.4.482
 /// p.1409], is a NOP behind the check [100230 r1p0-08 §C.4 p.122]: VLDM r1! of no S register, VLDM r1! from d16 of an
-/// `imm8` of 0 and of 1, and VSTM r1! from d16. The check is the whole one: it makes a context, FPCA 1 and FPSCR FPDSCR
+/// `imm8` of 0 and of 1, VSTM r1! from d16, and VLDM r1! from d17. The check is the whole one: it makes a context, FPCA 1 and FPSCR FPDSCR
 /// [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`, specs/planned/floating-point/spikes/fp-vectors.md, "The
 /// differences"]; one that its IT block skips makes none.
 #[test]
@@ -395,6 +440,7 @@ fn a_list_of_no_register_is_a_nop_behind_the_check() {
         [0xECF1, 0x0B00],
         [0xECF1, 0x0B01],
         [0xECE1, 0x0B00],
+        [0xECF1, 0x1B00],
     ] {
         raised(&[&empty], (0, NOCP), |_| {});
         let m = completed(&[&empty], with_default);
@@ -793,6 +839,17 @@ fn msr_of_npriv_makes_the_next_fp_instruction_check_again() {
     assert_eq!(s0_s1(&m), [ONE, 0]);
 }
 
+/// The same in an IT block whose condition holds: CMP; IT EQ; MSR CONTROL, r0, behind which the check doesn't hold.
+#[test]
+fn a_conditional_msr_of_npriv_makes_the_next_fp_instruction_check_again() {
+    let code: &[&[u16]] = &[&S0_ONE, &[CMP_EQUAL, IT_EQ], &MSR_CONTROL, &S1_TWO];
+    let m = raised_in_a_context(code, (12, NOCP), |s| {
+        s.fp.set_cpacr(PRIVILEGED);
+        s.r[0] = NPRIV | FPCA;
+    });
+    assert_eq!(s0_s1(&m), [ONE, 0]);
+}
+
 /// The return's change of the privilege, CP10 on for privileged code alone: SVC's handler runs its FP instruction, after one the thread ran
 /// privileged; it sets nPRIV and returns, and the thread's next one raises NOCP. ASPEN 0, so that no context is active
 /// and the return has none to load, whose own check of CP10 would raise NOCP before the thread's.
@@ -1091,6 +1148,17 @@ fn vpop_checks_sp_and_vstm_the_value_written() {
     let (m, pc) = limited(vstm, MSP - 8);
     assert_eq!((pc, m.state().sp), (CODE + 4, MSP));
     assert_eq!([m.word(MSP - 8), m.word(MSP - 4)], [held(0), held(1)]);
+}
+
+/// VLDMIA sp, {s0, s1}, which doesn't write SP, checks no limit: SP 8 below it, the load completes.
+#[test]
+fn a_list_at_sp_without_writeback_checks_no_limit() {
+    let (m, pc) = with_words(&[0xEC9D, 0x0A02], MSP - 8, |s| {
+        s.sp = MSP - 8;
+        s.limits.set_msplim(MSP);
+    });
+    assert_eq!((pc, m.state().sp, m.state().cfsr), (CODE + 4, MSP - 8, 0));
+    assert_eq!(m.state().fp.s(), registers(2));
 }
 
 /// 48 VLDMIA r1, {s0-s31}, a block of the cap by its count of instructions, whose accesses are more than a block holds:

@@ -63,6 +63,7 @@ const SAVED: [HostReg; 6] = [
 /// their offsets. Not generic, so that every engine's stubs assemble through the one `VecAssembler::finalize` of this
 /// crate, which the routines' share: a copy instantiated with each engine made fat LTO stop inlining dynasmrt's
 /// `X64Relocation::write_value` into the block's `VecAssembler::drain` (`FAILED_APPROACHES.md`, `[jit-hot-path]`).
+// #[gamma::skip(parameter.default_shadow, reason = "the stubs hold no address relative to their base")]
 pub(crate) fn assemble(base: usize, registers: &[MapReg], fields: &[usize]) -> (Vec<u8>, Stubs) {
     let mut asm = Assembler::new(base);
     let stubs = write(&mut asm, registers, fields);

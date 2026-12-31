@@ -109,12 +109,23 @@ fn setup_writes() -> Vec<(u32, Vec<u32>)> {
     ]
 }
 
-/// The writes of a program: the scrub, TIM6 first; the load; and the run in two writes, `C_MASKINTS` in the first.
+/// The writes of a program: the scrub, TIM6 first, then the FPU, CPACR its last; the load; and the run in two writes, `C_MASKINTS` in the first.
 fn program_writes() -> Vec<(u32, Vec<u32>)> {
     let mut writes = vec![
         one(0x4602_0C74, 1 << 4),
         one(0x4602_0C74, 0),
         one(0x4000_1014, 1),
+        // FPCCR, FPCAR, and FPDSCR.
+        (0xE000_EF34, vec![0xC000_0000, 0, 0]),
+    ];
+    // S0 to S31, FPSCR, and CONTROL with the masks.
+    writes.extend(
+        (0x40..0x60)
+            .chain([0x21, 0x14])
+            .flat_map(|sel| reg_write(sel, 0)),
+    );
+    writes.extend([
+        one(0xE000_ED88, 0),
         one(0xE000_ED0C, 0x05FA_0002),
         (0xE000_E010, vec![0; 3]),
         (0xE000_E180, vec![u32::MAX; 4]),
@@ -130,7 +141,8 @@ fn program_writes() -> Vec<(u32, Vec<u32>)> {
         ),
         one(0xE000_ED08, 0x2000_0000),
         one(0xE000_E010, 4),
-    ];
+        one(0xE000_EF34, 0xC000_0000),
+    ]);
     let rest = [
         (10, DATA),
         (11, 0xE000_E000),
@@ -333,7 +345,7 @@ fn an_image_without_a_table_fails() {
 type Seen = (BTreeMap<u32, u32>, BTreeMap<u32, u32>);
 
 /// A program that leaves everything another could see changes nothing for the next: its line high with its interrupt
-/// pending, a pended `SVCall`, active exceptions, the NVIC, the masks, faults, the windows, and a longer image.
+/// pending, a pended `SVCall`, active exceptions, the NVIC, the masks, faults, the FPU, the windows, and a longer image.
 #[test]
 fn a_program_sees_nothing_of_the_one_before() {
     let seen: Rc<RefCell<Vec<Seen>>> = Rc::default();
@@ -351,13 +363,15 @@ fn a_program_sees_nothing_of_the_one_before() {
             .chain(0xE000_ED18..0xE000_ED28)
             .chain(0x2001_B000..0x2001_D000)
             .chain([DATA, DATA + 0x2FFC, 0xE000_ED2C, 0x4000_100C])
+            .chain([0xE000_ED88, 0xE000_EF34, 0xE000_EF38, 0xE000_EF3C])
             .filter(|a| a % 4 == 0)
         {
             core.set(a, u32::MAX);
         }
         core.set(CFSR, 0xFFFF_0000);
         core.set(ICSR, PENDSVSET | 1 << 26);
-        for sel in (0..=12).chain([14, 0x10, 0x11, 0x12, 0x14, 0x1E, 0x1F]) {
+        let special = [14, 0x10, 0x11, 0x12, 0x14, 0x1E, 0x1F, 0x21];
+        for sel in (0..=12).chain(special).chain(0x40..0x60) {
             core.regs.insert(sel, 0x0101_010B);
         }
         halts(core)
@@ -375,6 +389,7 @@ fn a_program_sees_nothing_of_the_one_before() {
     assert_eq!(seen[0].1.get(&NVIC_ISPR1), None);
     assert_eq!(seen[0].1.get(&0x4000_1010), Some(&1), "the update flag");
     assert_eq!(seen[0].1.get(&0xE000_E010), Some(&4), "SYST_CSR");
+    assert_eq!(seen[0].1.get(&0xE000_EF34), Some(&0xC000_0000), "FPCCR");
 }
 
 /// A board with TZEN 1 or an RDP level other than 0 is refused before any write.
@@ -601,16 +616,83 @@ fn a_port_error_in_a_second_run_fails_the_record() {
 /// A self-test that can't run its programs fails.
 #[test]
 fn a_selftest_that_fails_says_which_program() {
-    let images: Vec<Vec<u8>> = (0..4).map(image).collect();
+    let images: Vec<Vec<u8>> = (0..5).map(image).collect();
     let mut fake = Fake::new(Box::new(|_| Stop::Halt(HALTED)));
     let e = session(&mut fake, |p| p.selftest(&images)).expect_err("no program ends");
-    assert!(e.to_string().starts_with("selftest/pendsv: a halt"), "{e}");
+    assert!(e.to_string().starts_with("selftest/fp: a halt"), "{e}");
+}
+
+/// The self-test reads the start state back behind a program that uses the FPU, here one that leaves S0 to S31 and FPSCR
+/// 1: nothing stays where `DCRSR` writes them, and else the self-test names what does.
+#[test]
+fn the_selftest_reads_the_start_state_back() {
+    let images: Vec<Vec<u8>> = (0..5).map(image).collect();
+    let run = |stuck| {
+        let mut fake = Fake::new(Box::new(|core| {
+            let singles = (0x40..0x60).chain([0x21]);
+            core.regs.extend(singles.map(|sel| (sel, 1)));
+            halts(core)
+        }));
+        fake.singles_stuck = stuck;
+        let r = session(&mut fake, |p| p.selftest(&images));
+        let mut wrong = r.expect("the programs end");
+        wrong.retain(|w| w.starts_with("the start state"));
+        wrong
+    };
+    assert_eq!(run(false), [""; 0]);
+    let wrong = run(true);
+    assert_eq!(wrong.len(), 1);
+    assert!(wrong[0].starts_with("the start state: sleep|s0=1 s1=1 "));
+    assert!(wrong[0].ends_with(" s31=1 fpscr=1|"), "{}", wrong[0]);
+}
+
+/// A port error while the self-test sets the start state back and reads it fails the self-test with the program's name: in
+/// the scrub, by the write of CPACR that ends it, in the load, by VTOR's, and in the collect, by the read of `SYST_CVR`,
+/// each the second one. One in the load behind it is the first program's.
+#[test]
+fn a_port_error_fails_the_selftest_with_its_program() {
+    let images: Vec<Vec<u8>> = (0..5).map(image).collect();
+    for (read, write, name) in [
+        (None, Some((0xE000_ED88, 2)), "fp"),
+        (None, Some((0xE000_ED08, 2)), "fp"),
+        (Some((0xE000_E018, 2)), None, "fp"),
+        (None, Some((0xE000_ED08, 3)), "pendsv"),
+    ] {
+        let mut fake = Fake::new(Box::new(|core| {
+            core.regs.insert(0x40, 1);
+            halts(core)
+        }));
+        (fake.fail_read, fake.fail_write) = (read, write);
+        let e = session(&mut fake, |p| p.selftest(&images)).expect_err("the port fails");
+        assert!(
+            e.to_string().starts_with(&format!("selftest/{name}: ")),
+            "{e}"
+        );
+        assert!(fake.released());
+    }
+}
+
+/// S0 to S31 and FPSCR of an outcome are the core's by their selectors [DDI0553 rB.z §D1.2.34 p.1515-1516], read with
+/// CP10 off and a save pending; FPCA is CONTROL's.
+#[test]
+fn an_outcome_holds_the_fp_registers() {
+    let (r, _) = outcome(Box::new(|core| {
+        core.regs.extend((0..32).map(|n| (0x40 + n, 0x500 + n)));
+        core.regs.extend([(0x21, 0x10), (0x14, 0x0400_0000)]);
+        core.set(0xE000_EF34, 0xC000_0019);
+        halts(core)
+    }));
+    let r = r.expect("the program ends");
+    let fp = r.state().fp.expect("the FP registers");
+    assert_eq!(fp.s.to_vec(), (0x500..0x520).collect::<Vec<u32>>());
+    assert_eq!((fp.fpscr, fp.fpca, r.state().control), (0x10, 0, 4));
+    assert_eq!(r.system()[&FPCCR], 0xC000_0019);
 }
 
 /// The self-test's outcomes parse against their start state as written, and a program that gives another is named.
 #[test]
 fn the_selftest_names_the_programs_that_differ() {
-    let images: Vec<Vec<u8>> = (0..4).map(image).collect();
+    let images: Vec<Vec<u8>> = (0..5).map(image).collect();
     let play = |wrong: u32| {
         move |core: &mut Core| {
             let tag = core.word(0x2000_0008);
@@ -621,6 +703,9 @@ fn the_selftest_names_the_programs_that_differ() {
             }
             let s = o.state();
             core.regs.extend([(0x10, s.xpsr), (0x11, s.msp)]);
+            let fp = s.fp.expect("the FP registers");
+            core.regs.extend((0x40..).zip(fp.s));
+            core.regs.insert(0x21, fp.fpscr);
             for (n, w) in (0..).zip(o.log()) {
                 core.set(DATA + 4 * n, w);
             }
@@ -645,7 +730,7 @@ fn the_selftest_names_the_programs_that_differ() {
         }
     };
     let names: Vec<&str> = selftest_names().collect();
-    assert_eq!(names, ["pendsv", "lockup", "unexpected", "sleep"]);
+    assert_eq!(names, ["pendsv", "lockup", "unexpected", "sleep", "fp"]);
     let mut fake = Fake::new(Box::new(play(9)));
     let right = session(&mut fake, |p| p.selftest(&images));
     assert_eq!(right, Ok(vec![]));

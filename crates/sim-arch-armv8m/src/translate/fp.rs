@@ -156,6 +156,7 @@ impl Emitter<'_> {
         let (back, nocp) = (check.back, self.label());
         self.out.bind_cold(check.label);
         if check.executes {
+            // #[gamma::skip(literal.int_increment, reason = "the callee ignores this argument")]
             self.out.call_state::<Armv8m>(execute_fp_check, 0);
             asm!(self ; cmp DWORD [r14 + READY], 0 ; jne =>back);
         } else {
@@ -208,16 +209,17 @@ impl Emitter<'_> {
         self.out.unstage(stage);
         saved(self);
         asm!(self; jmp =>leave ; =>decide);
+        // #[gamma::skip(literal.int_increment, reason = "the callee ignores this argument")]
         self.out.call_state::<Armv8m>(take_preserve_fp_exception, 0);
         asm!(self; =>leave ; mov eax, DWORD [r14 + ret]);
         self.out
             .exit_ended(EndAt::Reg(HostReg::Rax), site.cost, IT_IN_STATE);
-        self.ended = true;
     }
 
     /// The 17 words between the state and the memory from the address on that `at` writes into a register: stores if
     /// `write`, else loads, in place, where the first memory that takes them holds every one, by one test, else to
     /// `slow`; whether there is such a memory, else no code. Clobbers ecx and xmm0.
+    // #[gamma::skip(fn_value.bool_false, reason = "each word by the engine's access gives the same, only slower")]
     fn words_in_place(
         &mut self,
         write: bool,
@@ -235,6 +237,7 @@ impl Emitter<'_> {
             ; cmp ecx, below.cast_signed() ; jae =>slow
             ; add rcx, QWORD [rsp + host]
         );
+        // #[gamma::skip(collection.reverse_array, reason = "four stores or loads, in any order")]
         for at in [0_i32, 0x10, 0x20, 0x30] {
             if write {
                 asm!(self; movups xmm0, [r14 + S0 + at] ; movups [rcx + at], xmm0);
@@ -248,6 +251,7 @@ impl Emitter<'_> {
             asm!(self; mov ecx, [rcx + 0x40]);
             self.load_fpscr(Rd(Index::RCX));
         }
+        // #[gamma::skip(literal.bool_flip, reason = "the words move again by the engine's access, whose code lies behind this")]
         true
     }
 
@@ -258,6 +262,7 @@ impl Emitter<'_> {
         asm!(self; mov DWORD [rsp + 0x20], 0 ; =>next);
         at(self, rax);
         asm!(self; mov ecx, DWORD [rsp + 0x20] ; add eax, ecx);
+        // #[gamma::skip(cond.always_true, reason = "a load leaves edx, which the frame's stage holds, unread")]
         if write {
             asm!(self; mov edx, DWORD [r14 + rcx + S0]);
         }
@@ -272,6 +277,7 @@ impl Emitter<'_> {
         );
         at(self, rax);
         asm!(self; add eax, singles);
+        // #[gamma::skip(cond.always_true, reason = "a load leaves edx, which the frame's stage holds, unread")]
         if write {
             self.read_fpscr(Rd(Index::RDX));
         }
@@ -296,6 +302,7 @@ impl Emitter<'_> {
     /// Stores the FP words of the frame at SP [DDI0553 rB.z §E2.1.335 p.2062 lines 59-64].
     pub(super) fn store_fp_frame(&mut self) {
         let (slow, stored) = (self.label(), self.label());
+        // #[gamma::skip(cond.always_false, reason = "each word by the engine's access gives the same, only slower")]
         if self.words_in_place(true, slow, Self::words_in_frame) {
             asm!(self; jmp =>stored);
         }
@@ -310,6 +317,7 @@ impl Emitter<'_> {
     /// among the core's own registers is UNSTKERR through the call at `decision`, before a load, as of the first 8.
     pub(super) fn load_fp_frame(&mut self, decision: DynamicLabel) {
         let (slow, loaded) = (self.label(), self.label());
+        // #[gamma::skip(cond.always_false, reason = "each word by the engine's access gives the same, only slower")]
         if self.words_in_place(false, slow, Self::words_in_frame) {
             asm!(self; jmp =>loaded);
         }
@@ -374,6 +382,7 @@ impl Emitter<'_> {
             ; test DWORD [r14 + control], FPCA.cast_signed() ; jz =>kept
             ; xorps xmm0, xmm0
         );
+        // #[gamma::skip(collection.reverse_array, reason = "four stores, in any order")]
         for at in [0_i32, 0x10, 0x20, 0x30] {
             asm!(self; movups [r14 + S0 + at], xmm0);
         }

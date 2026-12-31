@@ -109,14 +109,32 @@ const CONTROL_STATE: [Field; 11] = [
     field("VECTACTIVE", 8, 0, Kind::ReadOnly),
 ];
 
+/// `FPCCR`'s fields that Non-secure state has [DDI0553 rB.z §D1.2.100 p.1633-1638]; LSPENS, CLRONRETS, TS, SFRDY, and S
+/// are RAZ/WI there.
+const CONTEXT_CONTROL: [Field; 12] = [
+    field("ASPEN", 31, 31, Kind::Held),
+    field("LSPEN", 30, 30, Kind::Held),
+    field("CLRONRET", 28, 28, Kind::Held),
+    field("UFRDY", 10, 10, Kind::Held),
+    field("SPLIMVIOL", 9, 9, Kind::Held),
+    field("MONRDY", 8, 8, Kind::Held),
+    field("BFRDY", 6, 6, Kind::Held),
+    field("MMRDY", 5, 5, Kind::Held),
+    field("HFRDY", 4, 4, Kind::Held),
+    field("THREAD", 3, 3, Kind::Held),
+    field("USER", 1, 1, Kind::Held),
+    field("LSPACT", 0, 0, Kind::Held),
+];
+
 /// The built registers, by address [DDI0553 rB.z §D1.2]; of an array those of the board's 126 interrupts.
 ///
 /// A priority is a field of 8 bits, of which the board implements the upper 4: the rest is RAZ/WI [§B3.9 RGGCP p.82].
 /// `SHPR1`'s `PRI_7` is `SecureFault`'s, reserved without the Security Extension; the other bytes of `SHPR2` and
 /// `SHPR3` are reserved too.
 ///
-/// The banks that an outcome holds are its [`SYSTEM`]'s.
-pub(crate) const REGISTERS: [Register; 12] = [
+/// The banks that an outcome holds are its [`SYSTEM`]'s. A register that reads a constant, `MVFR0` to `MVFR2`, starts
+/// with it, and its fields are read-only.
+pub(crate) const REGISTERS: [Register; 19] = [
     // [§D1.2.241 p.1854]
     row(SYSTEM[0], Need::Systick, &CSR),
     // [§D1.2.243 p.1859]
@@ -177,7 +195,67 @@ pub(crate) const REGISTERS: [Register; 12] = [
             field("PRI_12", 7, 0, Kind::Held),
         ],
     ),
+    // [§D1.2.14 p.1483-1484]: the two are one field here, since CPACR is UNKNOWN where they differ; CP0 to CP7 are
+    // RAZ/WI, as the board has none.
+    row(
+        SYSTEM[15],
+        Need::Fp,
+        &[field("CP11 and CP10", 23, 20, Kind::Held)],
+    ),
+    row(SYSTEM[16], Need::Fp, &CONTEXT_CONTROL),
+    // [§D1.2.99 p.1632], [§D1.2.102]
+    row(SYSTEM[17], Need::Fp, &[field("ADDRESS", 31, 3, Kind::Held)]),
+    row(
+        SYSTEM[18],
+        Need::Fp,
+        &[
+            field("AHP", 26, 26, Kind::Held),
+            field("DN", 25, 25, Kind::Held),
+            field("FZ", 24, 24, Kind::Held),
+            field("RMode", 23, 22, Kind::Held),
+        ],
+    ),
+    // [§D1.2.178 to §D1.2.180], with the Cortex-M33's values [100230 r1p0-08 §3.2 p.36].
+    constant(
+        "MVFR0",
+        0xE000_EF40,
+        0x1011_0021,
+        &[
+            field("FPRound", 31, 28, Kind::ReadOnly),
+            field("FPSqrt", 23, 20, Kind::ReadOnly),
+            field("FPDivide", 19, 16, Kind::ReadOnly),
+            field("FPDP", 11, 8, Kind::ReadOnly),
+            field("FPSP", 7, 4, Kind::ReadOnly),
+            field("SIMDReg", 3, 0, Kind::ReadOnly),
+        ],
+    ),
+    constant(
+        "MVFR1",
+        0xE000_EF44,
+        0x1100_0011,
+        &[
+            field("FMAC", 31, 28, Kind::ReadOnly),
+            field("FPHP", 27, 24, Kind::ReadOnly),
+            field("FPDNaN", 7, 4, Kind::ReadOnly),
+            field("FPFtZ", 3, 0, Kind::ReadOnly),
+        ],
+    ),
+    constant(
+        "MVFR2",
+        0xE000_EF48,
+        0x0000_0040,
+        &[field("FPMisc", 7, 4, Kind::ReadOnly)],
+    ),
 ];
+
+/// The register `name` of the FPU at `addr` with the read-only `fields`, which reads `value`.
+const fn constant(name: &'static str, addr: u32, value: u32, fields: &'static [Field]) -> Register {
+    let bank = Bank {
+        start: value,
+        ..Bank::new(name, addr, 1)
+    };
+    row(bank, Need::Fp, fields)
+}
 
 /// The register `name`, or the array, of `count` from `addr` in `block`, without its fields.
 pub(super) const fn built(name: &'static str, addr: u32, count: u32, block: Need) -> Register {

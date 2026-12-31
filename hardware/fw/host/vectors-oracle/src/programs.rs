@@ -18,9 +18,10 @@ use crate::debug::{
 use crate::wall::Deadline;
 use fw_host::hardware_test::swd::Target;
 use sim_vectors_format::programs::{
-    CFSR, End, LINE, LeftOut, Outcome, Recorded, ResultFile, Run, SYST_CSR, SYSTEM, start,
+    CFSR, CPACR, End, FPCCR, LINE, LeftOut, Outcome, Recorded, ResultFile, Run, SYST_CSR, SYSTEM,
+    start,
 };
-use sim_vectors_format::{Final, State, layout};
+use sim_vectors_format::{Final, FpEnd, State, layout};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -48,6 +49,8 @@ const BYTE_WORDS: usize = 32;
 const PEND_CLEAR: u32 = 1 << 27 | 1 << 25;
 /// `SHPR1` to `SHPR3`, then `SHCSR`.
 const SHPR1: u32 = 0xE000_ED18;
+/// `FPCCR` with ASPEN and LSPEN 1, its reset value [DDI0553 rB.z §D1.2.100 p.1633-1638].
+const LAZY: u32 = 0b11 << 30;
 const MPU_CTRL: u32 = 0xE000_ED94;
 const MPU_RNR: u32 = 0xE000_ED98;
 /// `MPU_RBAR` and `MPU_RLAR`, then their aliases of the next three regions.
@@ -126,8 +129,10 @@ pub struct How {
 /// the handler of an unexpected exception; the frame's 0x20 bytes under the main stack's top; ICSR's VECTACTIVE and
 /// RETTOBASE [DDI0553 rB.z §D1.2.126 p.1679]; `EXC_RETURN` of the main stack from Thread mode, `0xFFFF_FFB8` [§D1.2.96
 /// p.1628-1629]; SYSTICKACT and HARDFAULTACT of SHCSR; and of a UDF that escalates, UNDEFINSTR of CFSR and FORCED of
-/// HFSR. The lockup isn't last, so that a program follows it.
-pub(crate) const SELFTEST: [(&str, &str); 4] = [
+/// HFSR. The lockup isn't last, so that a program follows it. `fp` ends in `SVCall`'s handler with CP10 off and the
+/// thread's save pending: S0 to S31 and FPSCR as the thread loaded them; the frame's 0x68 bytes, `EXC_RETURN`
+/// `0xFFFF_FFA8`, `FType` 0; FPCCR's HFRDY, THREAD, and LSPACT; and FPCAR 0x20 above the frame [§B3.19 RVBHY p.109-110].
+pub(crate) const SELFTEST: [(&str, &str); 5] = [
     (
         "pendsv",
         "bkpt 0|r2=10000000 r3=2 r10=20018014 pc=20000266 w=20018000:01 w=20018004:14 w=20018008:0e08 \
@@ -146,6 +151,17 @@ pub(crate) const SELFTEST: [(&str, &str); 4] = [
     (
         "sleep",
         "sleep|r3=1 r10=20018004 pc=2000024c w=20018000:01|",
+    ),
+    (
+        "fp",
+        "bkpt 1|r3=b r10=20018004 r13=2001cf98 r14=ffffffa8 pc=20000320 xpsr=100000b msp=2001cf98 \
+         w=20018000:0b s0=40000000 s1=40000001 s2=40000002 s3=40000003 s4=40000004 \
+         s5=40000005 s6=40000006 s7=40000007 s8=40000008 s9=40000009 s10=4000000a s11=4000000b \
+         s12=4000000c s13=4000000d s14=4000000e s15=4000000f s16=40000010 s17=40000011 \
+         s18=40000012 s19=40000013 s20=40000014 s21=40000015 s22=40000016 s23=40000017 \
+         s24=40000018 s25=40000019 s26=4000001a s27=4000001b s28=4000001c s29=4000001d \
+         s30=4000001e s31=4000001f fpscr=81400010|\
+         ICSR=80b SHCSR=80 FPCCR=c0000019 FPCAR=2001cfb8 FPDSCR=2000000",
     ),
 ];
 
@@ -268,6 +284,7 @@ impl<T: Target> Programs<'_, T> {
         self.d.w32(RCC_APB1RSTR1, TIM6_BIT)?;
         self.d.w32(RCC_APB1RSTR1, 0)?;
         self.d.w32(TIM6_EGR, 1)?;
+        self.scrub_fpu()?;
         self.d.w32(AIRCR, VECTCLRACTIVE)?;
         // SYST_CSR, SYST_RVR, and SYST_CVR.
         self.zero(SYST_CSR, 3)?;
@@ -282,6 +299,18 @@ impl<T: Target> Programs<'_, T> {
             self.zero(at, BLOCK)?;
         }
         self.zero(layout::STACK, layout::STACK_SIZE as usize / 4)
+    }
+
+    /// Sets back the FPU: FPCCR first, which ends a pending save, with FPCAR and FPDSCR behind it; then S0 to S31 and
+    /// FPSCR, which `DCRSR` writes without CP10 by the manual [DDI0553 rB.z §D1.2.34 p.1515-1516]; then CONTROL, which ends
+    /// the context, with the masks; and CPACR last.
+    fn scrub_fpu(&mut self) -> Result<(), Error> {
+        self.d.write_words(FPCCR, &[LAZY, 0, 0])?;
+        let singles = reg::S0..reg::S0 + 32;
+        for sel in singles.chain([reg::FPSCR, reg::EXTRA]) {
+            self.d.reg_write(sel, 0)?;
+        }
+        self.d.w32(CPACR, 0)
     }
 
     /// The image, with zeros over the rest of the last one, VTOR, and the start state.
@@ -392,6 +421,18 @@ impl<T: Target> Programs<'_, T> {
         }
         let [xpsr, msp, psp] = [self.reg(reg::XPSR)?, self.reg(MSP)?, self.reg(PSP)?];
         let [primask, basepri, faultmask, control] = self.reg(reg::EXTRA)?.to_le_bytes();
+        // #[gamma::skip(literal.int_increment, reason = "each element is written below")]
+        let mut s = [0; 32];
+        for (sel, r) in (reg::S0..).zip(&mut s) {
+            *r = self.reg(sel)?;
+        }
+        let fp = FpEnd {
+            s,
+            fpscr: self.reg(reg::FPSCR)?,
+            // CONTROL has it.
+            // #[gamma::skip(literal.int_increment, reason = "an outcome's FPCA is CONTROL's")]
+            fpca: 0,
+        };
         let state = Final {
             regs,
             xpsr,
@@ -404,7 +445,7 @@ impl<T: Target> Programs<'_, T> {
             msplim: self.reg(reg::MSPLIM)?,
             psplim: self.reg(reg::PSPLIM)?,
             writes: Vec::new(),
-            fp: None,
+            fp: Some(fp),
         };
         let mut system = BTreeMap::new();
         for bank in SYSTEM {
@@ -538,8 +579,20 @@ impl<T: Target> Programs<'_, T> {
         Ok((files.collect(), todo.len()))
     }
 
+    /// What differs from the start state where the program of `image` starts behind itself: scrubbed and loaded once more,
+    /// but not run.
+    fn left_of(&mut self, image: &[u8]) -> Result<Option<String>, Error> {
+        let start = self.outcome(image)?.start;
+        self.scrub()?;
+        self.load(image, &start)?;
+        let (state, _) = self.collect(End::Sleep)?;
+        let left = state.to_fields(&start);
+        Ok(Some(left).filter(|l| l != "sleep||"))
+    }
+
     /// Runs the self-test on `images`, the image of each of [`selftest_names`] in their order: each twice, the second
-    /// time in the reverse order. The lines of the programs whose outcome isn't the one worked by hand.
+    /// time in the reverse order. The lines of the programs whose outcome isn't the one worked by hand. Before them the
+    /// start state read back behind the last one, which leaves the FPU in use.
     ///
     /// # Errors
     /// As [`Programs::record`].
@@ -554,8 +607,14 @@ impl<T: Target> Programs<'_, T> {
             })
             .collect();
         let all: Vec<(&str, &Program)> = programs.iter().map(|p| ("selftest", p)).collect();
+        let fp = &programs[programs.len() - 1];
+        let left = self.left_of(&fp.image);
+        let left = left.map_err(|e| case("selftest", &fp.name, &e))?;
         let outcomes = self.outcomes(&all, true)?;
-        let mut wrong = Vec::new();
+        let mut wrong: Vec<String> = left
+            .iter()
+            .map(|l| format!("the start state: {l}"))
+            .collect();
         for ((p, ran), (_, expected)) in programs.iter().zip(&outcomes).zip(SELFTEST) {
             let got = ran.fields();
             if got != expected {

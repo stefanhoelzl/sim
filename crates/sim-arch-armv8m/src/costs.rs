@@ -142,6 +142,7 @@ impl Costs {
         let loads = (0..=MAX_REGISTERS).map(CostClass::LoadMultiple);
         let stores = (0..=MAX_REGISTERS).map(CostClass::StoreMultiple);
         let fp_loads = (0..=MAX_WORDS).map(CostClass::FpLoadMultiple);
+        // #[gamma::skip(expr.increment, reason = "an entry more at the table's end, which no instruction's class names")]
         let fp_stores = (0..=MAX_WORDS).map(CostClass::FpStoreMultiple);
         let table: Vec<Cycles1> = FIXED
             .into_iter()

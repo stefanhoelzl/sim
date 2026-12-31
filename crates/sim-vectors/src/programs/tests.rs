@@ -1,5 +1,6 @@
 //! The committed programs against the plan, the rules, the shared files, and the board's results; and the commands.
 
+use super::case::Claimed;
 use super::cli::{dispatch, entries, expect, inputs};
 use super::plan::{PROGRAMS, groups};
 use super::registers::{REGISTERS, block, built};
@@ -49,7 +50,8 @@ fn every_input_is_a_program_of_the_plan() {
 #[test]
 fn the_selftests_programs_keep_the_rules() {
     let names = entries(&committed().join("selftest")).expect("the directory is read");
-    assert_eq!(names, ["lockup.s", "pendsv.s", "sleep.s", "unexpected.s"]);
+    let expected = ["fp.s", "lockup.s", "pendsv.s", "sleep.s", "unexpected.s"];
+    assert_eq!(names, expected);
     for name in names {
         check(&text(&format!("selftest/{name}"))).expect(&name);
     }
@@ -68,14 +70,14 @@ fn every_program_names_a_statement_and_has_its_claim() {
         assert!(!p.shows.is_empty() && p.shows.iter().all(label), "{id}");
         let facts = check(&text(&format!("inputs/{id}.s"))).expect(&id);
         assert_eq!(facts.leaves_stack, p.leaves_stack, "{id}");
-        if p.claim.is_none() {
+        if p.claim == Claimed::Open {
             open.push(id);
         }
     }
     assert_eq!(open, ["frame/svc"]);
 }
 
-/// The names and values that `common.inc` gives by `.equ`.
+/// The names and values that a shared file gives by `.equ`.
 fn equates(common: &str) -> BTreeMap<&str, u32> {
     let lines = common
         .lines()
@@ -88,8 +90,9 @@ fn equates(common: &str) -> BTreeMap<&str, u32> {
         .collect()
 }
 
-/// The shared file's names of registers are the table's, each its offset from the System Control Space's base; the line
-/// is the format's.
+/// The shared files' names of registers are the table's, each its offset from the System Control Space's base, the FPU's
+/// in `fp.inc`; the line is the format's; and `fp.inc`'s page lies in the data window, behind the log and before the
+/// counter.
 #[test]
 fn the_shared_files_registers_are_the_tables() {
     let common = text("common.inc");
@@ -100,6 +103,12 @@ fn the_shared_files_registers_are_the_tables() {
         Some(crate::format::layout::STACK)
     );
     assert_eq!(names.remove("COUNTER"), Some(0x2001_A000));
+    let fp = text("fp.inc");
+    let mut of_fpu = equates(&fp);
+    assert_eq!(of_fpu.remove("FP_PAGE"), Some(0x2001_9000));
+    assert_eq!(of_fpu.remove("THREADS"), Some(0x2001_9F00));
+    assert_eq!(of_fpu.len(), 7);
+    names.append(&mut of_fpu);
     let table: BTreeMap<String, u32> = REGISTERS
         .iter()
         .flat_map(|r| r.bank.registers())
@@ -117,7 +126,7 @@ fn the_tables_registers_are_the_outcomes() {
         .iter()
         .filter_map(|r| find(r.bank.name).inspect(|b| assert_eq!(**b, r.bank)))
         .collect();
-    assert_eq!(shared.len(), 9);
+    assert_eq!(shared.len(), 13);
     assert_eq!(block("NVIC_ICPR3"), block("NVIC_IPR31"));
     assert_eq!(block("NVIC_IPR32"), None);
     let made = built("ICSR", 0xE000_ED04, 1, Need::Scb);
@@ -230,6 +239,14 @@ mod the_expected_outcomes_are_current_and_hold_their_claims {
         deep = "deep",
         ticks = "ticks",
         active = "active",
+        sweep_fp = "sweep-fp",
+        fp_access = "fp-access",
+        fp_entry = "fp-entry",
+        fp_lazy = "fp-lazy",
+        fp_return = "fp-return",
+        fp_chain = "fp-chain",
+        fp_switch = "fp-switch",
+        fp_choices = "fp-choices",
     ]);
 }
 

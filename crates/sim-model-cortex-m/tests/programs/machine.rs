@@ -19,8 +19,10 @@ use sim_engine::Translator;
 use sim_model_bench::memory::{Flash, Ram};
 use sim_model_cortex_m::{CortexM, CortexMChip, CortexMConfig, Interrupt, Line, Lines};
 use sim_vectors_format::layout::{CODE, CODE_SIZE, DATA, DATA_SIZE, STACK, STACK_SIZE};
-use sim_vectors_format::programs::{BFAR, CFSR, End, ICSR, LINE, Outcome, SYST_CSR, SYSTEM, start};
-use sim_vectors_format::{Final, State};
+use sim_vectors_format::programs::{
+    BFAR, CFSR, CPACR, End, FPCCR, ICSR, LINE, Outcome, SYST_CSR, SYSTEM, start,
+};
+use sim_vectors_format::{Final, FpEnd, State};
 
 /// The end of a program's time: the oracle's limit for a case, 300 ms.
 const LIMIT: Instant = Instant::from_ps(300_000_000_000);
@@ -37,6 +39,9 @@ const SHPR1: u32 = 0xE000_ED18;
 const SHPR3: u32 = 0xE000_ED20;
 const SHCSR: u32 = 0xE000_ED24;
 const HFSR: u32 = 0xE000_ED2C;
+
+/// FPDSCR, two words behind FPCCR, FPCAR between them [DDI0553 rB.z §D1.2.102].
+const FPDSCR: u32 = 0xE000_EF3C;
 
 /// The words of the NVIC in an outcome, for the board's 126 interrupts: the enable, the pending, and the active bits,
 /// and the priorities [§D1.2.186 p.1770, §D1.2.187 p.1771, §D1.2.182 p.1766, §D1.2.185 p.1769].
@@ -148,7 +153,7 @@ impl Chip for Windows {
 
 impl CortexMChip for Windows {
     const CLOCK: fn(&Self) -> &Input<Clock> = |w| &w.clock;
-    const FPU: Fpu = Fpu::NONE;
+    const FPU: Fpu = Fpu::FPV5_SINGLE;
     // The board's count (specs/architecture/board-programs.md, "The replay").
     const INTERRUPTS: u16 = 126;
     const LINES: Option<fn(&mut Self) -> &mut Lines> = Some(|w| &mut w.lines);
@@ -205,8 +210,8 @@ fn started(image: &[u8]) -> Result<CortexM<Windows>, String> {
     Ok(core)
 }
 
-/// Writes the core registers of `from`, a state on the main stack, which the reset leaves; the special registers keep
-/// their reset values.
+/// Writes the core registers of `from`, a state on the main stack, which the reset leaves; the special registers and
+/// those of the FPU keep their reset values.
 fn set(state: &mut Armv8mState, from: &State) {
     state.r.copy_from_slice(&from.regs[..13]);
     (state.sp, state.other_sp) = (from.msp, from.psp);
@@ -227,7 +232,7 @@ fn registers_of(from: &State) -> Final {
         msplim: from.msplim,
         psplim: from.psplim,
         writes: Vec::new(),
-        fp: None,
+        fp: from.fp.map(FpEnd::from),
     }
 }
 
@@ -256,7 +261,12 @@ fn registers(state: &Armv8mState) -> Final {
         msplim: state.limits.msplim(),
         psplim: state.limits.psplim(),
         writes: Vec::new(),
-        fp: None,
+        fp: Some(FpEnd {
+            s: state.fp.s(),
+            fpscr: state.fp.fpscr(),
+            // CONTROL has it.
+            fpca: 0,
+        }),
     }
 }
 
@@ -265,7 +275,7 @@ fn registers(state: &Armv8mState) -> Final {
 /// of this core writes, MMFAR, its value at the start.
 fn system(state: &Armv8mState, addr: u32) -> u32 {
     match addr {
-        SYST_CSR | SYST_RVR | ICSR | SHPR1..=SHPR3 => built(state, addr),
+        SYST_CSR | SYST_RVR | ICSR | SHPR1..=SHPR3 | CPACR | FPCCR..=FPDSCR => built(state, addr),
         _ if [ISER, ISPR, IPR].iter().any(|r| r.contains(&addr)) => built(state, addr),
         _ if IABR.contains(&addr) => state.interrupts.active((addr - IABR.start()) / 4),
         SHCSR => shcsr(state),

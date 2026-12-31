@@ -1,8 +1,9 @@
-# The labelled statements of the sections of DDI0553 rB.z that the interrupts milestone builds, a line each:
+# The labelled statements of the sections of DDI0553 rB.z that the interrupts and the FP context build, a line each:
 #   <section>|<label>|<disposition>|<cases>|<tests>|<text>
-# The dispositions: `cases`, the board's programs show it; `test <feature>`, the author of that feature shows what no
-# program can record, and adds its tests' names; `exceptions`, the exceptions milestone's tests show it; `definition`,
-# nothing to observe; `not-built`, with the decision. The tests are functions of crates/sim-arch-armv8m/tests/exceptions,
+# The dispositions: `cases`, the board's programs show it; `test <feature>`, the author of that feature of the interrupts
+# milestone, or of the floating-point milestone (`fp`), shows what no program can record, and adds its tests' names;
+# `exceptions`, the exceptions milestone's tests show it; `definition`, nothing to observe; `not-built`, with the
+# decision. The tests are functions of crates/sim-arch-armv8m/tests/exceptions, and `reset` and `system` of its tests/unit,
 # <file>::<name>, until a feature names its own. tools/vectors/rules.py holds the labels against the manual, and the
 # tests of crates/sim-vectors hold the rest.
 B2.1|IHCYL|definition|||the instructions that may suspend execution; what each does stands at RDCMH and RHRMJ
@@ -61,6 +62,91 @@ B3.18|RNJVF|not-built|||the Security Extension
 B3.18|RQLHB|test 3a|sweep-scb/shpr3-unprivileged, sweep-nvic/nvic_iser0-misaligned-thread|asynchronous::an_exception_pended_between_two_runs_is_taken_before_the_next_instruction, asynchronous::an_exception_pended_in_a_handler_of_lower_priority_preempts_it|the return address of an asynchronous exception, which the M33 and sim stack differently behind a store's barriers; a fault's is the cases', an SVC's the exceptions milestone's
 B3.18|RXKDD|cases|sweep-scb/shpr3-unprivileged, sweep-scb/shpr3-misaligned-handler||
 B3.18|RHZDC|definition|||where the faults of the entry and the return are listed
+B3.19|RQDKQ|cases|fp-entry/basic||
+B3.19|RMFPR|cases|fp-entry/basic, fp-entry/lazy, fp-entry/at-once, fp-choices/behind-lazy, fp-choices/behind-at-once||the frame without the Additional state and FP context of the Security Extension
+B3.19|RPWWG|cases|fp-entry/basic, fp-entry/lazy, fp-entry/at-once||
+B3.19|RSHNX|not-built|||the Security Extension
+B3.19|RBLQS|not-built|||the Security Extension
+B3.19|ITQYR|not-built|||the Security Extension
+B3.19|RSGKY|cases|fp-access/off-in-context, fp-access/aspen-off, fp-access/fpca-by-msr, fp-entry/basic, fp-entry/lazy, fp-entry/at-once, fp-entry/handler, fp-lazy/none, fp-lazy/preempted, fp-chain/nested, fp-switch/both, fp-switch/one, fp-switch/at-once, fp-choices/entry-over-at-once||
+B3.19|RNXDF|not-built|||the Security Extension
+B3.19|RVNSK|definition|||a permission; the simulator stops at the first fault of a stacking store, and after STKOF it skips CP10's check too, as the board does (fp-entry/refused-below)
+B3.19|RWCHZ|cases|fp-entry/refused||
+B3.19|RBKVD|cases|fp-entry/basic-unaligned, fp-entry/lazy-unaligned, fp-entry/at-once-unaligned||ITSTATE of the frame is the exceptions milestone's
+B3.19|RPBVF|cases|fp-entry/basic-unaligned, fp-entry/lazy-unaligned, fp-entry/at-once-unaligned||
+B3.19|RZWQX|cases|fp-access/unprivileged, fp-access/new-context, fp-entry/lazy, fp-entry/at-once, fp-entry/at-once-privileged, fp-chain/basic||
+B3.19|IZBMH|not-built|||VLSTM is UNDEFINED without the Security Extension
+B3.19|RVBHY|test fp|fp-access/privileged, fp-access/unprivileged, fp-entry/lazy, fp-entry/lazy-unaligned, fp-entry/process, fp-entry/unprivileged, fp-entry/handler, fp-entry/primask, fp-entry/limit-lazy, fp-entry/limit-main, fp-entry/limit-handler, fp-choices/limit-inside, fp-choices/entry-over-lazy, fp-choices/narrow-fpccr|fp_frame::an_entry_records_which_faults_the_code_could_take|BFRDY, MMRDY, and UFRDY 1 need an enable of SHCSR, which isn't built, and HFRDY 0 an entry at the priority -1, which only the NMI makes; a limit inside the frame, which this rule and the pseudocode decide otherwise, is limit-inside's
+B3.19|RGHDJ|cases|fp-entry/lazy, fp-lazy/moves, fp-lazy/arithmetic, fp-lazy/memory, fp-lazy/condition, fp-lazy/stored, fp-lazy/below-limit, fp-lazy/preempted, fp-return/basic-held, fp-chain/nested, fp-switch/both, fp-switch/at-once, fp-choices/undefined, fp-choices/empty-list||
+B3.19|RYTQC|cases|fp-entry/lazy, fp-lazy/moves, fp-lazy/arithmetic, fp-lazy/memory, fp-lazy/stored, fp-lazy/nocp-escalated, fp-lazy/nocp-locked, fp-lazy/nocp-pended-return, fp-lazy/nocp-below-limit||the instruction runs behind the save; what the registers hold between is UNKNOWN
+B3.19|RKWNM|cases|fp-entry/refused-unprivileged, fp-entry/refused, fp-entry/refused-below, fp-chain/derived, fp-choices/refused-inside||
+B3.19|RQFWH|test fp|fp-lazy/fault-escalated, fp-lazy/fault-pended, fp-lazy/fault-pended-return, fp-lazy/disabled-pended, fp-lazy/nocp-escalated, fp-lazy/nocp-pended-return, fp-choices/bfrdy-alone, fp-choices/ufrdy-alone, fp-choices/bfrdy-masked|lazy::a_fault_that_preempts_is_taken_now, lazy::a_disabled_fault_that_pends_waits_for_its_enable|a fault taken as a BusFault or a UsageFault, which SHCSR enables
+B3.19|RBQFC|not-built|||the Security Extension
+B3.19|RLGNS|not-built|||the Security Extension
+B3.19|RLRTP|not-built|||Armv8.1-M; the Cortex-M33 is Armv8.0-M
+B3.19|RQYYT|not-built|||the Security Extension
+B3.19|ITWPT|not-built|||the Security Extension
+B3.19|IGGMG|cases|fp-access/undefined-off||VLLDM and VLSTM, and the other words, are the FP vectors'
+B3.19|RQLGM|not-built|||Armv8.1-M; the Cortex-M33 is Armv8.0-M
+B3.19|RDKCR|not-built|||Armv8.1-M; the Cortex-M33 is Armv8.0-M
+B3.19|IHGGX|not-built|||Armv8.1-M; the Cortex-M33 is Armv8.0-M
+B3.19|RNPLD|not-built|||Armv8.1-M; the Cortex-M33 is Armv8.0-M
+B3.19|RFVTL|not-built|||the Security Extension
+B3.19|IGJGL|definition|||advice to software on the seal of a stack
+B3.19|IFKBH|not-built|||the Security Extension
+B3.19|RHGZQ|definition|||the order of the stores is left open
+B3.19|RKPYX|definition|||where the faults of the save are listed
+B3.20|RMRDS|not-built|||the Security Extension
+B3.20|RJWBK|not-built|||the Security Extension
+B3.21|RPCRT|not-built|||a core without the Main Extension; the Cortex-M33 has it
+B3.21|RNHBX|not-built|||the Security Extension
+B3.21|RJPFX|cases|fp-entry/limit-lazy, fp-entry/limit-main||
+B3.21|RXQDS|not-built|||the Security Extension
+B3.21|IKDPG|definition|||what a violation of a limit is
+B3.21|RTCXN|exceptions||system::the_stack_limits_keep_bits_31_to_3|
+B3.21|RDKSR|cases|fp-entry/limit-lazy, fp-entry/limit-main, fp-entry/limit-at-once, fp-entry/limit-handler||
+B3.21|RZLZG|cases|fp-entry/limit-lazy, fp-entry/limit-main, fp-entry/limit-at-once, fp-entry/limit-handler, fp-entry/refused-below, fp-lazy/below-limit, fp-choices/limit-inside, fp-choices/limit-inside-at-once, fp-choices/limit-basic-8, fp-choices/limit-basic-16, fp-choices/limit-basic-24, fp-choices/limit-fp-8, fp-choices/limit-words, fp-choices/refused-inside||the words at or above the limit, IMPLEMENTATION DEFINED, are limit-inside's
+B3.21|RYXCQ|definition|||a frame that wraps around the address space is IMPLEMENTATION DEFINED
+B3.21|RCCSC|not-built|||the Security Extension
+B3.21|RGGRH|cases|fp-return/below-limit||
+B3.21|RBRLT|exceptions||limits::msr_and_ldr_into_sp_do_not_check_the_limit|MSP_NS and PSP_NS are of the Security Extension
+B3.21|RHRDG|not-built|||the Security Extension
+B3.21|IJSPJ|not-built|||the Security Extension
+B3.21|IBJHX|exceptions||limits::each_form_that_writes_sp_below_its_limit_raises_stkof_with_no_access|
+B3.21|IRRDX|not-built|||CCR.STKOFHFNMIGN: CCR isn't built (specs/architecture/interrupts.md, "The parts built")
+B3.21|RXCQL|definition|||left open for an UNPREDICTABLE use of the stack pointer
+B3.21|RQFPF|exceptions||limits::each_form_that_writes_sp_below_its_limit_raises_stkof_with_no_access, limits::the_limit_is_the_active_stacks|
+B3.21|IZKSV|exceptions||limits::a_limit_raised_above_sp_faults_at_the_next_write|
+B3.21|IDSJN|cases|fp-return/below-limit||
+B3.21|IXRXD|definition|||no instruction of the simulator is interrupted and resumed
+B3.21|RQMRP|definition|||left open for a store below the limit whose base ends above it
+B3.21|RBRCX|exceptions||limits::each_form_that_writes_sp_below_its_limit_raises_stkof_with_no_access|
+B3.22|RKPSS|test fp|fp-return/loaded|main::a_return_by_ldm_or_ldr_into_the_pc_pops_the_frame, main::a_return_by_pop_writes_sp_back_before_it_pops_the_frame, main::an_exc_return_value_in_thread_mode_is_an_address_that_faults, main::mov_pc_of_an_exc_return_value_in_handler_mode_is_an_address_that_faults|the returns but BX LR's, which the rules of a program's text leave out
+B3.22|RNSRH|definition|||UNPREDICTABLE; the simulator ignores the bits (specs/hardware/cortex-m33/ref/tzen0.md, section 2)
+B3.22|RNCQN|test fp|fp-return/invpc|main::a_return_from_an_exception_that_is_not_active_takes_invpc_without_a_frame|a return from an exception that isn't active, whose bit no program clears
+B3.22|RDQLL|not-built|||the Security Extension
+B3.22|ITLXJ|not-built|||the Security Extension
+B3.22|RCDCR|cases|fp-lazy/fault-pended-return, fp-lazy/nocp-pended-return||a return from HardFault with FAULTMASK 1 needs both, which no program reaches
+B3.22|RVJKL|test fp|fp-return/refused-handler, fp-return/refused, fp-return/invpc, fp-return/unstkerr|fp_frame::a_return_that_locks_up_leaves_fpca_by_the_frame|a return's fault that locks up: it needs FAULTMASK 1 with HardFault active, which only the NMI or a debugger makes
+B3.22|RRPGL|not-built|||the Security Extension
+B3.22|ICTWL|not-built|||the Security Extension
+B3.22|RQRWD|cases|fp-lazy/none, fp-return/loaded, fp-return/loaded-fpca0, fp-return/held-fpca1, fp-return/basic-fpca1, fp-return/built, fp-return/basic-held, fp-return/held-handler, fp-chain/basic, fp-switch/one||
+B3.22|ILNPQ|definition|||advice to software on CLRONRET
+B3.22|RHTQX|cases|fp-return/refused-handler, fp-return/refused||
+B3.22|RJMGQ|not-built|||the Security Extension
+B3.22|RLMSY|not-built|||the Security Extension
+B3.22|RXLTP|not-built|||Armv8.1-M; the Cortex-M33 is Armv8.0-M
+B3.22|RQFCN|cases|fp-return/clronret, fp-return/clronret-interrupt, fp-return/clronret-unused, fp-return/clronret-loaded, fp-chain/clronret, fp-choices/clronret-off, fp-choices/clronret-held||CP10 refused, which this rule and the pseudocode decide otherwise, is clronret-off's
+B3.22|RNLHJ|cases|fp-access/privileged, fp-access/off-in-context, fp-entry/lazy, fp-entry/at-once, fp-lazy/moves, fp-lazy/arithmetic, fp-lazy/memory, fp-lazy/none, fp-return/loaded, fp-return/loaded-fpca0, fp-return/held-fpca1, fp-return/basic-fpca1, fp-return/built, fp-return/basic-held, fp-return/refused-held, fp-return/loaded-handler, fp-return/held-handler, fp-return/clronret-loaded, fp-chain/from-svcall, fp-chain/from-pendsv, fp-chain/from-systick, fp-chain/from-interrupt, fp-chain/from-hardfault, fp-chain/saved, fp-chain/nested, fp-switch/both, fp-switch/at-once||
+B3.22|RRXJC|cases|fp-return/refused-held, fp-return/loaded-handler, fp-return/refused-handler, fp-return/refused||
+B3.22|RWCSC|cases|fp-return/refused-handler, fp-return/refused, fp-return/invpc||
+B3.22|RHNNW|not-built|||the Security Extension
+B3.22|RLMNG|definition|||UNKNOWN registers after a tail chain in place of the unstacking
+B3.22|RQVKT|not-built|||SCR.SLEEPONEXIT: SCR isn't built (specs/architecture/interrupts.md, "The parts built")
+B3.22|RWCGV|cases|fp-entry/lazy-unaligned, fp-entry/at-once-unaligned, fp-entry/process, fp-return/loaded, fp-return/built||
+B3.22|IGTDP|definition|||the order of the loads is left open
+B3.22|ILTMK|not-built|||the Security Extension
+B3.22|IDQWV|cases|fp-return/unstkerr||
 B3.24|ILBGQ|definition|||the words late-arriving, original, derived, and preempted priority
 B3.24|RNMTT|exceptions||derived::a_frame_store_that_faults_takes_hard_fault_and_leaves_svcall_pending, derived::a_frame_across_the_end_of_its_memory_stacks_up_to_the_fault|
 B3.24|RMRTR|exceptions||derived::a_frame_store_that_faults_takes_hard_fault_and_leaves_svcall_pending|
@@ -84,7 +170,12 @@ B3.26|ITKLM|not-built|||the Security Extension
 B3.26|IXHFS|not-built|||the Security Extension
 B3.26|ICGZH|not-built|||the Security Extension
 B3.26|RJMHS|test 3a||asynchronous::a_tail_chain_decided_before_the_run_ended_goes_to_an_exception_of_higher_priority|an exception that arrives during a tail chain; when, cycles decide
-B3.26|RPLBN|not-built|||the Floating-point Extension (`crates/sim-arch-armv8m`, its options)
+B3.26|RPLBN|cases|fp-chain/from-svcall, fp-chain/from-pendsv, fp-chain/from-systick, fp-chain/from-interrupt, fp-chain/from-hardfault, fp-chain/saved, fp-chain/derived||
+B3.31|RGNVS|cases|fp-entry/masked-lockup, fp-entry/lockup||
+B3.31|RHPLM|cases|fp-lazy/fault-escalated, fp-lazy/fault-pended, fp-lazy/fault-pended-return, fp-lazy/disabled-pended, fp-lazy/nocp-escalated, fp-lazy/nocp-pended-return||
+B3.31|RTKCW|cases|fp-access/off||
+B3.31|RDQRR|cases|fp-access/off||
+B3.31|INHFZ|not-built|||the RAS Extension
 B3.32|IBNJG|cases|pend/clear, due/pendsv-alone-primask-thread, due/pendsv-alone-faultmask-thread, due/pendsv-alone-basepri-lower-thread, due/pendsv-alone-basepri-equal-thread, due/pendsv-alone-basepri-higher-thread, levels/system-basepri-80, levels/interrupt-basepri-10, due/interrupt-alone-faultmask-basepri-lower-handler-lower, active/mask-basepri-pendsv||
 B3.32|RFHMC|test 3a||asynchronous::a_subpriority_orders_the_pending_exceptions_and_preempts_nothing|the board's BASEPRI has no subpriority bit under PRIGROUP 0
 B3.32|RSKBJ|cases|faultmask/return, active/mask-faultmask-pendsv, active/mask-faultmask-basepri-interrupt, active/mask-primask-pendsv||
@@ -92,6 +183,28 @@ B3.32|RHRTM|not-built|||the Security Extension
 B3.32|ILSXJ|definition|||the words raw execution priority
 B3.32|IGBVL|definition|||the words requested execution priority of a Security state
 B3.32|RQZWN|cases|due/pendsv-alone-primask-thread, due/pendsv-alone-faultmask-thread||
+B3.33|IRKJB|definition|||what a lockup is
+B3.33|IFSFR|definition|||advice to implementations on a signal
+B3.33|RMBTM|cases|fp-entry/masked-lockup, fp-entry/lockup||
+B3.33|RDWKP|not-built|||every BusFault of the simulator is synchronous
+B3.33|RKTQM|definition|||what an access that faulted read or wrote is UNKNOWN
+B3.33|RHTVD|definition|||ITSTATE in lockup, where no instruction runs
+B3.33|RXQSR|definition|||how a lockup ends: a reset, the debugger, or the NMI, which isn't built
+B3.33|IXKJB|definition|||advice to systems on a lockup
+B3.33|RHJNP|definition|||DHCSR and the signal at the end of a lockup
+B3.33|RSPPN|not-built|||the debug interface and the NMI (backlog `A-debug-interface`)
+B3.33|ICRHJ|not-built|||the debug interface and the NMI (backlog `A-debug-interface`)
+B3.33|RVGMR|not-built|||the Security Extension
+B3.33|RRNKB|cases|fp-lazy/fault-locked, fp-lazy/nocp-locked||
+B3.33|RXHMT|cases|fp-entry/lockup, fp-lazy/fault-locked, fp-lazy/nocp-locked||
+B3.33|RBHVG|exceptions||reset::a_faulting_vector_read_locks_up|
+B3.33|RVKTX|not-built|||the Security Extension
+B3.33|RQSSB|not-built|||the Security Extension
+B3.33|RGJJG|not-built|||the Security Extension
+B3.33|RCTKP|exceptions||derived::a_vector_that_faults_twice_locks_up_in_hard_fault, fp_frame::an_entry_that_locks_up_ends_the_context|
+B3.33|INMRW|not-built|||the Security Extension
+B3.33|RNZCD|not-built|||the Security Extension
+B3.33|RTCJR|test fp||fp_frame::a_return_that_locks_up_leaves_fpca_by_the_frame, main::an_invpc_that_must_escalate_from_faultmask_locks_up_with_the_frame_consumed|as RVJKL: no program locks up at a return
 B3.35|RQXWD|cases|due/pendsv-alone-open-thread, interrupts/irq000||
 B3.35|RDQHW|definition|||which events are context synchronization events; each program uses an ISB
 B3.35|IQNDW|not-built|||the Security Extension
@@ -105,7 +218,7 @@ B8.2|RGLNG|not-built|||a register that isn't built is a bus fault, by the human'
 B8.2|RNDML|test 3b||registers::an_unaligned_unprivileged_form_stays_unaligned|an unprivileged access to an address of the space without a register is a BusFault with BFAR at the address: the unprivileged forms at the last bytes of the space
 B8.2|RDQQS|not-built|||STIR and CCR (specs/architecture/interrupts.md, "The parts built")
 B8.2|RNSWG|cases|frame/svc, sweep-scb/icsr-unprivileged, sweep-nvic/nvic_ipr0-unprivileged, sweep-systick/syst_cvr-unprivileged||
-B8.2|RRJHJ|cases|frame/svc, unframe/svc||
+B8.2|RRJHJ|cases|frame/svc, unframe/svc, fp-lazy/fault-escalated, fp-lazy/fault-locked, fp-lazy/fault-pended, fp-lazy/fault-pended-return, fp-lazy/disabled-pended, fp-return/unstkerr, fp-chain/derived, fp-choices/bfrdy-alone, fp-choices/bfrdy-masked||the board and sim take the BusFault
 B8.3|RCQVK|definition|||what the System Control Space is for
 B8.3|RCFPK|not-built|||the Security Extension
 B8.3|RBMLS|cases|due/pendsv-alone-open-thread, interrupts/irq000||

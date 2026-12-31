@@ -26,6 +26,7 @@ const FPCA_AT: u32 = 2;
 /// The words of `fp`.
 #[must_use]
 pub fn fp_words(fp: &Fp) -> [u32; FP_WORDS] {
+    // #[gamma::skip(literal.int_increment, reason = "the lines below write every one")]
     let mut w = [0; FP_WORDS];
     w[..32].copy_from_slice(&fp.s);
     w[32] = fp.fpscr;
@@ -36,6 +37,7 @@ pub fn fp_words(fp: &Fp) -> [u32; FP_WORDS] {
 /// The FP state of the words `w`.
 #[must_use]
 pub fn fp_of(w: &[u32; FP_WORDS]) -> Fp {
+    // #[gamma::skip(literal.int_increment, reason = "the copy writes every one")]
     let mut s = [0; 32];
     s.copy_from_slice(&w[..32]);
     Fp {

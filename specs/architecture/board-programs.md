@@ -4,7 +4,8 @@ Crates: `sim-vectors`, `sim-vectors-format`, `vectors-oracle`, `sim-model-cortex
 Read first: [testing.md](testing.md), [ISA vectors](isa-vectors.md), and
 [the programs' files](../../tests/vectors/README.md#the-programs)
 
-Real hardware tests the core's own registers, the interrupts, `SysTick`, and waking ([interrupts](interrupts.md)),
+Real hardware tests the core's own registers, the interrupts, `SysTick`, waking ([interrupts](interrupts.md)), and
+the FPU's registers with the FP context across exceptions,
 as it tests the instruction set. A case is a short program, not one instruction: it sets registers, lets exceptions
 happen, and logs what it reads, and each handler adds its mark, so the log holds the order of the events. The
 STM32U575 runs each program once, the board's outcome is the expected one, and a test of the core model replays
@@ -45,9 +46,11 @@ The files, their formats, and the commands are in [the vector files](../../tests
 - **No observation depends on cycle timing:** the board's cycles aren't the time model's
   ([capture queue](../hardware/capture-queue.md), item 2). No program logs a count that runs or the stacked return
   address of an asynchronous exception; a wait polls a flag or a count in memory.
-- **The rules of a text** are a list of the lines that a program may hold, checked over every input: the macros, a
-  few instructions that reach no memory, the built registers by their names alone, never R10, R11, or a stack
-  pointer. No fence of the MPU keeps a program from the System Control Space, so the register table is the fence.
+- **The rules of a text** are a list of the lines that a program may hold, checked over every input: the macros, a few
+  instructions that reach no memory, the built registers by their names alone, never R10, R11, or a stack pointer. An FP
+  program includes `fp.inc`, whose macros and the FP instructions are its alone; it sets of FPSCR's cumulative flags the
+  inexact one alone, since the others pend the STM32U575's own interrupt 95, the FPU's. No fence of the MPU keeps a
+  program from the System Control Space, so the register table is the fence.
 - **The line that a program raises and lowers** is TIM6's: with its update flag set once by the host, `DIER.UIE` is
   the line of interrupt 49. Not the EXTI's software trigger, whose interrupt comes one instruction late behind the
   barriers.
@@ -57,15 +60,19 @@ The files, their formats, and the commands are in [the vector files](../../tests
   debug, and reads the outcome at the end. No code of the ISA vectors' runner takes part, and there is no protocol:
   the runner's collect pends an NMI through ICSR, and its vector table is its own, both of which a program needs for
   itself. The core stays at its reset clock, and the host writes no FLASH register.
-- **Between two programs** the host scrubs the state that one could leave: the timer of the line, the active bits,
-  the registers, the fault status, and the windows. A core that a program's bug resets halts at the reset's catch.
-- **Before every record** a self-test runs four programs whose outcomes come from the manual, worked by hand.
+- **Between two programs** the host scrubs the state that one could leave: the timer of the line, the active bits, the
+  registers, the fault status, the FPU, and the windows. Of the FPU FPCCR comes first, which ends a pending save, and
+  CPACR last; the debugger writes and reads S0 to S31 with CP10 off and a save pending. A core that a program's bug
+  resets halts at the reset's catch.
+- **Before every record** a self-test runs five programs whose outcomes come from the manual, worked by hand, and reads
+  the start state back behind one that leaves the FPU in use.
 - **The core under the debugger:** `SysTick` stands still during a halt, so a program that counts wraps gives one
   outcome in every run; the halt at the end keeps `C_MASKINTS` 0, since with it at 1 VECTPENDING hides the pending
   exception [DDI0553 rB.z §D1.2.126 p.1679].
 
 ### The outcome
-The end, the registers, the bytes written to the data window, and the words of the system registers. Left out: the
+The end, the registers with S0 to S31 and FPSCR, the bytes written to the data window, and the words of the system
+registers, the FPU's among them. Left out: the
 stack window, since an asynchronous entry leaves a frame there whose return address the Cortex-M33 and sim stack
 differently, both legally; `SYST_CVR`; ISRPREEMPT of ICSR and, at an end in Thread mode, its RETTOBASE. A result
 keeps the rest of the collect too, so that a later change of an outcome's fields needs no board.
@@ -82,8 +89,12 @@ From the manual's side:
   reloads; and the changes of an exception's bits while it's active.
 - **The designed programs:** which handler runs first, preemption, the tail chain, the `EXC_RETURN` values, the
   fields of ICSR in a handler, the line's rule, and a frame at the core's own registers.
+- **The FP programs,** by hand in seven groups: who may run FP instructions, the frame of an entry, the lazy save and
+  its faults, what a return loads, tail chains and nested handlers, and a switch of two threads; and one group of what
+  the manual leaves open, whose outcome is what this board gives.
 
-A claim is what the plan says that a program shows, by the manual: its end, every word of its log, and its faults.
+A claim is what the plan says that a program shows, by the manual: its end, every word of its log, its faults, and,
+for an FP program, what the FPU holds at the end.
 `expect` fails where the board's outcome doesn't hold the claim, so a wrong program doesn't become an oracle.
 
 From sim's side, the feature that builds a block measures the regions of its code that the replay alone reaches and
@@ -91,12 +102,12 @@ names each that it doesn't with its reason, and the milestone's mutation run sho
 checking it. Neither is a check of the gate.
 
 ### The replay
-A test binary of `sim-model-cortex-m` runs each expected line through `CortexM::run_until`, on a chip of the
-programs' windows and a core with the board's options: 4 priority bits, 126 interrupts, VTOR at the code window's
-start, no FPU, halting debug enabled. It sets the start state through the core's seam (`CortexM::state_mut`), as the
-debugger does on the board, and compares the whole outcome. The line has a stand-in: one register at the address of
-`DIER` of TIM6, whose bit 0 is the line of interrupt 49. The end `sleep` is the oracle's own: asleep at its limit,
-300 ms.
+A test binary of `sim-model-cortex-m` runs each expected line through `CortexM::run_until`, on a chip of the programs'
+windows and a core with the board's options: 4 priority bits, 126 interrupts, VTOR at the code window's start, the
+single-precision FPU, halting debug enabled. It sets the start state through the core's seam (`CortexM::state_mut`), as
+the debugger does on the board, and compares the whole outcome. The line has a stand-in: one register at the address of
+`DIER` of TIM6, whose bit 0 is the line of interrupt 49. The end `sleep` is the oracle's own: asleep at its limit, 300
+ms.
 
 ## Guarantees
 - Every program of `expected/` runs in the gate with the board's whole outcome; the replay skips none by its name.
@@ -106,7 +117,12 @@ debugger does on the board, and compares the whole outcome. The line has a stand
 
 ## Limits
 - The board is one STM32U575, a NUCLEO-U575ZI-Q with `DBGMCU_IDCODE` 0x3007_6482, another than the ISA vectors'; it
-  recorded every ISA input with the same results.
+  recorded every ISA input with the same results. The FP programs ran on that of the ISA vectors, 0x2001_6482.
+- SHCSR isn't built, so no FP program shows a lazy save's fault as a BusFault or a UsageFault. No
+  program reaches a lockup at an entry or at a return, which needs the NMI, VTOR, or a debugger. Unit tests hold these.
+- The outcomes of `fp-choices` may differ on another board of the same chip, where the manual calls them UNKNOWN or
+  UNPREDICTABLE.
+- The STM32U575's interrupt 95 follows FPSCR's cumulative flags; sim has no such line, and no program sets them.
 - What the board can't record takes an author's test from the reference notes, named at its rule in `rules.txt`:
   the value of `SYST_CVR` at a read, a line that rises while the core sleeps, a new reload while the count runs,
   and a count that stops and goes on.

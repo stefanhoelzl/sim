@@ -406,6 +406,7 @@ fn fp_round_base<T: Format>(value: Real, rounding: Rounding, fpscr: &mut Fpscr) 
     let mut biased_exp = (exponent - T::MIN_EXP + 1).max(0);
     // The shift that makes the last place of the result the units of the integer mantissa, below 2^(F + 1).
     let shift = exponent.max(T::MIN_EXP) - T::F.cast_signed() - value.exp;
+    // #[gamma::skip(relational.gt_to_ge, reason = "a shift of 0 without a sticky bit gives the same by either way")]
     let (int_mant, error) = if shift > 0 {
         shift_right(sig, shift.unsigned_abs(), value.sticky)
     } else {
@@ -417,13 +418,13 @@ fn fp_round_base<T: Format>(value: Real, rounding: Rounding, fpscr: &mut Fpscr) 
     }
     let odd = int_mant & 1 == 1;
     let (round_up, overflow_to_inf) = rounding.of_magnitude(value.sign, odd, error);
-    let mut int_mant = int_mant + u128::from(round_up);
+    let int_mant = int_mant + u128::from(round_up);
     if biased_exp == 0 && int_mant == 1 << T::F {
         biased_exp = 1;
     }
     if int_mant == 1 << (T::F + 1) {
+        // The fraction is 0, shifted or not.
         biased_exp += 1;
-        int_mant >>= 1;
     }
     let (result, inexact) = if biased_exp >= T::OVERFLOW_EXP {
         T::overflow(value.sign, overflow_to_inf, fpscr)
@@ -581,12 +582,16 @@ fn rounded_sum(a: Option<Finite>, b: Option<Finite>, fpscr: &mut Fpscr) -> u32 {
 /// `a + b`, none where it is 0. The significand of the larger exponent, below 2^48, moves up by the difference of the
 /// exponents, at most 64; the other one moves down by the rest, whose bits are sticky.
 fn exact_sum(a: Finite, b: Finite) -> Option<Real> {
+    // #[gamma::skip(relational.gt_to_ge, reason = "of equal exponents either term may be the higher one")]
     let (high, low) = if b.exp > a.exp { (b, a) } else { (a, b) };
     let difference = high.exp.abs_diff(low.exp);
+    // #[gamma::skip(literal.int_decrement, reason = "a place more or less lies as far below the rounding's")]
+    // #[gamma::skip(literal.int_increment, reason = "a place more or less lies as far below the rounding's")]
     let up = difference.min(64);
     let high_sig = u128::from(high.sig.get()) << up;
     let (low_sig, error) = shift_right(low.sig.get().into(), difference - up, false);
     let sticky = error.inexact();
+    // #[gamma::skip(relational.ge_to_gt, reason = "of equal significands, which have no sticky rest, the difference is 0 either way")]
     let (sign, sig) = if high.sign == low.sign {
         (high.sign, high_sig + low_sig)
     } else if high_sig >= low_sig {
@@ -805,6 +810,8 @@ pub(crate) extern "C" fn fp_mul_then_add<const NEG_PRODUCT: bool, const NEG_ADDE
 /// sign, and 0 for each zero, a flushed subnormal among them.
 fn ordered(number: Number, op: u32) -> i64 {
     let magnitude = i64::from(op & !SIGN);
+    // #[gamma::skip(expr.increment, reason = "one more in each key keeps their order")]
+    // #[gamma::skip(expr.decrement, reason = "one less in each key keeps their order")]
     match number {
         Number::Zero { .. } => 0,
         _ if number.sign() => -magnitude,
@@ -855,6 +862,8 @@ fn fp_max_min(op1: u32, op2: u32, min: bool, fpscr: &mut Fpscr) -> u32 {
         Err(nan) => return nan,
     };
     let (key1, key2) = (ordered(a, op1), ordered(b, op2));
+    // #[gamma::skip(relational.lt_to_le, reason = "equal keys are of one value, or of two zeros, whose sign goes by both")]
+    // #[gamma::skip(relational.gt_to_ge, reason = "equal keys are of one value, or of two zeros, whose sign goes by both")]
     let first = if min { key1 < key2 } else { key1 > key2 };
     let (number, op) = if first { (a, op1) } else { (b, op2) };
     if number.is_zero() {
@@ -886,7 +895,11 @@ pub(crate) extern "C" fn fp_min_num(op1: u32, op2: u32, _: u32, fpscr: u32) -> u
 /// which no result holds.
 fn round_down(value: Finite, fbits: u32) -> (i128, Error) {
     let (sig, exp) = (u128::from(value.sig.get()), value.exp + fbits.cast_signed());
+    // #[gamma::skip(relational.ge_to_gt, reason = "a shift by 0 gives the same by either way")]
+    // #[gamma::skip(literal.int_increment, reason = "a shift by 0 gives the same by either way")]
     let (magnitude, error) = if exp >= 0 {
+        // #[gamma::skip(literal.int_decrement, reason = "a cap past every result, and within 128 bits")]
+        // #[gamma::skip(literal.int_increment, reason = "a cap past every result, and within 128 bits")]
         (sig << exp.min(100), Error::NONE)
     } else {
         shift_right(sig, exp.unsigned_abs(), false)
@@ -895,12 +908,13 @@ fn round_down(value: Finite, fbits: u32) -> (i128, Error) {
     match (value.sign, error.inexact()) {
         (false, _) => (magnitude, error),
         (true, false) => (-magnitude, error),
-        // -(m + e) is -(m + 1) + (1 - e): 1 - e is above 0.5 where e is below it, and 0.5 where e is.
+        // -(m + e) is -(m + 1) + (1 - e): 1 - e is above 0.5 where e is below it, which is `rest` alone, and 0.5 where e
+        // is.
         (true, true) => (
             -magnitude - 1,
             Error {
                 half: !(error.half && error.rest),
-                rest: !error.half || error.rest,
+                rest: error.rest,
             },
         ),
     }
@@ -943,7 +957,9 @@ fn fp_to_fixed_base(
         }
         Unpacked::Number(Number::Zero { .. }) => (0, Error::NONE),
         // Past every result.
+        // #[gamma::skip(literal.int_increment, reason = "any value past the results saturates")]
         Unpacked::Number(Number::Infinity { sign: true }) => (to.min - 1, Error::NONE),
+        // #[gamma::skip(literal.int_increment, reason = "any value past the results saturates")]
         Unpacked::Number(Number::Infinity { sign: false }) => (to.max + 1, Error::NONE),
         Unpacked::Number(Number::Nonzero(value)) => round_down(value, fbits),
     };
@@ -999,8 +1015,14 @@ fn fixed_to_fp_base(
     } else {
         bits
     };
-    NonZeroU128::new(operand.unsigned_abs()).map_or(fp_zero(false), |sig| {
+    // #[gamma::skip(call.replace_with_default, reason = "+0 is 0")]
+    // #[gamma::skip(call_result.default, reason = "+0 is 0")]
+    let zero = fp_zero(false);
+    // #[gamma::skip(fallback.map_or_to_default, reason = "+0 is 0")]
+    NonZeroU128::new(operand.unsigned_abs()).map_or(zero, |sig| {
         let value = Real {
+            // #[gamma::skip(relational.lt_to_le, reason = "the operand isn't 0 here")]
+            // #[gamma::skip(literal.int_increment, reason = "the operand isn't 0 here")]
             sign: operand < 0,
             sig,
             exp: -fbits.cast_signed(),
@@ -1059,6 +1081,7 @@ fn fp_round_int_base(op: u32, rounding: IntRounding, exact: bool, fpscr: &mut Fp
             sign: value.sign,
             sig,
             exp: 0,
+            // #[gamma::skip(literal.bool_flip, reason = "the integral value of one with a fraction is below 2^24, so no bit is shifted out, where alone the rounding reads it")]
             sticky: false,
         };
         // Exact in every mode.

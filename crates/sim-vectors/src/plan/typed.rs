@@ -275,12 +275,16 @@ impl TestValues for Target {
 }
 
 impl<const R: u32> TestValues for Single<R> {
+    // #[gamma::skip(fn_value.empty_collection, reason = "a register of the FPU is chosen by its bank; its type's values only fill the rest of a probed word, where any of them gives the same inputs")]
+    // #[gamma::skip(fn_value.one_element, reason = "a register of the FPU is chosen by its bank; its type's values only fill the rest of a probed word, where any of them gives the same inputs")]
     fn values(column: &FieldAt) -> Vec<Level> {
         column.every()
     }
 }
 
 impl<const R: u32> TestValues for Double<R> {
+    // #[gamma::skip(fn_value.empty_collection, reason = "a register of the FPU is chosen by its bank; its type's values only fill the rest of a probed word, where any of them gives the same inputs")]
+    // #[gamma::skip(fn_value.one_element, reason = "a register of the FPU is chosen by its bank; its type's values only fill the rest of a probed word, where any of them gives the same inputs")]
     fn values(column: &FieldAt) -> Vec<Level> {
         column.every()
     }
@@ -549,15 +553,10 @@ impl Field {
         )
     }
 
-    /// Whether the plan probes its values for the UNPREDICTABLE edges: a field of values on a line, not a register, a
-    /// shift, a type of values of its own, or one bit.
+    /// Whether the plan probes its values for the UNPREDICTABLE edges, of a field that names no register and is no shift's
+    /// amount: one of values on a line, not a shift, a type of values of its own, or one bit.
     pub(crate) fn is_probed(&self) -> bool {
-        !(self.is_register()
-            || self.is_fp()
-            || self.is_shift()
-            || self.is_amount()
-            || self.is_own()
-            || self.bits.len() == 1)
+        !(self.is_shift() || self.is_own() || self.bits.len() == 1)
     }
 
     /// Whether it is of `kinds`.

@@ -149,7 +149,7 @@ use sim::{AccessKind, Align, Alignment, Fault, FaultKind};
 use sim::{BlockCycles, BlockKey, BlockOut, Execution, MapReg, Moved, Translate};
 
 use crate::descriptions::{DESCRIBED, TABLES};
-use crate::exceptions::{BFARVALID, EXC_RETURN_PREFIX};
+use crate::exceptions::{BFARVALID, EXC_RETURN_PREFIX, record};
 use crate::it::ItState;
 use crate::memory_map::{self, execute_never};
 use crate::scs;
@@ -877,11 +877,17 @@ unsafe impl Translate for Armv8m {
     /// is the exception block's: a store of the frame, STKERR, or the load of the vector, VECTTBL; one at an address
     /// with the prefix 0xFF, where no instruction runs, the return block's: a load of the frame, UNSTKERR [DDI0553 rB.z
     /// §E2.1.294 p.2040-2041]; one while the lazy save runs, a store of the save block, LSPERR [§E2.1.331 p.2059]. Each
-    /// goes into `derived`, which the block, at the same key, takes by its call into Rust.
+    /// goes into `derived`, which the block, at the same key, takes by its call into Rust. But a store of a frame below
+    /// the stack limit leaves STKOF there, the one derived exception, and records STKERR alone: the simulator's choice of
+    /// `MergeExcInfo`'s two [§E2.1.303 p.2046-2047], which are one `HardFault` where neither fault is enabled.
     fn fault(&mut self, fault: Fault) {
         let state = &mut self.state;
         let raised = state.exception != u32::from(Exception::None);
         if fault.access != AccessKind::Fetch && (raised || state.pc >= EXC_RETURN_PREFIX) {
+            if state.derived == u32::from(Exception::StackOverflow) {
+                record(state, Exception::StackingError);
+                return;
+            }
             let derived = match (raised, fault.access) {
                 _ if state.exception == SAVING => Exception::LazyStackingError,
                 (true, AccessKind::Write) => Exception::StackingError,

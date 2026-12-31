@@ -104,6 +104,8 @@ pub(super) struct Fake {
     pub(super) wrong: Vec<String>,
     /// A halt request that doesn't halt a running core.
     pub(super) no_halt: bool,
+    /// Whether `DCRSR` never writes S0 to S31 and FPSCR.
+    pub(super) singles_stuck: bool,
     /// The accesses so far, the one that fails, and the address where it did.
     pub(super) ops: usize,
     pub(super) fail_at: usize,
@@ -202,6 +204,7 @@ impl Fake {
             writes: Vec::new(),
             wrong: Vec::new(),
             no_halt: false,
+            singles_stuck: false,
             ops: 0,
             fail_at: 0,
             failed: None,
@@ -278,7 +281,14 @@ impl Fake {
             }
             self.core.dcrdr = self.core.regs.get(&sel).copied().unwrap_or(0);
         } else {
-            self.core.regs.insert(sel, self.core.dcrdr);
+            let single = matches!(sel, 0x21 | 0x40..=0x5F);
+            if !(single && self.singles_stuck) {
+                self.core.regs.insert(sel, self.core.dcrdr);
+            }
+            // The main stack pointer is R13 of a core in Thread mode with CONTROL.SPSEL 0, as every start state has it.
+            if sel == 0x11 {
+                self.core.regs.insert(13, self.core.dcrdr);
+            }
         }
     }
 
@@ -291,6 +301,8 @@ impl Fake {
             for n in 0..4 {
                 self.core.set(0xE000_E300 + 4 * n, 0);
             }
+            // VECTACTIVE and RETTOBASE show the active exceptions [DDI0553 rB.z §D1.2.126 p.1678-1679].
+            self.core.set(ICSR, self.core.word(ICSR) & !0x9FF);
             let pended = self.core.word(SHCSR) & 0x8000;
             self.core.set(SHCSR, pended);
         } else {

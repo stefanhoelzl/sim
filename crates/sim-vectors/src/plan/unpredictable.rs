@@ -389,6 +389,9 @@ impl Plan {
         let flipped = |insn: Insn| self.insn(insn.word() ^ mask);
         let found_here = |insn: Insn| {
             let insn = flipped(insn);
+            // #[gamma::skip(logical.and_remove_left, reason = "a flipped should-be bit makes no word another encoding's or another extension's")]
+            // #[gamma::skip(logical.and_remove_right, reason = "a flipped should-be bit makes no word another encoding's or another extension's")]
+            // #[gamma::skip(logical.and_to_or, reason = "a flipped should-be bit makes no word another encoding's or another extension's")]
             self.set.found(insn) == Some(self.at) && !foreign(insn)
         };
         let pins = vec![None; self.counts.len()];

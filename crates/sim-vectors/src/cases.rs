@@ -65,6 +65,7 @@ impl Class {
 
     /// The class of `slug`.
     pub(crate) fn find(slug: &str) -> Option<Self> {
+        // #[gamma::skip(collection.reverse_array, reason = "a slug is one class's")]
         let all = [Set::Core, Set::Fpu].map(Self::of);
         all.into_iter().flatten().find(|c| c.slug() == slug)
     }
@@ -151,6 +152,11 @@ pub(crate) const PLACES: [Position; 3] = [
 /// Whether `insn`, which stands outside an IT block, needs a pc that is a multiple of 4: UNPREDICTABLE at the pc plus 2
 /// (LDRD (literal)).
 pub(crate) fn needs_aligned_pc(insn: Insn) -> bool {
+    // #[gamma::skip(arith.add_to_sub, reason = "any pc that is no multiple of 4 gives the same")]
+    // #[gamma::skip(literal.int_decrement, reason = "any pc that is no multiple of 4 gives the same")]
+    // #[gamma::skip(literal.int_increment, reason = "any pc that is no multiple of 4 gives the same")]
+    // #[gamma::skip(call.replace_with_default, reason = "ITSTATE outside an IT block is 0")]
+    // #[gamma::skip(call_result.default, reason = "ITSTATE outside an IT block is 0")]
     let verdict = Set::Core.verdict(insn, layout::CODE + 2, itstate(Position::Outside));
     matches!(verdict, Verdict::Unpredictable(_))
 }
@@ -336,18 +342,13 @@ pub(crate) fn undefined_fp(described: bool) -> Vec<Insn> {
         ]
     };
     let single = |insn: &Insn| Insn::from_word(insn.word() & !(1 << 8), true);
-    let of_an_encoding = |insn: &Insn| {
-        Set::Fpu.found(*insn).is_some()
-            || Set::Fpu.found(single(insn)).is_some()
-            || *insn == Insn::from_word(first[1], true)
-    };
+    let of_an_encoding = |insn: &Insn| Set::Fpu.found(single(insn)).is_some();
     let free = |insn: &Insn| {
         let verdict = Set::Fpu.verdict_at(*insn, Position::Outside);
         verdict == Verdict::Undefined && of_an_encoding(insn) == described
     };
     let mut out: Vec<Insn> = first.iter().map(|&w| Insn::from_word(w, true)).collect();
-    let covering = covering(&FP_WIDE, fp_word, free);
-    out.extend(covering.into_iter().filter(|w| !first.contains(&w.word())));
+    out.extend(covering(&FP_WIDE, fp_word, free));
     if described {
         out.extend(DOUBLES.map(|w| Insn::from_word(w, true)));
     }
@@ -365,9 +366,9 @@ fn fp_word(row: &[usize]) -> Insn {
     let kind = row[0] % 3 + 16 * (row[0] / 3);
     let values = [kind, row[1], row[2], 5 * row[3], row[4], row[5], 5 * row[6]];
     let fields = values.into_iter().zip([24, 20, 16, 12, 8, 4, 0]);
-    let word = fields.fold(0xEC00_0A00, |w, (v, at)| {
-        w + (u32::try_from(v).unwrap_or(0) << at)
-    });
+    // #[gamma::skip(literal.int_increment, reason = "each value fits a word")]
+    let bits = |v: usize| u32::try_from(v).unwrap_or(0);
+    let word = fields.fold(0xEC00_0A00, |w, (v, at)| w + (bits(v) << at));
     Insn::from_word(word, true)
 }
 

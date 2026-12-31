@@ -282,6 +282,7 @@ const fn enabled(state: &Armv8mState, exception: u32) -> bool {
 /// priority, with its subpriority bit, above the execution priority.
 pub(crate) fn could_take(state: &Armv8mState) -> impl Fn(u32) -> bool {
     let execution = execution_priority(state, state.primask);
+    // #[gamma::skip(literal.bool_flip, reason = "the execution priority has no subpriority bit, so a priority is above it with its own bit and without")]
     move |n| enabled(state, n) && execution > exception_priority(state, n, false)
 }
 
@@ -449,11 +450,11 @@ pub(crate) extern "C" fn exception_return(state: &mut Armv8mState, exc_return: u
         state.ret = exc_return;
         // The tail chain ends the returning handler's FP context.
         state.fp.check_again();
+        // #[gamma::skip(expr.increment, reason = "bit 0 of the value, a block's address, is 0, so one more changes it alone")]
         let ftype = state.fp.fpu().unit().frame(exc_return).ftype();
-        state.lr = (exc_return & !(FTYPE | 0b101))
-            | EXC_RETURN_PREFIX
-            | ftype
-            | (state.control & SPSEL) << 1;
+        // The value has the prefix; its SPSEL is CONTROL.SPSEL by now; and its ES, bit 0 of a block's address, is 0. An
+        // FPU's `FType` is its own.
+        state.lr = exc_return | ftype;
     }
 }
 
@@ -474,6 +475,7 @@ fn return_fault(state: &mut Armv8mState, exc_return: u32, fault: Exception) -> b
         return false;
     }
     let thread = exc_return & MODE != 0;
+    // #[gamma::skip(expr.increment, reason = "bit 0 of the value, a block's address, is 0, so one more changes it alone")]
     let frame = state.fp.fpu().unit().frame(exc_return);
     // ConsumeExcStackFrame(excReturn, '0') [DDI0553 rB.z §E2.1.62 p.1947]: the frame's stack, the process stack for
     // Thread mode with CONTROL.SPSEL 1; in Handler mode the state's `sp` is the main stack.
@@ -492,11 +494,12 @@ fn return_fault(state: &mut Armv8mState, exc_return: u32, fault: Exception) -> b
 
 /// `TakePreserveFPException` [DDI0553 rB.z §E2.1.401 p.2079-2080] of the lazy save's fault in `derived`, LSPERR or
 /// NOCP, after which the save is over. The fault escalates where FPCCR says that the context's code couldn't take it.
-/// It is taken now where it is enabled and preempts, the exception due in `exception`, LSPACT still 1; else the core
-/// locks up where that code couldn't take `HardFault` either, its address in `ret`, where the save block leaves to;
-/// else the fault pends, enabled or not, LSPACT is 0, and the instruction at `ret` runs. A *RDY bit 1 with HFRDY 0,
-/// which is UNPREDICTABLE (lines 15-19), counts as each bit says alone, the simulator's choice. The save block's code
-/// calls it, with an argument it has no use for.
+/// It is taken now where it is enabled and preempts, LSPACT still 1: it pends, and the engine, which asks behind the
+/// save block, enters it or another one of a higher priority ([`due`]); else the core locks up where that code couldn't
+/// take `HardFault` either, its address in `ret`, where the save block leaves to; else the fault pends, enabled or not,
+/// LSPACT is 0, and the instruction at `ret` runs. A *RDY bit 1 with HFRDY 0, which is UNPREDICTABLE (lines 15-19),
+/// counts as 0, as on the board (`FpState::was_ready`). The save block's code calls it, with an argument it has no use
+/// for.
 pub(crate) extern "C" fn take_preserve_fp_exception(state: &mut Armv8mState, _: u32) {
     let cause = cause_in(state.derived);
     (state.derived, state.exception) = (Exception::None.into(), Exception::None.into());
@@ -512,6 +515,7 @@ pub(crate) extern "C" fn take_preserve_fp_exception(state: &mut Armv8mState, _: 
         HARD_FAULT
     };
     let preempts = enabled(state, fault)
+        // #[gamma::skip(literal.bool_flip, reason = "the execution priority has no subpriority bit, so a priority is above it with its own bit and without")]
         && exception_priority(state, fault, true) < execution_priority(state, state.primask);
     if !preempts && !state.fp.was_ready(HARD_FAULT) {
         lockup(state);
@@ -521,13 +525,11 @@ pub(crate) extern "C" fn take_preserve_fp_exception(state: &mut Armv8mState, _: 
     let info = ExcInfo {
         fault,
         orig_fault,
+        // #[gamma::skip(literal.bool_flip, reason = "`pend` doesn't read it")]
         lockup: false,
     };
     pend(state, info);
-    if preempts {
-        // The exception due may be another one, of a higher priority.
-        enter(state, TAKING);
-    } else {
+    if !preempts {
         state.fp.saved();
     }
 }

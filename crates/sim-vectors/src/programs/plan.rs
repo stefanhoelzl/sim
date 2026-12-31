@@ -2,18 +2,18 @@
 //!
 //! A claim comes from the manual at the citations of its statements, never from a run on the board.
 
-use super::case::WRITTEN;
-use super::claim::{
-    Claim,
-    Word::{self, InHandler, InThread, Is},
-};
+use std::borrow::Cow;
+
+use super::case::{Claimed, WRITTEN};
+use super::claim::Word::{self, InHandler, InThread, Is};
+use super::fp;
 use crate::format::programs::{
     End,
     Need::{self, Line, Nvic, Scb, Sleep, Systick},
 };
 
 /// A program of `inputs/<group>/<name>.s`.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Program {
     /// Its group.
     pub(crate) group: &'static str,
@@ -23,26 +23,20 @@ pub(crate) struct Program {
     pub(crate) needs: &'static [Need],
     /// Whether it moves a stack out of the stack window, which `inputs` refuses of any other.
     pub(crate) leaves_stack: bool,
-    /// Its claim; none where the manual leaves the outcome open.
-    pub(crate) claim: Option<Claim<'static>>,
+    /// Its claim; open where the manual leaves the outcome so.
+    pub(crate) claim: Claimed,
     /// The labels of the manual's statements that it shows [DDI0553 rB.z].
     pub(crate) shows: &'static [&'static str],
 }
 
 /// The claim of a program that ends at BKPT 0 with `log`.
-const fn claim(log: &'static [Word]) -> Claim<'static> {
-    Claim {
-        end: End::Bkpt(0),
-        log,
-    }
+const fn claim(log: &'static [Word]) -> Claimed {
+    Claimed::Log(End::Bkpt(0), Cow::Borrowed(log), None)
 }
 
 /// The claim of a program that ends asleep with `log`.
-const fn asleep(log: &'static [Word]) -> Claim<'static> {
-    Claim {
-        end: End::Sleep,
-        log,
-    }
+const fn asleep(log: &'static [Word]) -> Claimed {
+    Claimed::Log(End::Sleep, Cow::Borrowed(log), None)
 }
 
 /// `ICSR`'s fields [DDI0553 rB.z §D1.2.126 p.1676-1679].
@@ -83,18 +77,18 @@ const CLKSOURCE: u32 = 1 << 2;
 const COUNTFLAG: u32 = 1 << 16;
 
 /// The designed programs, group by group.
-pub(crate) const PROGRAMS: [Program; 29] = [
+pub(crate) static PROGRAMS: [Program; 29] = [
     Program {
         group: "pend",
         name: "clear",
         needs: &[Scb],
         leaves_stack: false,
-        claim: Some(claim(&[
+        claim: claim(&[
             InThread(PENDSVSET | PENDSTSET | pending(PENDSV)),
             InThread(PENDSTSET | pending(SYSTICK)),
             InThread(0),
             Is(1),
-        ])),
+        ]),
         shows: &["ITRJJ", "IBNJG", "RKFRF"],
     },
     Program {
@@ -102,7 +96,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "pendsv",
         needs: &[Scb],
         leaves_stack: false,
-        claim: Some(claim(&[
+        claim: claim(&[
             Is(1),
             Is(0x14),
             InHandler(RETTOBASE | PENDSV),
@@ -116,7 +110,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
             Is(0x1323_3343),
             Is(1 << 24),
             Is(2),
-        ])),
+        ]),
         shows: &["RKLWH", "IGHGW", "RWYWW"],
     },
     Program {
@@ -124,7 +118,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "pendsv-process",
         needs: &[Scb],
         leaves_stack: false,
-        claim: Some(claim(&[
+        claim: claim(&[
             Is(1),
             Is(0x14),
             InHandler(RETTOBASE | PENDSV),
@@ -138,7 +132,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
             // T, and SPREALIGN [DDI0553 rB.z §D1.2.221 p.1818].
             Is(1 << 24 | 1 << 9),
             Is(2),
-        ])),
+        ]),
         shows: &["RKLWH", "RWYWW"],
     },
     Program {
@@ -146,13 +140,13 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "systick",
         needs: &[Scb],
         leaves_stack: false,
-        claim: Some(claim(&[
+        claim: claim(&[
             Is(1),
             Is(0x15),
             InHandler(RETTOBASE | SYSTICK),
             FROM_MAIN,
             Is(2),
-        ])),
+        ]),
         shows: &["RKLWH"],
     },
     Program {
@@ -160,7 +154,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "equal",
         needs: &[Scb, Nvic],
         leaves_stack: false,
-        claim: Some(claim(&[
+        claim: claim(&[
             Is(1),
             Is(0x1C),
             Is(0x1C1),
@@ -170,7 +164,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
             Is(0x1D),
             InHandler(RETTOBASE | IRQ13),
             Is(2),
-        ])),
+        ]),
         shows: &["RRKCQ", "RCQRV"],
     },
     Program {
@@ -178,7 +172,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "higher",
         needs: &[Scb, Nvic],
         leaves_stack: false,
-        claim: Some(claim(&[
+        claim: claim(&[
             Is(1),
             Is(0x1C),
             InHandler(RETTOBASE | IRQ12),
@@ -195,7 +189,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
             FROM_MAIN,
             ONE_FRAME,
             Is(2),
-        ])),
+        ]),
         shows: &["RRKCQ", "RFKXX", "RVLDB", "INCDS"],
     },
     Program {
@@ -203,7 +197,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "priority-number",
         needs: &[Scb, Nvic],
         leaves_stack: false,
-        claim: Some(claim(&[
+        claim: claim(&[
             InThread(PENDSVSET | PENDSTSET | ISRPENDING | pending(IRQ11)),
             Is(1),
             Is(0x1B),
@@ -219,7 +213,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
             InHandler(RETTOBASE | SYSTICK),
             ONE_FRAME,
             Is(2),
-        ])),
+        ]),
         shows: &["RCQRV", "RFKXX"],
     },
     Program {
@@ -227,15 +221,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "clear",
         needs: &[Nvic],
         leaves_stack: false,
-        claim: Some(claim(&[
-            Is(BIT11),
-            Is(0),
-            Is(1),
-            Is(BIT11),
-            Is(0),
-            Is(2),
-            Is(BIT11),
-        ])),
+        claim: claim(&[Is(BIT11), Is(0), Is(1), Is(BIT11), Is(0), Is(2), Is(BIT11)]),
         shows: &["RCCVJ", "RXNQW", "IBLWR"],
     },
     Program {
@@ -243,7 +229,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "waits",
         needs: &[Scb, Nvic],
         leaves_stack: false,
-        claim: Some(claim(&[
+        claim: claim(&[
             Is(1),
             Is(2),
             Is(BIT11),
@@ -254,7 +240,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
             Is(3),
             Is(0),
             Is(BIT11),
-        ])),
+        ]),
         shows: &["RCCVJ", "RXNQW", "IBLWR"],
     },
     Program {
@@ -262,7 +248,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "active",
         needs: &[Nvic, Line],
         leaves_stack: false,
-        claim: Some(claim(&[
+        claim: claim(&[
             Is(1),
             Is(0x31),
             Is(1),
@@ -274,7 +260,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
             Is(2),
             Is(2),
             Is(0),
-        ])),
+        ]),
         shows: &["RGYCN", "IWTFS", "ICTFJ"],
     },
     Program {
@@ -282,7 +268,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "disabled",
         needs: &[Nvic, Line],
         leaves_stack: false,
-        claim: Some(claim(&[
+        claim: claim(&[
             Is(0x10),
             Is(0),
             Is(0x11),
@@ -295,7 +281,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
             Is(0),
             Is(0x15),
             Is(BIT49),
-        ])),
+        ]),
         shows: &["RGYCN", "IBLWR"],
     },
     Program {
@@ -303,7 +289,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "held",
         needs: &[Nvic, Line],
         leaves_stack: false,
-        claim: Some(claim(&[
+        claim: claim(&[
             Is(1),
             Is(0x31),
             Is(1),
@@ -313,7 +299,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
             Is(0),
             Is(2),
             Is(0),
-        ])),
+        ]),
         shows: &["RGYCN", "IWTFS"],
     },
     Program {
@@ -321,7 +307,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "level",
         needs: &[Scb, Nvic, Line],
         leaves_stack: false,
-        claim: Some(claim(&[
+        claim: claim(&[
             Is(1),
             Is(0x31),
             Is(0),
@@ -330,7 +316,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
             Is(0),
             Is(2),
             Is(0),
-        ])),
+        ]),
         shows: &["RGYCN", "IWTFS"],
     },
     Program {
@@ -338,7 +324,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "pulse",
         needs: &[Nvic, Line],
         leaves_stack: false,
-        claim: Some(claim(&[
+        claim: claim(&[
             Is(1),
             Is(0x31),
             Is(1),
@@ -350,7 +336,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
             Is(0),
             Is(2),
             Is(0),
-        ])),
+        ]),
         shows: &["RGYCN", "IWTFS", "ICTFJ"],
     },
     Program {
@@ -358,7 +344,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "asleep",
         needs: &[Sleep],
         leaves_stack: false,
-        claim: Some(asleep(&[Is(1)])),
+        claim: asleep(&[Is(1)]),
         shows: &["RHRMJ"],
     },
     Program {
@@ -366,7 +352,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "masked",
         needs: &[Scb, Sleep],
         leaves_stack: false,
-        claim: Some(claim(&[Is(1), Is(2), Is(0x14), Is(3)])),
+        claim: claim(&[Is(1), Is(2), Is(0x14), Is(3)]),
         shows: &["RHRMJ"],
     },
     Program {
@@ -374,7 +360,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "systick",
         needs: &[Scb, Systick, Sleep],
         leaves_stack: false,
-        claim: Some(claim(&[Is(1), Is(0x15), Is(2)])),
+        claim: claim(&[Is(1), Is(0x15), Is(2)]),
         shows: &["RHRMJ", "IVDJQ"],
     },
     Program {
@@ -382,7 +368,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "event",
         needs: &[Sleep],
         leaves_stack: false,
-        claim: Some(claim(&[Is(1), Is(2)])),
+        claim: claim(&[Is(1), Is(2)]),
         shows: &["RHDXV"],
     },
     Program {
@@ -390,7 +376,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "masked",
         needs: &[Scb, Sleep],
         leaves_stack: false,
-        claim: Some(asleep(&[Is(1)])),
+        claim: asleep(&[Is(1)]),
         shows: &["RHDXV", "RNNDK"],
     },
     Program {
@@ -398,7 +384,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "systick",
         needs: &[Scb, Systick, Sleep],
         leaves_stack: false,
-        claim: Some(claim(&[Is(1), Is(0x15), Is(2)])),
+        claim: claim(&[Is(1), Is(0x15), Is(2)]),
         shows: &["RNNDK"],
     },
     Program {
@@ -406,7 +392,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "entry-return",
         needs: &[Scb, Sleep],
         leaves_stack: false,
-        claim: Some(claim(&[Is(1), Is(0x14), Is(0x141), Is(2)])),
+        claim: claim(&[Is(1), Is(0x14), Is(0x141), Is(2)]),
         shows: &["RBPBR", "RHDXV"],
     },
     Program {
@@ -414,12 +400,12 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "countflag",
         needs: &[Scb, Systick],
         leaves_stack: false,
-        claim: Some(claim(&[
+        claim: claim(&[
             Is(10),
             Is(COUNTFLAG | CLKSOURCE | ENABLE),
             Is(CLKSOURCE | ENABLE),
             InThread(0),
-        ])),
+        ]),
         shows: &["IVHDT"],
     },
     Program {
@@ -427,7 +413,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "cvr-clears",
         needs: &[Scb, Systick],
         leaves_stack: false,
-        claim: Some(claim(&[Is(CLKSOURCE), Is(0)])),
+        claim: claim(&[Is(CLKSOURCE), Is(0)]),
         shows: &["IVHDT"],
     },
     Program {
@@ -435,7 +421,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "exceptions",
         needs: &[Scb, Systick],
         leaves_stack: false,
-        claim: Some(claim(&[Is(10), Is(COUNTFLAG | CLKSOURCE), Is(CLKSOURCE)])),
+        claim: claim(&[Is(10), Is(COUNTFLAG | CLKSOURCE), Is(CLKSOURCE)]),
         shows: &["IVHDT", "IVDJQ"],
     },
     Program {
@@ -443,7 +429,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "from-zero",
         needs: &[Scb, Systick],
         leaves_stack: false,
-        claim: Some(claim(&[Is(0), Is(CLKSOURCE | TICKINT | ENABLE), Is(0)])),
+        claim: claim(&[Is(0), Is(CLKSOURCE | TICKINT | ENABLE), Is(0)]),
         shows: &["RTLGK"],
     },
     Program {
@@ -451,7 +437,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "running",
         needs: &[Scb, Systick],
         leaves_stack: false,
-        claim: Some(claim(&[
+        claim: claim(&[
             Is(0x15),
             Is(1),
             Is(COUNTFLAG | CLKSOURCE | TICKINT | ENABLE),
@@ -459,7 +445,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
             Is(CLKSOURCE | TICKINT | ENABLE),
             Is(0),
             Is(1),
-        ])),
+        ]),
         shows: &["RTLGK", "IVHDT", "IVDJQ"],
     },
     Program {
@@ -467,12 +453,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "running",
         needs: &[Scb, Systick],
         leaves_stack: false,
-        claim: Some(claim(&[
-            Is(1),
-            InThread(0),
-            Is(CLKSOURCE | TICKINT | ENABLE),
-            Is(2),
-        ])),
+        claim: claim(&[Is(1), InThread(0), Is(CLKSOURCE | TICKINT | ENABLE), Is(2)]),
         shows: &["RTTFT"],
     },
     Program {
@@ -480,7 +461,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "return",
         needs: &[Scb],
         leaves_stack: false,
-        claim: Some(claim(&[
+        claim: claim(&[
             Is(1),
             Is(0x14),
             Is(1),
@@ -489,7 +470,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
             Is(0),
             Is(2),
             Is(0),
-        ])),
+        ]),
         shows: &["RSKBJ"],
     },
     Program {
@@ -497,26 +478,26 @@ pub(crate) const PROGRAMS: [Program; 29] = [
         name: "svc",
         needs: &[Nvic],
         leaves_stack: true,
-        claim: None,
+        claim: Claimed::Open,
         shows: &["RRJHJ", "RNSWG"],
     },
 ];
 
 /// The program that a return from the System Control Space needs, whose outcome goes to the human before a replay
 /// follows it, as `frame/svc`'s.
-pub(crate) const OPEN: [Program; 1] = [Program {
+pub(crate) static OPEN: [Program; 1] = [Program {
     group: "unframe",
     name: "svc",
     needs: &[Nvic],
     leaves_stack: true,
-    claim: None,
+    claim: Claimed::Open,
     shows: &["RRJHJ"],
 }];
 
-/// The groups, in the programs' order: those by hand, then those that the plan writes.
+/// The groups, in the programs' order: those by hand, then those that the plan writes, then the FPU's by hand.
 pub(crate) fn groups() -> Vec<&'static str> {
     let hand = PROGRAMS.iter().chain(&OPEN).map(|p| p.group);
-    let mut groups: Vec<&str> = hand.chain(WRITTEN).collect();
+    let mut groups: Vec<&str> = hand.chain(WRITTEN).chain(fp::GROUPS).collect();
     groups.dedup();
     groups
 }

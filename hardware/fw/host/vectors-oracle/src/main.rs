@@ -10,7 +10,7 @@ mod adapter;
 use sim_vectors_format::{InputFile, ResultFile};
 use std::path::{Path, PathBuf};
 
-use sim_vectors_format::programs::{ResultFile as ProgramResults, hash, with_accesses};
+use sim_vectors_format::programs::{ResultFile as ProgramResults, hash, with_shared};
 use vectors_oracle::programs::{Group, How, Program, Programs, selftest_names, session};
 use vectors_oracle::{Board, Error, Image, Request, Since, classes_of, selftest, selftest_fp};
 
@@ -223,7 +223,7 @@ fn group(o: &ProgramOpts, name: &str) -> Result<Group, String> {
     ];
     let program = |case: String| {
         let source = bytes(&dir.join(format!("{case}.s")))?;
-        let source = with_accesses(source, || bytes(&o.root.join("accesses.inc")))?;
+        let source = with_shared(source, |name| bytes(&o.root.join(name)))?;
         Ok(Program {
             hash: hash(&source, &shared[0], &shared[1]),
             image: bytes(&o.images.join(name).join(format!("{case}.bin")))?,

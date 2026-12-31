@@ -1,0 +1,84 @@
+@ FPCCR: word stores and loads of ASPEN, LSPEN, CLRONRET, UFRDY, SPLIMVIOL, MONRDY, BFRDY, MMRDY, HFRDY, THREAD, USER, LSPACT.
+@ Written by ./x vectors programs inputs.
+    .include "fp.inc"
+    PROGRAM
+    cpsid i
+    WRITE str.w, FPCCR, 0, 0x0
+    WRITE str.w, FPCCR, 0, 0xFFFFFFFF
+    LOGREG FPCCR
+    WRITE str.w, FPCCR, 0, 0xD000077B
+    WRITE str.w, FPCCR, 0, 0x0
+    LOGREG FPCCR
+    WRITE str.w, FPCCR, 0, 0x0
+    WRITE str.w, FPCCR, 0, 0x80000000
+    LOGREG FPCCR
+    WRITE str.w, FPCCR, 0, 0xD000077B
+    WRITE str.w, FPCCR, 0, 0x5000077B
+    LOGREG FPCCR
+    WRITE str.w, FPCCR, 0, 0x0
+    WRITE str.w, FPCCR, 0, 0x40000000
+    LOGREG FPCCR
+    WRITE str.w, FPCCR, 0, 0xD000077B
+    WRITE str.w, FPCCR, 0, 0x9000077B
+    LOGREG FPCCR
+    WRITE str.w, FPCCR, 0, 0x0
+    WRITE str.w, FPCCR, 0, 0x10000000
+    LOGREG FPCCR
+    WRITE str.w, FPCCR, 0, 0xD000077B
+    WRITE str.w, FPCCR, 0, 0xC000077B
+    LOGREG FPCCR
+    WRITE str.w, FPCCR, 0, 0x0
+    WRITE str.w, FPCCR, 0, 0x400
+    LOGREG FPCCR
+    WRITE str.w, FPCCR, 0, 0xD000077B
+    WRITE str.w, FPCCR, 0, 0xD000037B
+    LOGREG FPCCR
+    WRITE str.w, FPCCR, 0, 0x0
+    WRITE str.w, FPCCR, 0, 0x200
+    LOGREG FPCCR
+    WRITE str.w, FPCCR, 0, 0xD000077B
+    WRITE str.w, FPCCR, 0, 0xD000057B
+    LOGREG FPCCR
+    WRITE str.w, FPCCR, 0, 0x0
+    WRITE str.w, FPCCR, 0, 0x100
+    LOGREG FPCCR
+    WRITE str.w, FPCCR, 0, 0xD000077B
+    WRITE str.w, FPCCR, 0, 0xD000067B
+    LOGREG FPCCR
+    WRITE str.w, FPCCR, 0, 0x0
+    WRITE str.w, FPCCR, 0, 0x40
+    LOGREG FPCCR
+    WRITE str.w, FPCCR, 0, 0xD000077B
+    WRITE str.w, FPCCR, 0, 0xD000073B
+    LOGREG FPCCR
+    WRITE str.w, FPCCR, 0, 0x0
+    WRITE str.w, FPCCR, 0, 0x20
+    LOGREG FPCCR
+    WRITE str.w, FPCCR, 0, 0xD000077B
+    WRITE str.w, FPCCR, 0, 0xD000075B
+    LOGREG FPCCR
+    WRITE str.w, FPCCR, 0, 0x0
+    WRITE str.w, FPCCR, 0, 0x10
+    LOGREG FPCCR
+    WRITE str.w, FPCCR, 0, 0xD000077B
+    WRITE str.w, FPCCR, 0, 0xD000076B
+    LOGREG FPCCR
+    WRITE str.w, FPCCR, 0, 0x0
+    WRITE str.w, FPCCR, 0, 0x8
+    LOGREG FPCCR
+    WRITE str.w, FPCCR, 0, 0xD000077B
+    WRITE str.w, FPCCR, 0, 0xD0000773
+    LOGREG FPCCR
+    WRITE str.w, FPCCR, 0, 0x0
+    WRITE str.w, FPCCR, 0, 0x2
+    LOGREG FPCCR
+    WRITE str.w, FPCCR, 0, 0xD000077B
+    WRITE str.w, FPCCR, 0, 0xD0000779
+    LOGREG FPCCR
+    WRITE str.w, FPCCR, 0, 0x0
+    WRITE str.w, FPCCR, 0, 0x1
+    LOGREG FPCCR
+    WRITE str.w, FPCCR, 0, 0xD000077B
+    WRITE str.w, FPCCR, 0, 0xD000077A
+    LOGREG FPCCR
+    END 0

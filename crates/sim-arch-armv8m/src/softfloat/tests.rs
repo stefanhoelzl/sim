@@ -1095,6 +1095,13 @@ fn the_alternative_half_precision_format_has_no_infinity_or_nan() {
     assert_eq!(half_to_single(0x3C00, AHP), (ONE, AHP));
 }
 
+/// With AHP 1 a NaN is a zero with its sign, and IOC, whatever its other bits.
+#[test]
+fn the_alternative_format_makes_a_nan_a_zero_of_its_sign() {
+    assert_eq!(single_to_half(0x7FFF_FFFF, AHP), (0, AHP | IOC));
+    assert_eq!(single_to_half(0xFFFF_FFFE, AHP), (0x8000, AHP | IOC));
+}
+
 #[test]
 fn single_precision_narrows_exactly_when_it_can() {
     assert_eq!(single_to_half(ONE, 0), (0x3C00, 0));

@@ -252,6 +252,7 @@ impl<'t, T: Target> Board<'t, T> {
         let words: Vec<u32> = batch.records.iter().flat_map(Record::to_words).collect();
         self.d.write_words(map::INPUTS, &words)?;
         let parts: Vec<u32> = batch.parts.iter().flat_map(fp_words).collect();
+        // #[gamma::skip(cond.always_true, reason = "a shortcut: a write of no words")]
         if !parts.is_empty() {
             self.d.write_words(map::FP, &parts)?;
         }

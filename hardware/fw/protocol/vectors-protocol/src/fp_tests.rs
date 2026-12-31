@@ -47,6 +47,7 @@ fn the_fp_registers_are_read_back_from_their_record() {
             panic!("{run:?}")
         };
         assert_eq!((run.index, m), (9, mask));
+        assert_eq!(words[0], record_header(Status::Fp, 0, 9));
         assert_eq!(fp_end(&before, m, values), Some(after));
         for cut in 1..n {
             let short = decode(&words[..cut]).next().expect("a record");

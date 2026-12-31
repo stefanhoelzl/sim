@@ -76,9 +76,7 @@ impl Group {
 /// The registers a register field names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Bank {
-    /// R0 to R7, by a field of 3 bits.
-    Low,
-    /// The core's, by one of 4.
+    /// The core's, by a field of 4 bits, or R0 to R7, by one of 3.
     Core,
     /// S0 to S31.
     Single,
@@ -92,15 +90,13 @@ impl Bank {
         match field.kind {
             FieldKind::Single(_) => Self::Single,
             FieldKind::Double(_) => Self::Double,
-            _ if field.bits.len() == 4 => Self::Core,
-            _ => Self::Low,
+            _ => Self::Core,
         }
     }
 
     /// The groups of its registers that a plan's words name.
     const fn groups(self) -> &'static [Group] {
         match self {
-            Self::Low => &[Group::Low],
             Self::Core => &Group::ALL,
             Self::Single => &[Group::S0To15, Group::S16To31],
             Self::Double => &[Group::D0To7, Group::D8To15],
@@ -110,7 +106,7 @@ impl Bank {
     /// The group of its register `r`.
     fn group(self, r: u32) -> Group {
         match (self, r) {
-            (Self::Low | Self::Core, _) => Group::of(r),
+            (Self::Core, _) => Group::of(r),
             (Self::Single, 0..=15) => Group::S0To15,
             (Self::Single, _) => Group::S16To31,
             (Self::Double, 0..=7) => Group::D0To7,
@@ -122,9 +118,7 @@ impl Bank {
     const fn shares(self, other: Self) -> bool {
         matches!(
             (self, other),
-            (Self::Low | Self::Core, Self::Low | Self::Core)
-                | (Self::Single, Self::Single)
-                | (Self::Double, Self::Double)
+            (Self::Core, Self::Core) | (Self::Single, Self::Single) | (Self::Double, Self::Double)
         )
     }
 }

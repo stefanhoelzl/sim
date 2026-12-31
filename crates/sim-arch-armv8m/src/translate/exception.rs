@@ -203,6 +203,7 @@ impl Emitter<'_> {
         let sp = (host(SP_HOST).id(), super::short_field(MAP_FIELDS[SP_HOST]));
         let refused = self.label();
         asm!(self; =>entry.at ; mov DWORD [BYTE r14 + sp.1], Rd(sp.0));
+        // #[gamma::skip(literal.int_increment, reason = "the callee ignores this argument")]
         self.out.call_state::<Armv8m>(reserve_fp_frame, 0);
         self.push_stack(entry.decision, Frame::Fp);
         self.if_reserved(entry.taken);
@@ -292,10 +293,9 @@ impl Emitter<'_> {
     /// the xPSR with SPREALIGN, the old SP's bit 2; SP at the frame; `EXC_RETURN` 0xFFFFFFB8 from Thread mode,
     /// 0xFFFFFFB0 from Handler mode, less 0x10 for an FP frame, `FType` 0, SPSEL CONTROL.SPSEL, S, DCRS, and ES as
     /// without the Security Extension. A frame below the active stack's limit sets SP to the limit and records STKOF
-    /// [§E2.1.12 p.1931 lines 23-39], whose derived exception the call at `decision` takes, and stacks no word: below
-    /// the limit as `Stack` says [§E2.1.394 p.2077 lines 13-19], and at or above it either, the simulator's choice of
-    /// "push non-violating locations", so that no store's fault merges with STKOF (lines 94-96, `MergeExcInfo`). A
-    /// store that faults leaves the block, and the run comes back with STKERR (`Translate::fault`).
+    /// [§E2.1.12 p.1931 lines 23-39], whose derived exception the call at `decision` takes, and stacks no word but the
+    /// return address and RETPSR ([`Self::stack_above_limit`]). A store that faults leaves the block, and the run comes
+    /// back with STKERR (`Translate::fault`).
     fn push_stack(&mut self, decision: DynamicLabel, frame: Frame) {
         let w = WORDS;
         let (sp, lr) = (host(SP_HOST).id(), host(LR_HOST).id());
@@ -313,6 +313,9 @@ impl Emitter<'_> {
         asm!(self
             ; mov Rd(sp), ecx
             ; mov DWORD [r14 + w.derived], overflow
+        );
+        self.stack_above_limit(decision);
+        asm!(self
             ; jmp =>decision
             ; =>ok
             ; mov Rd(sp), eax
@@ -327,6 +330,24 @@ impl Emitter<'_> {
             ; and ecx, 2
             ; lea Rd(lr), [rax + rcx * 2]
         );
+    }
+
+    /// The stores of an entry whose frame, at the address in eax, lies below the limit in ecx, RETPSR in edx: RETPSR and
+    /// the return address, the frame's last basic words, where they lie at or above it, else to `decision`. No other word
+    /// is stored, though more may lie there: which are is IMPLEMENTATION DEFINED [DDI0553 rB.z §B3.21 RZLZG p.115-116],
+    /// and the board stores these two (`fp-choices/limit-basic-8` and its neighbors of tests/vectors/programs). STKOF is
+    /// in `derived` already; a store's fault leaves it there and adds STKERR (`Translate::fault`).
+    fn stack_above_limit(&mut self, decision: DynamicLabel) {
+        asm!(self
+            ; add eax, 0x18
+            ; cmp eax, ecx ; jb =>decision
+        );
+        let stage = self.out.stage();
+        asm!(self; mov DWORD [rsp], eax ; add eax, 4);
+        self.word_access(true);
+        asm!(self; mov eax, DWORD [rsp] ; mov edx, DWORD [r14 + WORDS.ret]);
+        self.word_access(true);
+        self.out.unstage(stage);
     }
 
     /// The stores of the frame's first 8 words at SP, RETPSR in edx [DDI0553 rB.z §E2.1.335 p.2061 lines 32-41], in no
@@ -557,11 +578,16 @@ impl Emitter<'_> {
     fn set_control(&mut self, value: u32) {
         let control = WORDS.control;
         let spsel = if value & SPSEL == 0 { 0 } else { 2 };
+        // #[gamma::skip(expr.increment, reason = "bit 0 of the value, a block's address, is 0, so one more changes it alone")]
         let set = self.unit().frame(value).fpca().cast_signed() | spsel;
         let clear = self.control_bits() & !1 & !set;
+        // #[gamma::skip(cond.always_true, reason = "a shortcut: the instruction of no bit changes nothing, and nPRIV, bit 0, is never one")]
+        // #[gamma::skip(literal.int_increment, reason = "a shortcut: the instruction of no bit changes nothing, and nPRIV, bit 0, is never one")]
         if clear != 0 {
             asm!(self; and DWORD [r14 + control], !clear);
         }
+        // #[gamma::skip(cond.always_true, reason = "a shortcut: the instruction of no bit changes nothing, and nPRIV, bit 0, is never one")]
+        // #[gamma::skip(literal.int_increment, reason = "a shortcut: the instruction of no bit changes nothing, and nPRIV, bit 0, is never one")]
         if set != 0 {
             asm!(self; or DWORD [r14 + control], set);
         }
@@ -598,6 +624,7 @@ impl Emitter<'_> {
         (invpc, decision): (DynamicLabel, DynamicLabel),
     ) {
         let process = value & (MODE | SPSEL) == MODE | SPSEL;
+        // #[gamma::skip(expr.increment, reason = "bit 0 of the value, a block's address, is 0, so one more changes it alone")]
         let frame = self.unit().frame(value);
         if process {
             self.swap_stacks();
@@ -675,6 +702,8 @@ impl Emitter<'_> {
             );
         }
         asm!(self; =>slow);
+        // #[gamma::skip(literal.int_decrement, reason = "the same frames, whose addresses are multiples of 4, but for the one that ends with the space's first word, which has no register: loaded, it is UNSTKERR too")]
+        // #[gamma::skip(literal.int_increment, reason = "the same frames, whose addresses are multiples of 4")]
         self.refuse_own_registers((0, 0x20), decision);
         let stage = self.out.stage();
         self.frame_loop(false);

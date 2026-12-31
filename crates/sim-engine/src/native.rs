@@ -477,7 +477,9 @@ fn client_request(default: usize, request: &[usize; 6]) -> usize {
 }
 
 /// Whether MXCSR has the control bits of a thread's default, which the generated code needs ([`stubs`]).
+// #[gamma::skip(fn_value.bool_false, reason = "the holding stub, which a false answer takes, is right under any MXCSR, only slower")]
 pub(crate) fn has_default_mxcsr() -> bool {
+    // #[gamma::skip(literal.int_increment, reason = "the instruction writes the word before it is read")]
     let mut word = 0_u32;
     // SAFETY: the instruction stores MXCSR into the word that the pointer is to, and changes nothing else.
     unsafe {
@@ -487,6 +489,9 @@ pub(crate) fn has_default_mxcsr() -> bool {
             options(nostack, preserves_flags),
         );
     }
+    // #[gamma::skip(bitwise.and_to_or, reason = "never true, and the holding stub, which a false answer takes, is right under any MXCSR, only slower")]
+    // #[gamma::skip(bitwise.and_to_xor, reason = "never true, and the holding stub, which a false answer takes, is right under any MXCSR, only slower")]
+    // #[gamma::skip(unary.remove_not, reason = "never true, and the holding stub, which a false answer takes, is right under any MXCSR, only slower")]
     word & !stubs::STICKY == stubs::MXCSR
 }
 

@@ -223,12 +223,13 @@ fn a_result_of_another_name_is_not_kept() {
     assert_eq!(new[0].results[0].run.name, "b");
 }
 
-/// The self-test runs each program twice, the second time in the reverse order.
+/// The self-test runs each program twice, the second time in the reverse order, and before them the last one, behind
+/// which it reads the start state.
 #[test]
 fn the_selftest_runs_each_program_twice() {
     let (ran, play) = tags();
     let mut fake = Fake::new(play);
-    let images: Vec<Vec<u8>> = (0..4).map(image).collect();
+    let images: Vec<Vec<u8>> = (0..5).map(image).collect();
     session(&mut fake, |p| p.selftest(&images)).expect("the programs end");
-    assert_eq!(*ran.borrow(), [0, 1, 2, 3, 3, 2, 1, 0]);
+    assert_eq!(*ran.borrow(), [4, 0, 1, 2, 3, 4, 4, 3, 2, 1, 0]);
 }

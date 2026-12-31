@@ -14,6 +14,7 @@ mod active;
 mod case;
 mod claim;
 mod family;
+mod fp;
 mod interrupts;
 mod levels;
 mod model;

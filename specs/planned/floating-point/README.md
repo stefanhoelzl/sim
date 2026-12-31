@@ -1,7 +1,7 @@
 # Milestone: floating point
 
 Status: in planning; the design [decided](#decisions) with the human and the milestone read done (2026-12-29), its
-eleven findings folded in; features 0 to 4, 6, and 7 built, 5 in work.
+eleven findings folded in; features 0 to 7 built.
 Builds on `main` at ef3676ad8, after the interrupts milestone. It took the backlog's
 `A-thumb-fp-move` and takes `A-fp-P4` ([ideas](../../backlog/ideas.md)).
 
@@ -59,7 +59,7 @@ entry would lose the FP context. The tests of features 1 and 2b turn it on thems
 | 2b | Arithmetic in soft float: legacy's `fp.rs` ported, and every instruction that rounds, compares, or converts; the TestFloat oracle back | 1 | [built](soft-float.md) |
 | 3 | The FP context across exceptions: [the FP frame](#the-fp-frame), lazy preservation with its faults, FType, the tail chain, and CLRONRET; then the bench machine turns the FPU on | 1 | [built](fp-context.md) |
 | 4 | FP vectors on the board: S registers and FPSCR in the vector format, the protocol, the runner, and the plan; recorded on the STM32U575; the FP JSON files go | 2b | [built](fp-vectors.md) |
-| 5 | FP programs on the board: the sweep of the new registers, NOCP, the frames, lazy preservation, its faults, and a context switch, recorded and replayed; among them the choices that [feature 3's note](fp-context.md#how) lists | 3, 4 | [in work](fp-programs.md) |
+| 5 | FP programs on the board: the sweep of the new registers, NOCP, the frames, lazy preservation, its faults, and a context switch, recorded and replayed; among them the choices that [feature 3's note](fp-context.md#how) lists | 3, 4 | [built](fp-programs.md) |
 | 6 | The benchmarks of feature 0 in `./x bench` and against the competitors, and a profiling run that gives the soft float's share of the host time | 0, 2b, 3 | [built](fp-benchmarks.md) |
 | 7 | [Native paths](#native-paths) for every FP operation | 6 | [built](native-paths.md) |
 

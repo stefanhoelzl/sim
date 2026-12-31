@@ -108,6 +108,7 @@ impl Plan {
     /// Whether `word` stands outside an IT block as [`cases::stands_by`] says, whatever the plan's standing.
     pub(super) fn stands_outside(&self, word: u32) -> bool {
         let verdict = self.verdict_at(word, Position::Outside);
+        // #[gamma::skip(expr.increment, reason = "beside the verdict it asks only whether the word is another extension's, which no word next to one of a plan's is")]
         self.set.stands(self.insn(word), verdict)
     }
 
