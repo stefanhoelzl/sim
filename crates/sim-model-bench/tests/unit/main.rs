@@ -13,6 +13,7 @@ use sim_test_support as _;
 mod answers;
 mod count;
 mod cpu_only;
+mod gpio;
 mod holding;
 mod models;
 mod path;

@@ -29,3 +29,15 @@ note: erroneous constant encountered
   |
   |     let wiring = All::<C>::WIRING;
   |                  ^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |     let set = const { set_of::<C>(owner_of::<C>(E::TO).place as usize) };
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |     let wiring = All::<C>::WIRING;
+  |                  ^^^^^^^^^^^^^^^^

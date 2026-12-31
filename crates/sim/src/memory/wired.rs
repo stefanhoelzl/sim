@@ -5,10 +5,11 @@
 use super::board::{ROW, joined, sorted};
 use super::{
     Access, Board, Bus, BusFault, CallbackRange, Chip, Connection, Consumer, Ids, MAX_CONNECTIONS,
-    MAX_TARGETS, MemoryView, Model, ModelId, NO_CONNECTION, Producer, Shape, Target, TargetId,
-    Transfer, View, Width, Wiring, extended, index_of, placed, rank_of,
+    MAX_TARGETS, MemoryView, Model, ModelId, NO_CONNECTION, NO_PLACE, NetOf, Producer, Shape,
+    Target, TargetId, Transfer, View, Width, Wiring, consumer_of, extended, index_of, placed,
+    rank_of, set_of,
 };
-use crate::signal::{Change, Digital, Input, Level, Outputs};
+use crate::signal::{Change, Digital, Input, Level, MicroVolts, Net, Outputs, Pull};
 use crate::time::Instant;
 
 /// The lever's base and the lamp's.
@@ -285,9 +286,10 @@ fn the_wiring_s_helpers_find_rank_and_extend() {
         Connection::<RigChip>::of::<FromLever, 0, ToLamp>(),
         Connection::<RigChip>::of::<FromLever, 0, ToTap>(),
     );
+    assert_eq!((lamp.consumer, tap.consumer), (1, u16::MAX));
     assert_eq!(
-        (lamp.consumer, tap.consumer),
-        ((1, (0x10, 4)), (u16::MAX, (0, 0)))
+        [Some(ModelId::Target(LAMP)), None].map(consumer_of::<RigChip>),
+        [(1, (0x10, 4)), (u16::MAX, (0, 0))]
     );
     #[expect(
         clippy::clone_on_copy,
@@ -349,10 +351,10 @@ impl<const T: usize, const M: usize, const C: usize> Chip for Long<T, M, C> {
             rank: 0,
             to: None,
             consumer: of.consumer,
-            owner: of.owner,
             commit: of.commit,
             marks: of.marks,
             react: of.react,
+            step: of.step,
             input: of.input,
         }; C];
         let mut k = 0;
@@ -588,4 +590,46 @@ fn a_producer_of_no_bytes_delivers_nothing_over_a_shorter_region() {
     bus.region = Box::new([0; 3]);
     assert_eq!(bus.write(word(LEVER), 0, ps(20)), Err(BusFault::new()));
     assert_eq!(inputs(&bus), (Digital::HIGH, Digital::HIGH));
+}
+
+/// The outputs whose marks a delivery reads: the lever's one word, of line 0; none for the lamp, whose model has no
+/// connection, and none for the core, at no place.
+#[test]
+fn only_a_model_with_connections_has_a_set_of_marks() {
+    let lines = |place| set_of::<RigChip>(place).map(|(words, _)| words.len());
+    assert_eq!(
+        [0, 1, usize::from(NO_PLACE)].map(lines),
+        [Some(1), None, None]
+    );
+}
+
+/// A chip whose state is a net alone, and the net.
+struct Alone;
+struct Lone;
+
+impl Chip for Alone {
+    type State = Net<1>;
+    const TARGETS: &'static [Target<Net<1>>] = &[];
+}
+
+impl NetOf<Alone> for Lone {
+    type Net = Net<1>;
+    const NAME: &'static str = "lone";
+    const NET: fn(&mut Net<1>) -> &mut Net<1> = |net| net;
+}
+
+/// The model of a net has the net's name, and its wake-up, for which no net asks, changes nothing.
+#[test]
+fn a_net_s_model_does_nothing_at_a_wake_up() {
+    let model = <Lone as NetOf<Alone>>::MODEL;
+    assert!(matches!(model.ids, Ids::Name("lone")));
+    let mut net = Net::pulled(Pull::Up, MicroVolts::from_mv(3_300));
+    let before = net.clone();
+    let mut view = View::of(&mut []);
+    (model.wake)(
+        <Lone as NetOf<Alone>>::NET(&mut net),
+        &mut view,
+        Instant::from_ps(1),
+    );
+    assert_eq!((&net, view.wake()), (&before, None));
 }

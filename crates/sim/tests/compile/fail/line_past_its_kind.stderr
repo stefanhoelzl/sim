@@ -1,0 +1,50 @@
+error[E0080]: evaluation panicked: a connection's LINE is a line of its producer's outputs
+ --> $RUST/core/src/panic.rs
+  |
+  |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim::memory::Connection::<PastTheSignals>::of::<Outs, 1, Signal>::{constant#0}` failed here
+  |
+ ::: src/memory.rs
+  |
+  | /             assert!(
+  | |                 LINE < <P::Outputs as Carries<K::Value>>::LINES,
+  | |                 "a connection's LINE is a line of its producer's outputs"
+  | |             );
+  | |_____________- in this macro invocation
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  | /         const {
+  | |             assert!(
+  | |                 LINE < <P::Outputs as Carries<K::Value>>::LINES,
+  | |                 "a connection's LINE is a line of its producer's outputs"
+  | |             );
+  | |         }
+  | |_________^
+
+note: erroneous constant encountered
+  --> tests/compile/fail/line_past_its_kind.rs:41:54
+   |
+41 |     const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Outs, 1, Signal>()];
+   |                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0080]: evaluation panicked: a connection's LINE is a line of its producer's outputs
+ --> $RUST/core/src/panic.rs
+  |
+  |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim::memory::Connection::<PastThePads>::of::<Outs, 2, PadIn>::{constant#0}` failed here
+  |
+ ::: src/memory.rs
+  |
+  | /             assert!(
+  | |                 LINE < <P::Outputs as Carries<K::Value>>::LINES,
+  | |                 "a connection's LINE is a line of its producer's outputs"
+  | |             );
+  | |_____________- in this macro invocation
+
+note: erroneous constant encountered
+  --> tests/compile/fail/line_past_its_kind.rs:49:9
+   |
+49 |         &[Connection::of::<Outs, 0, Signal>(), Connection::of::<Outs, 2, PadIn>()];
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

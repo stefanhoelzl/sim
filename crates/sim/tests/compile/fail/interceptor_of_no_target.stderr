@@ -40,21 +40,3 @@ note: erroneous constant encountered
   |
   |             interceptors: &All::<C>::INTERCEPTORS.of_slot,
   |                            ^^^^^^^^^^^^^^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/memory.rs
-  |
-  |     let interceptor = All::<C>::INTERCEPTORS.of_slot.get(slot);
-  |                       ^^^^^^^^^^^^^^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/memory.rs
-  |
-  |     let slot = All::<C>::INTERCEPTORS.slot[interceptor];
-  |                ^^^^^^^^^^^^^^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/memory.rs
-  |
-  |         let slot = All::<C>::INTERCEPTORS.slot[interceptor];
-  |                    ^^^^^^^^^^^^^^^^^^^^^^

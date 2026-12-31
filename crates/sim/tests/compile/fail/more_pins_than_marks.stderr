@@ -1,0 +1,30 @@
+error[E0080]: evaluation panicked: a model's outputs have a mark each: 64 per word
+ --> $RUST/core/src/panic.rs
+  |
+  |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim::signal::PinOutputs::<1, 64>::new::{constant#2}` failed here
+  |
+ ::: src/signal.rs
+  |
+  | /             assert!(
+  | |                 N + M <= 64 * W,
+  | |                 "a model's outputs have a mark each: 64 per word"
+  | |             );
+  | |_____________- in this macro invocation
+
+note: erroneous constant encountered
+ --> src/signal.rs
+  |
+  | /         const {
+  | |             assert!(
+  | |                 N + M <= 64 * W,
+  | |                 "a model's outputs have a mark each: 64 per word"
+  | |             );
+  | |         }
+  | |_________^
+
+note: the above error was encountered while instantiating `fn PinOutputs::<1, 64>::new`
+ --> tests/compile/fail/more_pins_than_marks.rs:9:13
+  |
+9 |     let _ = PinOutputs::<1, 64>::new([Digital::LOW], [FREE; 64]);
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

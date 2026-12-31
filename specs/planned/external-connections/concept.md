@@ -141,6 +141,7 @@ pub enum Pull { None, Up, Down }
   included, and its supply. Every reader sees the same, whenever it reads.
 - **The pad reads the net**, not its own output, so that firmware sees the level the net has.
 - **A pin with no net** has a pad that reads its own output.
+- **A change of supply alone** is a change for every reader. The supply of a net that nothing drove or pulled is 0 V.
 - **An external model** has a pad per pin, so that its decoders and its logic see only digital signals.
 
 For example, a button pulls its line to ground, and the MCU's pin is an input with a pull-up:
@@ -159,8 +160,8 @@ are parameters of the reading pad.
 | a pad, for the digital signals behind it | the signal, where the supply is above the upper threshold | high above the upper threshold, low below the lower one, the last level in between |
 | an ADC, a comparator | the supply for high, 0 V for low | the voltage |
 
-- **A supply too weak for a pad**, such as a 1.8 V output at a 3.3 V input, never reads as high: between the thresholds,
-  the pad keeps its last level, and below the lower one, it reads low. The pad compares once per change.
+- **A supply too weak for a pad**, such as a 1.8 V output at a 3.3 V input, never reads as high: a
+  high counts only where its supply is above the pad's threshold.
 - **On an analog signal**, a pad computes the next crossing of a threshold, wakes there, and gives a `Hold`.
 - **An ADC** computes the voltage just before an instant from either form, so a running clock on the net costs no
   change per edge.
@@ -201,9 +202,8 @@ chip's lists over the board's state and merges them with the board's ([feature 3
 Host code sets an output that a net listens to, by `CortexM::drive` between runs, and reads every net at any time. Each
 such drive discards the translated code.
 
-Feature 4 settles two more for the GPIO model: outputs of two value types in one model, `Digital` into the chip and
-`PadOutput` to the nets, for which the spike numbers a model's outputs; and a wake-up that stores into the bytes of
-several targets, where a view holds one target's.
+The GPIO model has outputs of two value types, `Digital` into the chip and `PadOutput` to the nets, in one list with one
+array of marks. The consumer's value type picks the kind of line ([feature 4's note](pads.md)).
 
 ## Guarantees
 - A receiver gives the same results at the same instants for a frame published ahead and for the same levels
@@ -213,20 +213,18 @@ several targets, where a view holds one target's.
 - A chip with no net pays nothing for nets.
 
 ## Performance
-The [spike](spike-report.md) measured the first two on toys and `./x bench`; the pads and `IDR` aren't measured.
+Measured by the spikes of [signals](spike-report.md) and of [pads](pads-report.md), on toys and `./x bench`.
 - **A `Digital` for every signal.** It holds a `Clock`, 48 bytes alone, where a `Level` is one byte, and each input
   keeps three values. Alone it costs `sigbench` 4.8 %; with marks on the set outputs and levels read in place,
   `sigbench` is 2.4 % below the base.
-- **A bit-banged edge** costs 867 host instructions through a net to two readers, about 273 per changed input, without
-  pads, supplies, and pulls; with a `Level` it is 652. The target of about 85 per changed connected pin
-  ([targets](../targets.md), pattern E) is out of reach of this delivery. Feature 4 measures it with pads, and the human
-  then relaxes the target or asks for a faster path.
-- **A read of GPIO's `IDR`.** The level at a read's instant changes with no change event while a signal runs. Either
-  the read has a callback, far above the target of a flag poll (pattern A), or the pad wakes at each edge and stores
-  the byte. The second costs at every edge of a running clock that nobody reads, and `FAILED_APPROACHES.md` ("Lone
-  pins as consumers of their drive") records about 14 k host instructions per write for a mechanism like it in the
-  previous implementation. The choice needs a measurement on a pin scan, on a frame, and on an endless clock that nobody
-  reads.
+- **A bit-banged edge** through a net with two readers costs 1 181 host instructions on the guest, and a write that
+  changes 16 pins 9 091. The human relaxed the target to 1 200 and 9 200 ([targets](../targets.md), pattern E). At 2.5
+  edges per bit, an estimated 2.6 to 3.9 times real time for an SPI bit-banged at 1 MHz, and real time at about 3
+  to 4 MHz, on the machine of `./x bench-reference`. A peripheral's byte costs about a seventh of the same byte by
+  writes.
+- **A read of GPIO's `IDR`** is a callback that computes the levels of the pins that moved: 290 where all pins hold,
+  above the target of a flag poll (pattern A). A clock that nobody reads costs nothing, where storing the byte at each
+  of its edges costs 4 426 per microsecond at 1 MHz.
 
 ## Limits
 - One MCU per board. Two cores that run firmware can each change a pin at any instruction, so neither may run far
@@ -244,7 +242,8 @@ The human's are in the [milestone](README.md#decisions). The choices of this des
   the previous implementation; the sampling rule already makes lines that change together consistent.
 - No conversion in the wiring: decoders are the consumer's, and pads convert. Why: an output and its input always have
   one type. This replaces `SignalDecoder<F, T>`.
-- A net is a model. Why: fan-in is a model inside a chip too; there is no second mechanism.
+- A net is a model. Why: fan-in is a model inside a chip too; there is no second mechanism. A net that the bus resolves
+  in the delivery saves about 300 host instructions per edge, for a second way to describe a board.
 - A released net keeps its level, not each reader its last read. Why: two readers would otherwise disagree, by when
   each read last.
 - `Waveform` holds `Digital` or `Analog`, and a digital line carries `Digital` alone. Why: no model behind a pad has to

@@ -99,8 +99,8 @@ use core::fmt::Debug;
 use core::marker::PhantomData;
 use core::ops::Range;
 
-use crate::signal::sealed::Lines;
-use crate::signal::{self, Edges, Input, Marks, OutputSet, Value};
+use crate::signal::sealed::{Lines, Marked as _};
+use crate::signal::{self, Carries, Edges, Input, Marks, OutputSet, Value};
 use crate::time::{AccessInstant, Instant};
 
 mod agenda;
@@ -124,7 +124,7 @@ mod watched;
 #[cfg(test)]
 mod wired;
 
-pub use board::{Board, OnChip};
+pub use board::{Board, LineOf, NetOf, OnChip, PadOf};
 pub use intercept::{AddressRange, Bytes, Interceptor};
 pub use master::{Master, Step};
 pub use transfers::{TransferPlan, Transfers};
@@ -642,7 +642,8 @@ impl<S> Copy for Target<S> {}
 /// lines set, since only a set line can change an input. A model has one set of outputs, whichever of its targets
 /// names it: a debug build's [`Bus::new`] panics for a second one.
 pub trait Producer<C: Chip> {
-    /// The outputs' type: an [`Outputs`](crate::signal::Outputs) of the producer's value type and count of lines.
+    /// The outputs' type: an [`Outputs`](crate::signal::Outputs) of the producer's value type and count of lines, or a
+    /// [`PinOutputs`](crate::signal::PinOutputs) of a model with signals and pads.
     type Outputs: OutputSet;
     /// Its model; `None` for a producer with no model, whose lines only host code sets ([`Bus::drive`]).
     const MODEL: Option<ModelId>;
@@ -809,26 +810,41 @@ pub trait Consumer<C: Chip> {
 pub struct Connection<C: Chip + ?Sized> {
     /// The producer's model, `Producer::MODEL`.
     from: Option<ModelId>,
-    /// The line of the producer's outputs.
+    /// The mark of the producer's line.
     line: usize,
     /// The rank of the producer's model in the list's order ([`rank_of`]).
     rank: u16,
     /// The consumer's model, `Consumer::MODEL`.
     to: Option<ModelId>,
-    /// The index of the consumer's target in the description, `u16::MAX` for none, and the place of its bytes in the
-    /// region: the reaction's view.
-    consumer: (u16, (u32, u32)),
-    /// What a reaction reaches of the consumer's model.
-    owner: Owner,
+    /// The index of the consumer's target in the description, `u16::MAX` for none ([`consumer_of`]).
+    consumer: u16,
     /// The commit: the input takes the line's value at the instant where they differ; whether it did.
     commit: fn(&mut C::State, Instant) -> bool,
     /// The marks of the producer's outputs.
     marks: fn(&mut C::State) -> Marks<'_>,
-    /// The reaction to the input's last change, with the view of the consumer's bytes.
+    /// The reaction to the input's last change, with the view of the consumer's bytes: what a board's entry of a chip's
+    /// connection calls.
     react: fn(&mut C::State, &mut View<'_>),
+    /// The reaction as a wave runs it ([`stepped`]).
+    step: Reacting<C>,
     /// The address of the input, by which two connections reach one.
     input: fn(&mut C::State) -> usize,
 }
+
+/// A reaction as a wave runs it, at its instant: what it stored, and the connections of the lines it set into the next
+/// wave.
+type Reacting<C> = for<'a, 'b> fn(Reach<'a, <C as Chip>::State>, &'b mut [u64], Instant) -> Hull;
+
+/// The consumer's end of a connection as its step reaches it: the model and the reaction, constants of the type.
+trait End<C: Chip> {
+    /// The consumer's model.
+    const TO: Option<ModelId>;
+    /// The reaction to the input's last change, with `view`.
+    fn react(state: &mut C::State, view: &mut View<'_>);
+}
+
+/// The end of the consumer `K`.
+struct Direct<K>(PhantomData<K>);
 
 /// What a reaction reaches of its consumer's model.
 #[derive(Clone, Copy)]
@@ -860,7 +876,8 @@ impl<C: Chip + ?Sized> Debug for Connection<C> {
 }
 
 impl<C: Chip> Connection<C> {
-    /// From line `LINE` of the producer `P` to the consumer `K`, of one value type.
+    /// From line `LINE` of the producer `P` to the consumer `K`, of one value type, which picks the kind of line where
+    /// the producer has two ([`Carries`]).
     ///
     /// A line that the producer doesn't have doesn't compile, nor does a model that the chip doesn't have, by a
     /// target's base or by a name.
@@ -868,13 +885,13 @@ impl<C: Chip> Connection<C> {
     pub const fn of<P, const LINE: usize, K>() -> Self
     where
         K: Consumer<C>,
-        P: Producer<C, Outputs: OutputSet<Value = K::Value>>,
+        P: Producer<C, Outputs: Carries<K::Value>>,
     {
         // compile-time: the line is one of the producer's, so that a commit reads it (specs/architecture/signals.md,
         // "Decisions").
         const {
             assert!(
-                LINE < <P::Outputs as OutputSet>::LINES,
+                LINE < <P::Outputs as Carries<K::Value>>::LINES,
                 "a connection's LINE is a line of its producer's outputs"
             );
         }
@@ -896,17 +913,17 @@ impl<C: Chip> Connection<C> {
                 "a consumer's MODEL is the base of a target or the name of a model"
             );
         }
-        let consumer = const { consumer_of::<C>(K::MODEL) };
+        let consumer = const { consumer_of::<C>(K::MODEL).0 };
         Self {
             from: P::MODEL,
-            line: LINE,
+            line: <P::Outputs as Lines<K::Value>>::FIRST + LINE,
             rank,
             to: K::MODEL,
             consumer,
-            owner: const { owner_of::<C>(K::MODEL) },
             commit: commit::<C, P, LINE, K>,
             marks: marks::<C, P>,
-            react: react::<C, K>,
+            react: Direct::<K>::react,
+            step: stepped::<C, Direct<K>>,
             input: input::<C, K>,
         }
     }
@@ -959,7 +976,7 @@ const fn owner_of<C: Chip>(to: Option<ModelId>) -> Owner {
 fn commit<C: Chip, P, const LINE: usize, K>(state: &mut C::State, at: Instant) -> bool
 where
     K: Consumer<C>,
-    P: Producer<C, Outputs: OutputSet<Value = K::Value>>,
+    P: Producer<C, Outputs: Carries<K::Value>>,
 {
     let value = *(P::OUTPUTS)(state).line(LINE);
     (K::INPUT)(state).take(&value, at)
@@ -970,10 +987,51 @@ fn marks<C: Chip, P: Producer<C>>(state: &mut C::State) -> Marks<'_> {
     (P::OUTPUTS)(state).marked()
 }
 
-/// The reaction of the consumer `K` to its input's last change, with `view`.
-fn react<C: Chip, K: Consumer<C>>(state: &mut C::State, view: &mut View<'_>) {
-    let change = (K::INPUT)(state).last();
-    (K::REACTION)(state, view, change);
+impl<C: Chip, K: Consumer<C>> End<C> for Direct<K> {
+    const TO: Option<ModelId> = K::MODEL;
+
+    #[inline]
+    fn react(state: &mut C::State, view: &mut View<'_>) {
+        let change = (K::INPUT)(state).last();
+        (K::REACTION)(state, view, change);
+    }
+}
+
+/// The step of the reaction of the end `E`, whose view, slot, and marks are constants, so that a reaction that stores
+/// nothing, and a model that sets nothing, cost no code: the catch-up of an interceptor whose master the consumer is,
+/// then the reaction with the view of its consumer's bytes in the region, which holds the slot of the consumer's model,
+/// then the marks of the lines it set into `next`.
+fn stepped<C: Chip, E: End<C>>(
+    (state, region, agenda): Reach<'_, C::State>,
+    next: &mut [u64],
+    at: Instant,
+    // #[gamma::skip(parameter.default_shadow, reason = "a reaction's instant reaches only its debug check")]
+) -> Hull {
+    let (offset, len) = const { consumer_of::<C>(E::TO).1 };
+    let owner = const { owner_of::<C>(E::TO) };
+    if All::<C>::INTERCEPTS
+        && let Some(on) = intercepting::<C>(agenda)
+    {
+        let slot = usize::from(owner.slot);
+        let through = agenda.through(slot, at);
+        (on.own)((&mut *state, &mut *region, &mut *agenda), slot, through);
+    }
+    let mut view = View::in_region(region, offset, len).holding(agenda.slots(), owner.slot);
+    E::react(state, &mut view);
+    let stored = Hull::of(owner.base, view.changed());
+    // invariant-not-enforced: wake-not-before-now (specs/architecture/agenda.md): a reaction at `at` sets its model's
+    // slot at or after `at`.
+    debug_assert!(
+        agenda
+            .slots()
+            .get(usize::from(owner.slot))
+            .is_none_or(|slot| slot >= at),
+        "a reaction sets its model's slot at or after its instant"
+    );
+    // A reaction sets lines of its model's outputs; the core, at no place, starts no wave.
+    let set = const { set_of::<C>(owner_of::<C>(E::TO).place as usize) };
+    gather::<C>(state, set, next);
+    stored
 }
 
 /// The address of the consumer `K`'s input.
@@ -1630,8 +1688,8 @@ impl<C: Chip> All<C> {
                 last <= rank,
                 "a chip's connections are in the order of their producers: no model, a target's by its base, a name"
             );
-            if (consumer.0 as usize) < MAX_TARGETS {
-                wiring.consumed[consumer.0 as usize] = true;
+            if (consumer as usize) < MAX_TARGETS {
+                wiring.consumed[consumer as usize] = true;
             }
             if rank > 0 {
                 let place = rank as usize - 1;
@@ -2009,26 +2067,45 @@ fn mark(wave: &mut [u64], (first, past): (u16, u16)) {
     }
 }
 
-/// Whether an operation set a line that has a connection, of the outputs of the model at `place` of `C`.
+/// The outputs of a model as a delivery reads their marks: the words of marks that have a line with a connection, and
+/// the function that reaches the marks; none for a model with no connection, or no model.
+type Set<S> = Option<(&'static [Marked], for<'a> fn(&'a mut S) -> Marks<'a>)>;
+
+/// The outputs of the model at `place` of `C`: a constant where the place is one.
+const fn set_of<C: Chip>(place: usize) -> Set<C::State> {
+    let wiring = All::<C>::WIRING;
+    if place >= PLACES {
+        return None;
+    }
+    let ((from, past), (first, end)) = (wiring.from[place], wiring.marked[place]);
+    if from == past {
+        return None;
+    }
+    let words = wiring.words.split_at(end as usize).0;
+    let words = words.split_at(first as usize).1;
+    Some((words, C::CONNECTIONS[from as usize].marks))
+}
+
+/// Whether an operation set a line that has a connection, of the outputs `set`.
 #[inline]
-fn marked<C: Chip>(state: &mut C::State, place: usize) -> bool {
-    marked_words::<C>(All::<C>::WIRING, place).is_some_and(|(words, connection)| {
-        let marks = (connection.marks)(state);
+fn marked<S>(state: &mut S, set: Set<S>) -> bool {
+    set.is_some_and(|(words, marks)| {
+        let marks = marks(state);
         words
             .iter()
             .any(|entry| marks.any(entry.word as usize, entry.lines))
     })
 }
 
-/// Moves the marks of the lines that an operation set, of the outputs of the model at `place` of `C`, into `wave`: the
-/// connections of those lines.
+/// Moves the marks of the lines that an operation set, of the outputs `set` of a model of `C`, into `wave`:
+/// the connections of those lines.
 #[inline]
-fn gather<C: Chip>(state: &mut C::State, place: usize, wave: &mut [u64]) {
-    let wiring = All::<C>::WIRING;
-    let Some((words, connection)) = marked_words::<C>(wiring, place) else {
+fn gather<C: Chip>(state: &mut C::State, set: Set<C::State>, wave: &mut [u64]) {
+    let Some((words, marks)) = set else {
         return;
     };
-    let mut marks = (connection.marks)(state);
+    let wiring = All::<C>::WIRING;
+    let mut marks = marks(state);
     for entry in words {
         let mut lines = marks.take(entry.word as usize, entry.lines);
         while lines != 0 {
@@ -2060,22 +2137,6 @@ fn one_connection_per_input<C: Chip>(state: &mut C::State) -> bool {
     let mut inputs: Vec<usize> = list.map(|connection| (connection.input)(state)).collect();
     inputs.sort_unstable();
     inputs.windows(2).all(|pair| pair[0] != pair[1])
-}
-
-/// The words of marks of the model at `place` of `C` that have a line with a connection, and one of its connections, by
-/// which the bus reaches the marks; none for a model with no connection, or no model.
-fn marked_words<C: Chip>(
-    wiring: &'static Wiring,
-    place: usize,
-) -> Option<(&'static [Marked], &'static Connection<C>)> {
-    let from = wiring.from.get(place)?.0;
-    C::CONNECTIONS
-        .get(usize::from(from))
-        .and_then(|connection| {
-            let (first, past) = wiring.marked[place];
-            let words = wiring.words.get(usize::from(first)..usize::from(past));
-            words.map(|words| (words, connection))
-        })
 }
 
 /// What a delivery did: whether an input changed, the hull of the addresses its reactions stored, and whether it
@@ -2152,9 +2213,10 @@ impl Hull {
     }
 }
 
-/// A delivery at an instant along the connections of the lines that an operation set of the outputs of a model, by its
-/// place: [`deliver`] for the words of the chip's waves.
-type Delivery<C> = for<'a> fn(Reach<'a, <C as Chip>::State>, usize, Instant) -> Delivered;
+/// A delivery at an instant along the connections of the lines that an operation set of the outputs of a model
+/// ([`set_of`]): [`deliver`] for the words of the chip's waves.
+type Delivery<C> =
+    for<'a> fn(Reach<'a, <C as Chip>::State>, Set<<C as Chip>::State>, Instant) -> Delivered;
 
 /// A delivery at an instant along every connection: [`deliver_every`] for the words of the chip's waves.
 type DeliverEvery<C> = for<'a> fn(Reach<'a, <C as Chip>::State>, Instant) -> Delivered;
@@ -2183,17 +2245,17 @@ impl<C: Chip> All<C> {
     const WAKE_INSTANT: WakeInstant<C> = by_words!(wake_instant);
 }
 
-/// Delivers at `at` along the connections of the marked lines of the model at `place` of `C`, the first wave, and the
+/// Delivers at `at` along the connections of the marked lines of the outputs `set` of a model, the first wave, and the
 /// waves after it, each of `W` words, over the chip's `state`, `region`, the layout's bytes, and `agenda`, whose slots
 /// the reactions' views hold: what it did. Out of every leaf's line, so that a leaf's frame holds no wave.
 #[inline(never)]
 fn deliver<C: Chip, const W: usize>(
     (state, region, agenda): Reach<'_, C::State>,
-    place: usize,
+    set: Set<C::State>,
     at: Instant,
 ) -> Delivered {
     let mut wave = [0; W];
-    gather::<C>(state, place, &mut wave);
+    gather::<C>(state, set, &mut wave);
     waves::<C, W>((state, region, agenda), wave, at)
 }
 
@@ -2215,20 +2277,21 @@ fn deliver_every<C: Chip, const W: usize>(
     waves::<C, W>((state, region, agenda), wave, at)
 }
 
-/// The delivery at `at` along the connections of the lines that an operation set of the outputs of the model at `place`;
+/// The delivery at `at` along the connections of the lines that an operation set of the outputs `set` of a model, a
+/// constant of its caller;
 /// none where it set none, since only a set line can change an input; the bus's `now` the instant where an input
 /// changed.
 #[inline]
 fn delivered<C: Chip>(
     (state, region, agenda): Reach<'_, C::State>,
-    place: usize,
+    set: Set<C::State>,
     at: Instant,
     now: &mut Instant,
 ) -> Delivered {
-    if !marked::<C>(state, place) {
+    if !marked(state, set) {
         return Delivered::NONE;
     }
-    let delivered = (All::<C>::DELIVER)((state, region, agenda), place, at);
+    let delivered = (All::<C>::DELIVER)((state, region, agenda), set, at);
     if delivered.changed {
         *now = (*now).max(at);
     }
@@ -2283,9 +2346,8 @@ fn commit_wave<C: Chip, const W: usize>(
     core
 }
 
-/// The reactions at `at` of the connections of `wave`, in the list's order, each with the view of its consumer's bytes
-/// in the region, which holds the slot of the consumer's model: the hull of their stores, and the next wave, the
-/// connections of the lines that they set.
+/// The reactions at `at` of the connections of `wave`, in the list's order ([`stepped`]): the hull of their stores, and
+/// the next wave, the connections of the lines that they set.
 #[inline]
 fn react_wave<C: Chip, const W: usize>(
     (state, region, agenda): Reach<'_, C::State>,
@@ -2298,30 +2360,12 @@ fn react_wave<C: Chip, const W: usize>(
         while bits != 0 {
             let k = 64 * word + bits.trailing_zeros() as usize;
             bits &= bits - 1;
-            let connection = &C::CONNECTIONS[k];
-            let ((_, (offset, len)), owner) = (connection.consumer, connection.owner);
-            if All::<C>::INTERCEPTS
-                && let Some(on) = intercepting::<C>(agenda)
-            {
-                let slot = usize::from(owner.slot);
-                let through = agenda.through(slot, at);
-                let reach = (&mut *state, &mut *region, &mut *agenda);
-                (on.own)(reach, slot, through);
-            }
-            let mut view = View::in_region(region, offset, len).holding(agenda.slots(), owner.slot);
-            (connection.react)(state, &mut view);
-            stored = stored.join(Hull::of(owner.base, view.changed()));
-            // invariant-not-enforced: wake-not-before-now (specs/architecture/agenda.md): a reaction at `at` sets its
-            // model's slot at or after `at`.
-            debug_assert!(
-                agenda
-                    .slots()
-                    .get(usize::from(owner.slot))
-                    .is_none_or(|slot| slot >= at),
-                "a reaction sets its model's slot at or after its instant"
-            );
-            // A reaction sets lines of its model's outputs; the core, at no place, starts no wave.
-            gather::<C>(state, usize::from(owner.place), &mut next);
+            let step = C::CONNECTIONS[k].step;
+            stored = stored.join(step(
+                (&mut *state, &mut *region, &mut *agenda),
+                &mut next,
+                at,
+            ));
         }
     }
     (stored, next)
@@ -2630,7 +2674,7 @@ fn wake_model<C: Chip, const W: usize, const S: usize>(
         !due(slots.get(S), at),
         "a wake-up sets its own slot after its instant, or empties it"
     );
-    gather::<C>(state, Slot::<C, S>::PLACE, wave);
+    gather::<C>(state, const { set_of::<C>(Slot::<C, S>::PLACE) }, wave);
     own
 }
 
@@ -3219,7 +3263,7 @@ fn own_first<C: Chip, const I: usize>(parts: &mut Parts<'_, C::State>, access: A
 /// an output, a slot before the end, or a range of an interceptor.
 #[inline]
 fn is_left<C: Chip, const I: usize>(state: &mut C::State, agenda: &Agenda) -> bool {
-    marked::<C>(state, Leaf::<C, I>::PLACE) | agenda.moved
+    marked(state, const { set_of::<C>(Leaf::<C, I>::PLACE) }) | agenda.moved
 }
 
 /// The quick write of a plain leaf `I`, as [`read_quick`].
@@ -3424,7 +3468,7 @@ fn ending_wired<C: Chip, const I: usize>(
     access: Access<'_>,
 ) -> Read {
     // #[gamma::skip(cond.always_true, reason = "the general end taken where the quick one would do: with no output set it delivers nothing")]
-    if marked::<C>(parts.state, Leaf::<C, I>::PLACE) {
+    if marked(parts.state, const { set_of::<C>(Leaf::<C, I>::PLACE) }) {
         return delivering::<C, I>(parts, done, own, access);
     }
     *parts.changed = Hull::of(Leaf::<C, I>::TARGET.base, own.clone()).range();
@@ -3612,7 +3656,8 @@ fn finished<C: Chip, const I: usize, T>(
     let (base, id) = (Leaf::<C, I>::TARGET.base, Leaf::<C, I>::ID);
     after_callback::<C, I>(agenda, access);
     let at = access.instant().into();
-    let delivered = delivered::<C>((state, region, agenda), Leaf::<C, I>::PLACE, at, now);
+    let set = const { set_of::<C>(Leaf::<C, I>::PLACE) };
+    let delivered = delivered::<C>((state, region, agenda), set, at, now);
     let stored = woke.stored.join(delivered.stored);
     *changed = Hull::of(base, own.clone()).join(stored).range();
     let core = woke.core | delivered.core;
@@ -3815,7 +3860,7 @@ impl<C: Chip> Bus<C> {
             }
             let mut c = 0;
             while c < C::CONNECTIONS.len() {
-                consumes |= C::CONNECTIONS[c].consumer.0 as usize == to && target.shape.backed > 0;
+                consumes |= C::CONNECTIONS[c].consumer as usize == to && target.shape.backed > 0;
                 c += 1;
             }
             index += 1;
