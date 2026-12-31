@@ -7,7 +7,7 @@ place in the table.
 `hardware/boards/lib/` is the library that builds a capture board: the concept and the method. A board
 is a folder beside it, `hardware/boards/<name>/`, with its own modules in `src/`, which the library reads by their
 names, and its `build/`. Today's boards are `hardware/boards/stm32u585/` and
-`hardware/boards/mcxn947/`. A new board is a new folder there with the
+`hardware/boards/mcxn947/`. The skill `create-mcu-board` takes an agent through a new one: a new folder there with the
 modules of the second table, and `./x board build <name>` builds it.
 
 | In `hardware/boards/` | What |
@@ -49,7 +49,8 @@ modules of the second table, and `./x board build <name>` builds it.
 - One question at a time, about the concept, with a recommendation; nothing the board doesn't depend on.
 - Short answers in plain words, results to look at, no implementation details unless asked. KiCad files open in the
   editor (`code <file>`), pages in the browser (`ch ws browser <file>`).
-- The human keeps one board file open and watches it: `hardware/boards/stm32u585/build/kicad/stm32u585.kicad_pcb`.
+- The human keeps one board file open and watches it, that of the board in work:
+  `hardware/boards/<name>/build/kicad/<name>.kicad_pcb`.
   Every finished change goes there with `./x board build`; no other board file is made for the human. Trials stay in
   `.scratch/`.
 - If the human contradicts a guideline, ask which one holds.
