@@ -22,6 +22,7 @@ modules of the second table, and `./x board build <name>` builds it.
 | `lib/src/front.py`, `lib/src/bus.py`, `lib/src/room.py`, `lib/src/river.py`, `lib/src/bends.py`, `lib/src/below.py`, `lib/src/around.py` | the routing, all in `place.py`'s run: what stands in front of the target's sides, the buses as they leave the testers, the room a line keeps for the lines after it, the search for a way, the bends, what is left for the planes and the bottom layer, and the bus round the board between the testers |
 | `lib/src/layouts.py`, `lib/src/layouts/` | the layouts: one per class (the series resistor's two: with an exit, and for a pin out of order with a via; the pull-up's two: behind a series resistor, and alone on its line), per supply switch (in front of a supply pin, or on a signal pin's line), a capacitor's in a row (one per footprint), the tester's (Raspberry Pi's, MIT), the USB socket's, and the clock's; each a small KiCad board, checked alone with the board's rules. A board's own lie in its `src/layouts/` |
 | `lib/src/parts.py`, `lib/src/circuit.py`, `lib/src/board.py`, `lib/src/schematic.py` | the part types, the circuit's form, the whole board's circuit, and its KiCad sheets in the board's `build/kicad/` |
+| `lib/src/describe.py` | what the board says about itself to the host software, for its master's OTP; the form is in its text. Every build writes it to the board's `build/`: `otp.bin`, the compressed image, and `otp.json`, the same to read |
 | `lib/src/main.py`, `lib/src/steps.py` | `./x board build [BOARD]`: the board's `src/` onto the path, then all steps |
 | `lib/src/cache.py` | what the build takes from the tool cache: KiCad's tree and a board's pinned downloads, each through its tool module (`tools/tool/`, `env/versions.toml`) |
 
@@ -34,6 +35,7 @@ modules of the second table, and `./x board build <name>` builds it.
 | `src/checks.py` | what formulas settle of this board alone |
 | `src/layouts/` | the layouts of this target's own circuits (the STM32U585's: the switching regulator's, from ST, and VDD's switch) |
 | `models/` | the target's IBIS file, xz-compressed, with the licence text of its maker's archive: checked in, since no build can fetch it |
+| `otp/` | the OTP files of the boards that were made, each named by the commit on its silkscreen: checked-in copies of `build/otp.json` and `build/otp.bin` as the build of that commit, without changes, wrote them |
 | `build/` | what `./x board build` writes, its files named after the board: the board (`kicad/<name>.kicad_pcb`), its picture from above (`kicad/<name>.svg`), the fab's files (`fab/`); only `build/pins.json` is checked in. The gate's run on GitHub keeps the board, the picture, and the fab's files as the artifact `boards` |
 
 | In the worktree | What |

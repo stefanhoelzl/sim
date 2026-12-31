@@ -39,8 +39,10 @@ GIT_TIMEOUT = 10  # s
 OURS = (pathlib.Path(__file__).parents[1], BUILD.parent)  # the folders of the board's files: the library's, its own
 
 
-def version() -> str:
-    """The commit the board is built from, as git names it, with a + where the board's files differ from it."""
+def version(*form: str) -> str:
+    """The commit the board is built from, as git names it (`--short`: as the silkscreen has it), with a + where the
+    board's files differ from it.
+    """
 
     def git(*words: str) -> str:
         done = subprocess.run(  # noqa: S603 (fixed arguments of our own)
@@ -52,7 +54,7 @@ def version() -> str:
         )
         return done.stdout.strip() if done.returncode == 0 else ""
 
-    commit = git("rev-parse", "--short", "HEAD")
+    commit = git("rev-parse", *form, "HEAD")
     return f"{commit}{'+' if git('status', '--porcelain', '--', *map(str, OURS)) else ''}" if commit else "no commit"
 
 
@@ -66,7 +68,7 @@ def words(board: Board) -> list[dict[str, str | float]]:
     the words before it; a probe pad's as `_probe_names` says.
     """
     out: list[Word] = [
-        (line, TITLE[0], TITLE[1] + n * LINES, LETTERS) for n, line in enumerate((TARGET.mpn, version()))
+        (line, TITLE[0], TITLE[1] + n * LINES, LETTERS) for n, line in enumerate((TARGET.mpn, version("--short")))
     ]
     taken = [_room(word) for word in out]
     for ref, at in board.places.items():

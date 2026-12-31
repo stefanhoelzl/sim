@@ -19,6 +19,9 @@ PIN_DATA = download("st-open-pin-data-stm32u585zitxq")
 IBIS = pathlib.Path(__file__).parents[1] / "models" / "stm32u575_585_lqfp144_smps.ibs.xz"
 FAMILY = "io8_100m_ft"  # for a pin the file gives no model (PA15 and PB15): the plain 5 V tolerant pad
 V_LOWER = {"slow": 2.24, "fast": 2.37}  # the lower supply: 2.3 V by its divider, 1 % parts and the reference's 1 %
+LEVELS = {"3.3V": False, "2.3V": True}  # the supply's levels, and whether each is the lower one
+# What feeds a pin's output, where it isn't VDD (DS13086 §3.9.1 and §3.9.2). VBAT's pins run from VDD while that is on
+FED_BY = {"PG([2-9]|1[0-5])": "VDDIO2", "PC1[345]": "VBAT", "PA1[12]": "VDDUSB"}
 # DS13086 Tables 27 and 95: the pin's rating over its supply, and its input levels as parts of it
 TARGET_LEAST, TARGET_OVER, TARGET_MOST = -0.3, 4.0, 6.0  # V
 TARGET_LOW, TARGET_HIGH = 0.3, 0.7

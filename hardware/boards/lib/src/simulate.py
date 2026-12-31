@@ -3,7 +3,9 @@ end and its tester at the other. It runs in the ways the pin's test units use it
 and judges the approved measures. From it come the resistors and the longest track of each pin.
 """
 
+import functools
 import json
+import math
 from dataclasses import asdict, dataclass
 
 import models as m
@@ -18,6 +20,7 @@ from supply import Supply
 from target import (
     BUILD,
     FAST_AT_RESET,
+    LEVELS,
     TARGET,
     TARGET_HIGH,
     TARGET_LEAST,
@@ -275,6 +278,33 @@ def hints() -> dict[str, Hint]:
     out = {pin: hint for pin, hint in found.items() if hint is not None}
     RESULT.write_text(json.dumps({pin: asdict(h) for pin, h in out.items()}, indent=1))
     return out
+
+
+def edge(found: dict[str, Hint], pin: str) -> tuple[str, dict[str, float | None]]:
+    """The fastest edge (ns, rounded down) the target may drive a pin with, at each level of its supply: that of its
+    fastest setting which keeps the voltage limits over the pin's longest track, with every slower one; None: not even
+    the slowest does. Nothing for a pin that isn't simulated.
+    """
+    if pin in SETTLED:
+        return pin, {}
+    c, length = board(values(found)), found[pin].longest
+    out: dict[str, float | None] = {}
+    for level, lower in LEVELS.items():
+        use = Use("TARGET", open_drain=False, fast=True, lower=lower, delay=SLOW_ENOUGH)
+        out[level] = None
+        for speed in SPEEDS:
+            runs = [Run(pin, use, speed, e, length, near(c, pin)) for e in ENDS]
+            if not all(_holds(judge(r, spice.run(deck(c, r), ("die", "pad")))) for r in runs):
+                break
+            pad = m.pad(pin, speed, "1v8" if lower else "3v3", "fast")
+            out[level] = math.floor(min(pad.rise, pad.fall) * 1e11) / 100
+    return pin, out
+
+
+def edges(found: dict[str, Hint]) -> dict[str, dict[str, float | None]]:
+    """Every wired pin's fastest edges."""
+    with spice.pool() as pool:
+        return dict(pool.map(functools.partial(edge, found), found, chunksize=1))
 
 
 def values(found: dict[str, Hint]) -> dict[tuple[str, Class], str]:

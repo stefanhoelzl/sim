@@ -38,6 +38,18 @@ RAILS = {GND, V3, "+5V", "+2V3", "VDD", "VBAT", "VDDIO2", "VDDUSB", "VDD11", "VB
 # impedance.
 SETTLED: dict[str, str | None] = {"NRST": None, "VREF+": None, "VLXSMPS": "1.5k"}
 
+LISTEN_ONLY = {"VREF+", "VLXSMPS"}  # the chip's own supplies' outputs: no tester drives them
+# What each supply's switch does, by the levels of its tester pins (TPS2116 SLVSFG1A §7.3.1, TPS22917 SLVSDW8B); the
+# switch on a pin's line is one of the pin's controls, by a name of its own
+SWITCH_STATES = {
+    "VDD": {
+        "3.3V": {Supply.VDD: "low", Supply.VDD_LOWER: "low"},
+        "2.3V": {Supply.VDD: "low", Supply.VDD_LOWER: "high"},
+        "off": {Supply.VDD: "high", Supply.VDD_LOWER: "low"},
+    }
+} | {s.name: {"off": {s: "low"}, "on": {s: "high"}} for s in (Supply.VBAT, Supply.VDDIO2, Supply.VDDUSB)}
+PIN_SWITCHES = {Supply.VBUS: "vbus_5v"}
+
 
 def target(c: Circuit) -> None:
     """The STM32U585 with what stands around it, as on ST's MB1549 and by DS13086 §5.1.6: a capacitor per supply pin,
