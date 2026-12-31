@@ -635,6 +635,11 @@ pub struct Layout {
     pub routines: Option<RoutineSlots>,
     /// How the code writes an FP operation.
     pub fp: FpForm,
+    /// The offset from the context's base of the limits that the code compares with, on a chip that lists an interceptor
+    /// ([`Chip::INTERCEPTORS`](crate::memory::Chip::INTERCEPTORS)): for each memory of [`Layout::map`], for reads and
+    /// then for writes, a `u32` for each width and one for a frame ([`BlockOut::FRAME`]). `None` on every other chip,
+    /// whose limits are immediates of the code.
+    pub limits: Option<i32>,
 }
 
 /// How the translator writes an FP operation, by what it asks of the host's CPU, the most first.
@@ -655,7 +660,8 @@ pub enum FpForm {
 ///
 /// A read of an access's offset `o` in it is served where `o <= len - bytes`, its last byte in the range's bytes; a
 /// write where `o` lies below the block's write limit of its width ([`BlockOut::write_limit`]), below the code
-/// translated from its targets.
+/// translated from its targets. On a chip whose limits lie in the context ([`Layout::limits`]) either is served where
+/// `o` lies below its limit there ([`BlockOut::limit_at`]), which keeps it below the interceptors' ranges too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MapRange {
     /// The guest address of the first byte.
@@ -978,6 +984,9 @@ impl BlockOut {
     /// The bytes of a stage, [`BlockOut::stage`]: 16 words, which keep the stack aligned to 16.
     pub const STAGE: i32 = 64;
 
+    /// The bytes of the eight words that an exception's entry stores and its return loads by one test.
+    pub const FRAME: u32 = 32;
+
     /// The blocks written with the engine's `layout`, their buffers reserved for a block of the largest size an
     /// architecture writes, every write limit 0 until [`BlockOut::set_write_limits`]. Block code uses only relative
     /// relocations: it runs at any address.
@@ -1056,12 +1065,42 @@ impl BlockOut {
     }
 
     /// The write limit of memory `k` of the map for `width`, an immediate of the code: a write at offset `o` is served
-    /// where `o < limit`; 0, none served, for a memory past the map.
+    /// where `o < limit`; 0, none served, for a memory past the map. On a chip whose limits lie in the context the code
+    /// compares with [`BlockOut::limit_at`] instead.
     #[must_use]
     pub fn write_limit(&self, k: usize, width: Width) -> u32 {
         self.write_limits
             .get(k)
             .map_or(0, |limits| limits[MapRange::limit(width)])
+    }
+
+    /// The displacement from the stack pointer of the limit of memory `k` of the map for an access of `width` in
+    /// `direction`: the `u32` that its offset into the memory must lie below to be taken inline. It keeps the access
+    /// below the lowest range that an interceptor configured in the memory for the direction, and a write below the
+    /// translated code. `None` on a chip whose limits are immediates: a read's is the memory's end, a write's
+    /// [`BlockOut::write_limit`].
+    #[must_use]
+    pub fn limit_at(&self, k: usize, direction: Direction, width: Width) -> Option<i32> {
+        self.limit_word((k, direction), MapRange::limit(width))
+    }
+
+    /// [`BlockOut::limit_at`] for [`BlockOut::FRAME`] bytes, the offset their first byte's.
+    #[must_use]
+    pub fn frame_limit_at(&self, k: usize, direction: Direction) -> Option<i32> {
+        self.limit_word((k, direction), 3)
+    }
+
+    /// The displacement of the word `size` of the limits of a memory and a direction: a width's ([`MapRange::limit`]), or
+    /// after them a frame's.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        reason = "a memory of the map, of which a context holds a few: its words' offsets fit an i32"
+    )]
+    fn limit_word(&self, (k, direction): (usize, Direction), size: usize) -> Option<i32> {
+        let word = 8 * k + 4 * usize::from(direction == Direction::Write) + size;
+        let limits = self.layout.limits?;
+        Some(self.context_at(limits + 4 * word as i32))
     }
 
     /// The displacement from the stack pointer of the context's byte `offset`, at the depth of the code written next.
@@ -1747,6 +1786,7 @@ mod tests {
 
     fn layout() -> Layout {
         Layout {
+            limits: None,
             pc: 8,
             reason: 12,
             patch: 16,

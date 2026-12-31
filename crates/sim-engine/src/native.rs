@@ -164,6 +164,11 @@ pub(crate) struct Context {
     pub(crate) clock: CoreClock,
     /// The core's cycle at the run's first cycle, its budget's.
     pub(crate) first: CycleAt,
+    /// On a chip that lists an interceptor, for each memory, for reads and then for writes, the offsets that an access of
+    /// each width and a frame must lie below to be served by the code ([`sim::Layout::limits`], `map::words`): the engine
+    /// writes them where a run starts after a change of the ranges, and at each key check that takes another code key, a
+    /// lowering's among them. After the table, which keeps its offset.
+    pub(crate) limits: [[[u32; 4]; 2]; MEMORIES],
 }
 
 impl Context {
@@ -248,6 +253,8 @@ impl CodeStack {
             // Any clock, until the first entry sets the run's.
             (&raw mut (*context).clock).write(CoreClock::PICOSECONDS);
             (&raw mut (*context).first).write(CycleAt::ZERO);
+            // No access served, until the first run writes them.
+            (&raw mut (*context).limits).write([[[0; 4]; 2]; MEMORIES]);
             (&raw mut (*context).end).write(CycleCount::ZERO);
             (&raw mut (*context).fault).write(Fault {
                 kind: FaultKind::Bus,
@@ -319,6 +326,7 @@ pub(crate) const WORD: i32 = offset(offset_of!(Context, word));
 pub(crate) const RESUME: i32 = offset(offset_of!(Context, resume));
 pub(crate) const EXIT: i32 = offset(offset_of!(Context, exit));
 pub(crate) const TABLE_AT: i32 = offset(offset_of!(Context, table));
+pub(crate) const LIMITS: i32 = offset(offset_of!(Context, limits));
 
 /// The offset in the context of memory `k`'s host address.
 pub(crate) const fn host_at(k: usize) -> i32 {
@@ -1646,13 +1654,15 @@ fn address(helper: unsafe extern "C" fn(*mut Context, u32, u64, u32, i64) -> u64
     (helper as *const ()).expose_provenance()
 }
 
-/// What the engine's code reaches of a chip type: the helpers, whether a load may change translated code, the map, the
-/// routines of its small ranges, and the refresh of the map's words for the bus the core runs on.
+/// What the engine's code reaches of a chip type: the helpers, whether a load may change translated code, whether the
+/// code reads its limits from the context, since the chip lists an interceptor, the map, the routines of its small ranges,
+/// and the refresh of the map's words for the bus the core runs on.
 #[derive(Debug)]
 pub(crate) struct Chipset {
     pub(crate) access: AccessTable,
     pub(crate) reads_change: bool,
     pub(crate) ends_runs: bool,
+    pub(crate) intercepts: bool,
     pub(crate) map: Map,
     pub(crate) routines: Option<Routines>,
     refresh: unsafe fn(*mut Context, &mut Map),
@@ -1687,25 +1697,20 @@ fn unassembled(error: dynasmrt::DynasmError) -> io::Error {
     )
 }
 
-/// The chipset of the architecture `I` and the chip type `C`; its map empty where `map` is false, the fast path off,
-/// and on a chip that lists an interceptor, whose ranges the generated code's accesses don't look for: each takes the
-/// helper.
+/// The chipset of the architecture `I` and the chip type `C`; its map empty where `map` is false, the fast path off.
 ///
 /// # Errors
 /// [`io::ErrorKind::InvalidData`] where the routines don't assemble: a short jump out of its range.
 pub(crate) fn chipset<I: Translate, C: Chip>(map: bool) -> io::Result<Chipset> {
-    let map = if map & C::INTERCEPTORS.is_empty() {
-        Map::of::<C>()
-    } else {
-        Map::default()
-    };
-    routine::write(&map.small)
+    let map = if map { Map::of::<C>() } else { Map::default() };
+    routine::write(&map.small, Bus::<C>::INTERCEPTS)
         .map_err(unassembled)
         .map(|routines| Chipset {
             access: helpers::<I, C>(),
             reads_change: Bus::<C>::READS_CHANGE,
             // #[gamma::skip(logical.or_remove_left, reason = "the one architecture has registers of its own, so the other operand is true")]
             ends_runs: Bus::<C>::ENDS_RUNS || !I::OWN.is_empty(),
+            intercepts: Bus::<C>::INTERCEPTS,
             map,
             routines,
             refresh: refresh::<C>,
@@ -1903,13 +1908,13 @@ mod tests {
     }
 
     /// The indirect table lies at offset 208, a multiple of 16, the size of its entries, so that each entry lies in one
-    /// 16-byte line; the context holds 65 840 bytes (specs/planned/memory-access/instant.md and site-layout.md at
-    /// 53b89502d, "What changes"; specs/planned/connections/clocks.md at caefe55d3, "Tests that change").
+    /// 16-byte line (specs/planned/memory-access/site-layout.md at 53b89502d, "What changes"); the context holds 66 096
+    /// bytes (specs/planned/dma/interceptors-engine.md, "Tests that decide 'done'").
     #[test]
     fn the_table_lies_at_offset_208_a_multiple_of_its_entries() {
         let table = offset_of!(Context, table);
         assert_eq!((table, table % 16), (208, 0));
-        assert_eq!(size_of::<Context>(), 65_840);
+        assert_eq!(size_of::<Context>(), 66_096);
     }
 
     /// The chip of the MXCSR test: the code's flash.

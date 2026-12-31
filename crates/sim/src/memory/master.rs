@@ -8,7 +8,7 @@ use super::table;
 use super::{
     AddressRange, All, BusFault, Chip, Delivered, Hull, Leaf, MAX_TARGETS, ROUTES, Reach, Slot,
     Transfer, View, Width, Wired, Woke, access_at, delivered, due, intercepting, mask, model_at,
-    set_of, watched_general,
+    set_of, walk, watched_general,
 };
 use crate::time::Instant;
 
@@ -299,6 +299,11 @@ fn called<C: Chip, const S: usize>(
 /// The transfer of `step`, made at `at`: its answer, and what it, its callback, and the reactions to it did. The route
 /// is read here, at each transfer, so that a range that the call before it set counts; on a marked page the walk comes
 /// first.
+#[expect(
+    clippy::inline_always,
+    reason = "measured: called, each transfer of a chip that lists an interceptor costs 51 host instructions more"
+)]
+#[inline(always)]
 fn made<C: Chip>(
     (state, region, agenda): Reach<'_, C::State>,
     now: &mut Instant,
@@ -332,6 +337,16 @@ fn made<C: Chip>(
         Ok(answered.value)
     };
     (answer, woke)
+}
+
+/// The walk before a transfer of a master at `at`, whose bytes and direction are `access` ([`walk`]): out of the line of
+/// the wake-up, since few transfers meet a range.
+// Measured on eager kernels of `dmabench` with an interceptor listed: built into the wake-up it costs up to 0.6 % more, in
+// the module of `walk`, not in this one, up to 1.5 %.
+#[cold]
+#[inline(never)]
+pub(super) fn walk_step<C: Chip>(reach: Reach<'_, C::State>, access: AddressRange, at: Instant) {
+    walk::<C>(reach, access, at);
 }
 
 /// What a transfer of a master answered: the value read, 0 for a write, or that it was refused; and whether it changed

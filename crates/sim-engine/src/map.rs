@@ -9,13 +9,14 @@
 //!                                                                          └► small ranges, by address
 //!  entry, a new bus or code key ──► refresh: each memory's host address, each small range's table entry
 //!  translation ──► write limits from the hulls of the bus's translated code (specs/architecture/access-site.md)
+//!  a set or a release of an interceptor's range ──► the bytes that lie free below the ranges, at the next run's start
 //! ```
 //!
 //! The merge is exact: the bus lays the targets' bytes out in guest-address order with no gap, so ranges adjacent in
 //! guest addresses are adjacent in the region. The rule reads lengths and accesses, never a kind of target.
 
-use sim::MapRange;
 use sim::memory::{Bus, Chip, MapAccess, Shape, TargetId, Width};
+use sim::{BlockOut, MapRange};
 
 use crate::code::Code;
 use crate::native::{self, Context};
@@ -103,6 +104,14 @@ pub(crate) fn limits(bytes: u32) -> [u32; 3] {
     WIDTHS.map(|width| bytes.saturating_add(1).saturating_sub(width.bytes()))
 }
 
+/// The words of a memory and a direction in the context ([`sim::Layout::limits`]), for accesses to `bytes` bytes: a limit
+/// for each width, and one for a frame.
+pub(crate) fn words(bytes: u32) -> [u32; 4] {
+    let [w8, w16, w32] = limits(bytes);
+    let frame = bytes.saturating_add(1).saturating_sub(BlockOut::FRAME);
+    [w8, w16, w32, frame]
+}
+
 /// The bytes of an entry of the routines' table, [`TableEntry`].
 pub(crate) const ENTRY: usize = size_of::<TableEntry>();
 
@@ -126,6 +135,9 @@ pub(crate) struct Map {
     /// The small ranges whose entries the arena doesn't hold, each once: [`Map::write_table`] visits only them. Its
     /// capacity, every small range, set at the map's creation, so that a push never allocates.
     unwritten: Vec<usize>,
+    /// Per range, the memories then the small ranges: its bytes below the interceptors' ranges as last taken, for reads
+    /// and for writes; all of them on a chip that lists none.
+    free: Vec<[u32; 2]>,
 }
 
 impl Map {
@@ -149,12 +161,36 @@ impl Map {
         small.sort_by_key(|source| source.base);
         let entries = vec![TableEntry::default(); small.len()];
         let unwritten = Vec::with_capacity(small.len());
+        let sources = memories.iter().chain(&small);
+        let free = sources.map(|source| [source.len; 2]).collect();
         Self {
             memories,
             small,
             entries,
             unwritten,
+            free,
         }
+    }
+
+    /// Takes the bytes that lie free below the ranges of the interceptors of `bus`.
+    pub(crate) fn take_free<C: Chip>(&mut self, bus: &Bus<C>) {
+        let sources = self.memories.iter().chain(&self.small);
+        for (free, source) in self.free.iter_mut().zip(sources) {
+            *free = [false, true].map(|write| bus.free((source.base, source.len), write));
+        }
+    }
+
+    /// The free bytes of each memory, for reads and for writes.
+    pub(crate) fn free_memories(&self) -> &[[u32; 2]] {
+        &self.free[..self.memories.len()]
+    }
+
+    /// Whether an interceptor's range of reads, and one of writes, touches a small range.
+    pub(crate) fn touched(&self) -> [bool; 2] {
+        let small = self.free[self.memories.len()..].iter().zip(&self.small);
+        small.fold([false; 2], |[read, write], (free, source)| {
+            [read || free[0] < source.len, write || free[1] < source.len]
+        })
     }
 
     /// The memories as the code reads them: each with the context offset of its host address.

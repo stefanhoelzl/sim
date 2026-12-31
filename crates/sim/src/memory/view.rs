@@ -331,6 +331,8 @@ impl View<'_> {
     pub fn intercept(&mut self, range: AddressRange) {
         let listed = match &mut self.slot {
             Slot::Agenda(slots, slot) => {
+                // The generated code keeps below a range from the next run on.
+                slots.end_run();
                 let (ranges, table) = slots.ranges_mut();
                 ranges.add(table, (*slot, range))
             }

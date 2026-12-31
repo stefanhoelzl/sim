@@ -1,0 +1,224 @@
+The spike of feature 10's note (../../interceptors-engine.md). Throwaway code; base 024eb720b, feature 9 built. Host: Ryzen 7 7840U,
+valgrind 3.22.0. Instructions: the windows of `./x bench` under callgrind, deterministic under any load.
+
+engine-limits.patch      on the base: the design, its switches in crates/sim/src/memory/spike.rs, read at build time, and the examples
+                         left out, which lie here: engine-core.rs, engine-frame.rs, engine-micro.rs (examples of sim-model-bench)
+engine-lazy-dma.patch    on it: BenchDma's lazy stand-in, from ../watches/check-every-access.patch, its ranges set by View::intercept and
+                         its units moved by Bytes::load and store
+engine-build.sh          a runner as bin/TAG; it expects target/spike/ with base/ (the base's tree), plain/ and lazy/ (the bench machine's
+                         files that the second patch changes, without and with it)
+engine-cycles.py         host cycles of runners linked in random orders
+engine-micro.sh          one access of the core
+
+SPIKE_LIST=0 lists no interceptor, 1 one that sets no range, 2 the lazy stand-in. SPIKE_LOWER: a limit under a range is 0 its start, 1 the
+value 0 for the memory and direction, 2 the value 0 for every memory (6b's form). SPIKE_FRAME: a frame's test is 0 a word of its own, 1 the
+immediate and its last word's limit, 2 the immediate alone (a rule left out). SPIKE_IMMEDIATE=1 keeps the immediates on a chip that lists
+one, right only while no range is set. SPIKE_OFF leaves a rule out: 1 a set ends the run, 2 the limits, 3 the routines' words, 4 the ranges'
+bound at a lowering, 5 the code's bound at a release, 9 both 2 and 3.
+
+Tags: B0 the base; B1 the base with an interceptor listed (SPIKE_LIST=1) and its no-map condition taken out, two changed lines and no limits;
+N LIST=0; M LIST=1 IMMEDIATE=1; I LIST=1; I1 LIST=1 FRAME=1; L LIST=2; L1 and L2 with LOWER=1 and 2; L9 with OFF=9, the core's side blind.
+
+## The generated code and the guest's cycles
+B0 against N, by the block maps, but for a helper's host address: 80 of 80 the same. Guest cycles of I, I1, M (80 benchmarks) and of L, L1, L2,
+L9 (dmabench's 11): all B0's; every benchmark prints its expected line.
+N's rises are the translator's: `nm` shows dynasmrt's X64Relocation::write_value out of line, which B0 inlines. Still out of line without the
+routine that serves nothing, without the second form of the frame's test, and with an immediate in place of the site's memory operand.
+
+## Windows, percent of B0
+benchmark                             B0        N       B1        M        I       I1
+coremark                        17457896    +0.29    +0.05    +0.34    +0.38    +0.38
+embench-aha-mont64              10894011    +0.01        -    +0.01    +0.01    +0.01
+embench-crc32                   16389299    +0.00        -    +0.00    +0.00    +0.00
+embench-cubic                   17906635    +0.00        -    +0.00    +0.00    +0.00
+embench-edn                     17973872    +0.00        -    +0.00    +0.01    +0.01
+embench-huffbench               12540724    +0.01        -    +0.01    +0.01    +0.01
+embench-matmult-int             19173905    +0.00        -    +0.00    +0.01    +0.01
+embench-minver                  16027934    +0.01        -    +0.01    +0.01    +0.01
+embench-nbody                   11312516    +0.00        -    +0.00    +0.00    +0.00
+embench-nettle-aes              15654056    +0.01        -    +0.01    +0.01    +0.01
+embench-nettle-sha256           11447451    +0.01        -    +0.01    +0.01    +0.01
+embench-nsichneu                16041956    +0.01        -    +0.01    +0.01    +0.01
+embench-picojpeg                17017653    +0.01        -    +0.01    +0.01    +0.01
+embench-qrduino                 13675676    +0.01        -    +0.01    +0.01    +0.01
+embench-sglib-combined          14745505    +0.00        -    +0.00    +0.00    +0.00
+embench-slre                    14496272    +0.00        -    +0.00    +0.00    +0.00
+embench-st                      14729122    +0.01        -    +0.01    +0.01    +0.01
+embench-statemate                9941998    +0.01        -    +0.01    +0.01    +0.01
+embench-ud                      15293135    +0.00        -    +0.00    +0.00    +0.00
+embench-wikisort                10902341    +0.01        -    +0.01    +0.01    +0.01
+membench-system-queue           14243974    +0.09        -    +0.10    +0.11    +0.11
+membench-system-stream          15339139    +0.19        -    +0.22    +0.25    +0.25
+membench-system-lists           16330522    +0.14        -    +0.16    +0.18    +0.18
+membench-system-alloc           15427572    +0.15        -    +0.17    +0.20    +0.20
+membench-system-packets         17193785    +0.34        -    +0.39    +0.44    +0.44
+membench-system-calls           20481948    +0.13        -    +0.14    +0.16    +0.16
+membench-system-copies          14066720    +0.11        -    +0.13    +0.14    +0.14
+membench-system-interpreter     16834403    +0.18        -    +0.21    +0.24    +0.24
+membench-arrays-dot             17333418    +0.17        -    +0.19    +0.22    +0.22
+membench-arrays-biquad          13552879    +0.11        -    +0.12    +0.13    +0.13
+membench-arrays-fft             17456650    +0.11        -    +0.13    +0.14    +0.14
+membench-arrays-strided         14392769    +0.11        -    +0.12    +0.13    +0.13
+membench-arrays-cipher          18152048    +0.31        -    +0.36    +0.41    +0.41
+membench-arrays-hash            12194114    +0.16        -    +0.18    +0.21    +0.21
+membench-arrays-bignum          15740443    +0.06        -    +0.07    +0.08    +0.08
+membench-arrays-pixels          13980029    +0.13        -    +0.15    +0.16    +0.16
+membench-system                 66613197    +0.32        -    +0.36    +0.41    +0.41
+membench-arrays                261968770    +0.07        -    +0.08    +0.09    +0.09
+membench-code-queue             28743790    +0.04    +3.09    +3.14    +3.14    +3.14
+membench-code-stream            28052870    +0.11    +2.85    +2.96    +2.97    +2.97
+membench-code-lists             29018108    +0.08    +2.74    +2.82    +2.83    +2.83
+membench-code-alloc             26274141    +0.09    +2.57    +2.66    +2.67    +2.67
+membench-code-packets           30612758    +0.19    +2.75    +2.94    +2.97    +2.97
+membench-code-calls             46776150    +0.06    +3.53    +3.58    +3.59    +3.59
+membench-code-copies            29288398    +0.05    +3.18    +3.24    +3.24    +3.24
+membench-code-interpreter       21490319    +0.14    +1.58    +1.72    +1.74    +1.74
+membench-code                  123880056    +0.17    +2.90    +3.08    +3.10    +3.10
+membench-registers-poll-short    90179917    +0.00    +3.27    +3.27    +3.27    +3.27
+membench-registers-timebase    119812323    +0.01    +2.47    +2.48    +2.48    +2.48
+membench-registers-status      106131391    +0.01    +2.71    +2.72    +2.72    +2.72
+membench-registers-items       192848296    +0.00    +1.60    +1.60    +1.60    +1.60
+membench-registers-writes       67317202    +0.00    +4.46    +4.46    +4.46    +4.46
+membench-registers-config      103596147    +0.01    +3.04    +3.04    +3.05    +3.05
+membench-registers-poll-long    91982233    +0.00    +3.29    +3.29    +3.30    +3.30
+membench-registers             101033339    +0.03    +2.97    +3.01    +3.01    +3.01
+irqbench-svc-call               68883973    +0.01    +0.00    +0.01    +0.01    +1.14
+irqbench-svc-number             67188315    +0.00    +0.00    +0.01    +0.01    +1.70
+irqbench-svc-unprivileged       64234458    +0.01    +0.00    +0.01    +0.01    +1.35
+irqbench                        61517347    +0.02    +0.00    +0.02    +0.03    +1.32
+irqbench-pendsv-switch         167049596    +0.01    +0.20    +0.20    +0.20    +0.59
+irqbench-systick-poll            9936950    +0.04    +0.00    +0.04    +0.05    +0.06
+irqbench-systick-wfi             4187672    +0.09    -0.10    -0.01    +0.60    +0.96
+irqbench-systick-preempt        13207572    +0.05    -0.03    +0.02    +0.22    +0.33
+sigbench-periodic               38447603    +0.44    +1.30    +1.74    +1.74    +1.74
+sigbench-deadline               37575283    +0.08    +1.35    +1.43    +1.44    +1.44
+sigbench-sampling               38889780    +0.04    +2.71    +2.75    +2.76    +2.76
+sigbench-chain                  73004720    +0.01    +1.75    +1.76    +1.76    +1.76
+sigbench-clocks                 45361538    +0.12    +1.62    +1.74    +1.74    +1.74
+sigbench                      7771021192    +0.29    +1.42    +1.72    +1.72    +1.72
+dmabench-copy                 1175957468    +0.00    +8.22    +8.22    +8.22    +8.22
+dmabench-message-irq           185048313    +0.02    +4.52    +4.53    +4.57    +4.57
+dmabench-message-poll          466105316    +0.03    +3.84    +3.87    +4.11    +4.11
+dmabench-ring-in                 6822305    +0.24    +3.78    +4.01    +4.08    +4.09
+dmabench-ring-out               75605665    +0.04    +1.66    +1.70    +1.80    +1.81
+dmabench-periph                121463601    +0.04    +5.88    +5.92    +5.98    +5.98
+dmabench-list                   63471017    +0.03    +4.11    +4.14    +4.19    +4.19
+dmabench-2d-poll              2054185510    +0.05    +4.98    +5.03    +5.45    +5.45
+dmabench-2d-irq               1224773281    +0.05    +5.38    +5.44    +5.92    +5.92
+dmabench-head                   13130710    +0.15    +3.86    +4.00    +4.10    +4.11
+dmabench                      3350529973    +0.01    +3.91    +3.92    +4.02    +4.03
+
+## Lazy: the stand-in, windows; L9 the core's limits left open; percent of L9, and L of I, the eager one listed
+                                   I           L          L9     L/L9    L1/L9    L2/L9      L/I
+dmabench-copy             1272649261   113385542   113197100    +0.17    +0.69    +0.73   -91.09
+dmabench-message-irq       193505851   200861498   200861498    +0.00    +0.00    +0.00    +3.80
+dmabench-message-poll      485256685   493497805   493497805    +0.00    +0.00    +0.00    +1.70
+dmabench-ring-in             7100703     7290976     7290976    +0.00    +0.00    +0.00    +2.68
+dmabench-ring-out           76970222    77555511    77555511    +0.00    +0.00    +0.00    +0.76
+dmabench-periph            128722791   136195944   136195944    +0.00    +0.00    +0.00    +5.81
+dmabench-list               66129728    68010981    68010981    +0.00    +0.00    +0.00    +2.84
+dmabench-2d-poll          2166208436   751705689   751701189    +0.00    +0.00    +0.00   -65.30
+dmabench-2d-irq           1297258992   278724671   260389471    +7.04    +7.04    +7.05   -78.51
+dmabench-head               13668955    14812901    14812901    +0.00    +0.00    +0.00    +8.37
+dmabench                  3485255693  3471779180  3470985001    +0.02    +0.02    +0.02    -0.39
+
+## engine-core.rs, engine-frame.rs: lazy against eager (whole, cut at every cycle, at every seventh)
+== full
+559 acts, 134160 runs, 131280 of them with a hit, 3586997 hits, 11730 that run on; 0 acts differ
+two cores: 160 runs, 8 differ; 3514 hits
+== off1
+559 acts, 134160 runs, 131280 of them with a hit, 3584679 hits, 11730 that run on; 4 acts differ
+  Flash: starts it in the callback, then 3 NOPs and loads the output, 0 NOPs, cut 7
+  Mid: starts it in the callback, then 3 NOPs and loads the output, 0 NOPs, cut 7
+  Small: starts it in the callback, then 3 NOPs and loads the output, 0 NOPs, cut 7
+  Big: starts it in the callback, then 3 NOPs and loads the output, 0 NOPs, cut 7
+two cores: 160 runs, 8 differ; 3514 hits
+== off2
+559 acts, 134160 runs, 131280 of them with a hit, 3397583 hits, 11730 that run on; 172 acts differ
+  Big: loads 4 bytes at 20 of the output, 22 NOPs, cut 0
+  Big: loads an unaligned word at 2 of the output, 2 NOPs, cut 0
+  Big: LDM of the output, 2 NOPs, cut 0
+  Big: reads the count twice, then the output, 10 NOPs, cut 0
+  Big: an exception's frame below 0 of the input, 0 NOPs, cut 0
+  Big: starts it in the callback, then 9 NOPs and loads the output, 0 NOPs, cut 0
+two cores: 160 runs, 160 differ; 160 hits
+== off3
+559 acts, 134160 runs, 131280 of them with a hit, 3559532 hits, 11730 that run on; 66 acts differ
+  Small: stores 1 bytes at -1 of the output, 1 NOPs, cut 7
+  Small: stores 2 bytes at 4 of the output, 6 NOPs, cut 0
+  Small: stores 4 bytes at -4 of the output, 1 NOPs, cut 7
+  Small: LDM of the output, 2 NOPs, cut 0
+  Small: stores 1 bytes at 0 of the input, 2 NOPs, cut 0
+  Small: stores 2 bytes at 20 of the input, 22 NOPs, cut 0
+two cores: 160 runs, 8 differ; 3514 hits
+== frame2
+559 acts, 134160 runs, 131280 of them with a hit, 3494216 hits, 11730 that run on; 36 acts differ
+  Big: an exception's frame below 4 of the output, 1 NOPs, cut 0
+  Big: starts it in the callback, then 3 NOPs and takes a frame in it, 0 NOPs, cut 0
+  Mid: an exception's frame below 32 of the input, 33 NOPs, cut 0
+  Flash: starts it in the callback, then 0 NOPs and takes a frame in it, 0 NOPs, cut 0
+  Flash: starts it in the callback, then 9 NOPs and takes a frame in it, 0 NOPs, cut 0
+  Big: an exception's frame below 0 of the output, 1 NOPs, cut 0
+two cores: 160 runs, 8 differ; 3514 hits
+== frame1
+559 acts, 134160 runs, 131280 of them with a hit, 3586997 hits, 11730 that run on; 0 acts differ
+two cores: 160 runs, 8 differ; 3514 hits
+== low1
+559 acts, 134160 runs, 131280 of them with a hit, 3586997 hits, 11730 that run on; 0 acts differ
+two cores: 160 runs, 8 differ; 3514 hits
+== low2
+559 acts, 134160 runs, 131280 of them with a hit, 3586997 hits, 11730 that run on; 0 acts differ
+two cores: 160 runs, 8 differ; 3514 hits
+With three acts more, code first translated in the RAM beside a range (562 acts, 134880 runs, 132000 with a hit):
+the design 0 acts differ; SPIKE_OFF=4 1 act: runs code of its RAM, then loads the output; SPIKE_OFF=5 1 act: ... then rewrites it and runs it again
+two cores: 160 runs, 8 differ, in turns of 8, in every form but SPIKE_OFF=2 (160 differ): the limit of taking turns
+engine-frame: 3 acts, 720 runs; 1 act differs, the unaligned store's
+lazy_master.rs, 51 tests: the design, OFF=1, and OFF=3 pass; OFF=2 fails 22
+Unit and doc tests of sim, sim-engine, sim-arch-armv8m, sim-model-cortex-m: one failure, the context's pinned size
+
+## One access of the core (engine-micro.sh): word is the design, low1 SPIKE_LOWER=1
+SRAM, a chip that lists none                      read  10.8 write  10.7
+SRAM, one listed, no range                        read  10.8 write  10.7
+SRAM, a range of 1 KB from its middle, below it   read  10.8 write  10.7   low1 65.8, 68.7
+SRAM, above it, another page                      read  65.8 write  68.7
+SRAM, beside it, on its page                      read 200.8 write 230.7
+SRAM, in it, the catch-up empty                   read 207.8 write 238.7
+the flash, a range in SRAM                        read  14.8 write  60.7
+
+## A change, and a master's transfer (callgrind, dmabench-copy)
+L: 1141 rewrites of the limits, 1140 changes of a range: Map::take_free 227430, write_context_limits 142500; View::intercept 1140 calls 196902
+B0 against B1: wake_master 937536 calls, 1156 and 1257 each, two transfers a call; made, inlined in B0, 159.5 a call in B1
+
+## Host cycles (engine-cycles.py, 5 rounds, 5 link orders): B the base, I one listed. Per form the median of the orders against B's median,
+## [the range of its orders], the median of the paired ratios; q the runs' quartile distance, percent
+coremark                     B  +0.0 [ -0.1, +0.2]  +0.0  I  +3.8 [ +3.7, +4.4]  +3.8  q 0.4
+embench-aha-mont64           B  +0.0 [ -0.4, +0.5]  +0.0  I  +0.2 [ +0.1, +0.4]  +0.2  q 0.4
+embench-crc32                B  +0.0 [ -0.2, +0.9]  +0.0  I  +5.0 [ +4.9, +5.2]  +5.0  q 0.4
+embench-cubic                B  +0.0 [ -1.1, +0.3]  +0.0  I  +0.6 [ +0.4, +1.2]  +1.2  q 1.1
+embench-edn                  B  +0.0 [ -0.6, +0.5]  +0.0  I  +9.8 [ +9.8,+10.1] +10.2  q 0.7
+embench-huffbench            B  +0.0 [ -0.2, +0.1]  +0.0  I  +2.6 [ +2.5, +3.0]  +2.6  q 0.5
+embench-matmult-int          B  +0.0 [ -0.5, +0.0]  +0.0  I  +8.9 [ +8.6, +9.2]  +9.1  q 0.9
+embench-minver               B  +0.0 [ -0.2, +0.2]  +0.0  I  +1.0 [ +0.7, +1.2]  +0.9  q 1.1
+embench-nbody                B  +0.0 [ -0.8, +1.5]  +0.0  I  -0.1 [ -0.3, +0.7]  +0.4  q 1.5
+embench-nettle-aes           B  +0.0 [ -0.2, +0.9]  +0.0  I  +4.0 [ +3.9, +4.4]  +4.2  q 0.7
+embench-nettle-sha256        B  +0.0 [ -0.3, +0.7]  +0.0  I  +4.2 [ +3.8, +4.6]  +4.5  q 1.3
+embench-nsichneu             B  +0.0 [ -3.5, +1.9]  +0.0  I -16.8 [-18.7, -9.9] -16.8  q 2.5
+embench-picojpeg             B  +0.0 [ -0.1, +0.2]  +0.0  I  +3.8 [ +3.6, +4.8]  +4.0  q 0.9
+embench-qrduino              B  +0.0 [ -0.5, +0.5]  +0.0  I  +4.6 [ +4.6, +5.5]  +4.6  q 0.9
+embench-sglib-combined       B  +0.0 [ -0.1, +0.2]  +0.0  I  +4.2 [ +4.1, +4.5]  +4.3  q 0.4
+embench-slre                 B  +0.0 [ -0.1, +0.5]  +0.0  I  +1.7 [ +1.4, +1.9]  +1.7  q 0.5
+embench-st                   B  +0.0 [ -0.5, +0.3]  +0.0  I  +0.6 [ +0.4, +1.0]  +0.7  q 0.9
+embench-statemate            B  +0.0 [ -0.2, +0.4]  +0.0  I  +8.2 [ +8.0, +8.5]  +8.2  q 0.3
+embench-ud                   B  +0.0 [ -0.2, +0.3]  +0.0  I  +2.2 [ +1.9, +2.4]  +2.1  q 0.7
+embench-wikisort             B  +0.0 [ -0.0, +0.4]  +0.0  I  +2.4 [ +2.1, +2.6]  +2.1  q 0.9
+membench-system              B  +0.0 [ -0.7, +1.2]  +0.0  I  +3.1 [ +1.7, +4.1]  +2.9  q 0.9
+membench-code                B  +0.0 [ -1.2, +0.4]  +0.0  I  +1.7 [ +1.3, +2.5]  +2.2  q 0.9
+membench-registers           B  +0.0 [ -0.9, +6.9]  +0.0  I  +2.0 [ +0.6, +5.6]  +1.6  q 1.0
+sigbench                     B  +0.0 [ -0.5, +3.3]  +0.0  I  +0.4 [ +0.1, +0.6]  +0.4  q 0.6
+irqbench-svc-call            B  +0.0 [ -2.3, +3.8]  +0.0  I  -0.2 [ -0.4, +0.8]  +0.2  q 3.0
+irqbench-svc-number          B  +0.0 [ -3.9, +5.9]  +0.0  I  +2.5 [ +1.0, +4.7]  +4.1  q 5.5
+irqbench-pendsv-switch       B  +0.0 [ -0.2, +3.3]  +0.0  I  +2.1 [ +1.1, +3.1]  +1.3  q 1.0
+irqbench-systick-preempt     B  +0.0 [ -0.5, +0.6]  +0.0  I  +0.1 [ -0.1, +0.2]  +0.2  q 0.3
+irqbench-systick-wfi         B  +0.0 [ -1.4, +0.9]  +0.0  I  +0.3 [ -0.7, +2.3]  +0.3  q 1.2
+irqbench                     B  +0.0 [ -2.0, +6.9]  +0.0  I  +2.8 [ +0.2, +3.5]  +1.3  q 4.3
+membench-arrays              B  +0.0 [ -0.8, +1.0]  +0.0  I  +0.9 [ +0.0, +1.7]  +1.0  q 0.8

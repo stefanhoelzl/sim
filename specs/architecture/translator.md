@@ -39,7 +39,8 @@ an instruction boundary is the one the architecture's manual defines.
   and whether it accesses memory, writes the PC, or sets ITSTATE.
 - **Boundary**: the place between two instructions of a block.
 - **Context**: the engine's words the code reads and writes, over the code's stack: the budget, the exit's PC and
-  reason, the indirect table, and the memories' host addresses.
+  reason, the indirect table, the memories' host addresses, and, on a chip that lists an interceptor, the limits of the
+  accesses ([access site](access-site.md#the-limits-of-a-chip-that-lists-an-interceptor)).
 - **Budget**: the cycles left before the run's deadline, less one, less the max of the block that runs.
 - **Max**: the cycles of a block's most expensive exit.
 - **Exit**: where a block's code leaves: to another block, or to the engine with an `ExitReason`.

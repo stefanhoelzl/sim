@@ -4,9 +4,9 @@
 //! [`sim::BlockOut::write`], which takes it through the core's alignment and the chip, and leaves the block at its
 //! fault. A read compares against its memory's end and a write against the block's write limit, below the code
 //! translated from its targets, each an immediate (specs/architecture/access-site.md, "The write limits and the
-//! lowering"); the memory's bytes lie at the host address of its context word, which the engine writes at an entry. An
-//! access
-//! that may be unaligned takes a memory inline only where every byte of it is Normal memory, where one host access
+//! lowering"); on a chip that lists an interceptor each against a word of the context ([`sim::BlockOut::limit_at`]). The
+//! memory's bytes lie at the host address of its context word, which the engine writes at an entry. An access that may
+//! be unaligned takes a memory inline only where every byte of it is Normal memory, where one host access
 //! gives what its transfers give. Before an access, the flags and ITSTATE go to their state words, so a fault leaves
 //! the state as before the instruction; the access clobbers every scratch register. A load of several words stages them
 //! on the stack until the last access, so no register is written before it. Every cold path is written at the stack's
@@ -14,7 +14,8 @@
 //!
 //! ```text
 //!       lea ecx, [rax - base] ; cmp ecx, len - 4 ; ja cold     the first memory, a word load
-//!       mov rdx, [rsp + D + host] ; mov eax, [rdx + rcx]       (a store: cmp ecx, limit ; jae cold)
+//!       mov rdx, [rsp + D + host] ; mov eax, [rdx + rcx]       (a store: cmp ecx, limit ; jae cold; both, on a chip
+//!                                                               that lists an interceptor: cmp ecx, [rsp + D + at])
 //! back: ...
 //! cold: the next memories, each as the first, then jmp back
 //! slow: the engine's access ; jmp back
@@ -69,6 +70,24 @@ pub(crate) struct Form {
 }
 
 impl Form {
+    /// A word's load, or its store if `write`, of an exception's frame or an FP context.
+    const fn word(write: bool) -> Self {
+        Self {
+            width: Width::W32,
+            write,
+            align: Align::Any,
+        }
+    }
+
+    /// Whether the access reads or writes.
+    const fn direction(self) -> Direction {
+        if self.write {
+            Direction::Write
+        } else {
+            Direction::Read
+        }
+    }
+
     /// Whether the access may take `memory` inline: one plain for its direction; for an access that may be unaligned,
     /// one of Normal memory alone.
     fn takes(self, memory: &MapRange) -> bool {
@@ -164,25 +183,61 @@ impl Emitter<'_> {
         self.flags.forget_host();
     }
 
-    /// The first memory of the map that takes a word's load, or a word's store if `write`, inline, with its index and
-    /// the offsets from its base below which a frame of `bytes` lies in it: its length less the frame's for a load, the
-    /// word's write limit less the frame's last word for a store ([`BlockOut::write_limit`]). An exception's frame
-    /// tests it once.
-    pub(super) fn frame_memory(&mut self, write: bool, bytes: u32) -> Option<(MapRange, u32)> {
-        let form = Form {
-            width: Width::W32,
-            write,
-            align: Align::Any,
+    /// The host address in rax of an exception's frame of 8 words at SP, `sp`, in the memory of
+    /// [`Self::frame_memory`]; to `slow` where the memory doesn't hold the whole frame below its limit
+    /// ([`Self::below_frame_limit`]), by one test. Whether there is such a memory; without one it writes no code.
+    pub(super) fn frame_address(&mut self, sp: Rd, write: bool, slow: DynamicLabel) -> bool {
+        let Some((k, memory)) = self.frame_memory(write) else {
+            return false;
         };
-        let (k, memory) = self.memory(form, 0)?;
-        let below = if write {
-            self.out
-                .write_limit(k, Width::W32)
-                .saturating_sub(bytes - 4)
+        let (sp, base) = (sp.id(), memory.base.wrapping_neg().cast_signed());
+        asm!(self ; lea ecx, [Rq(sp) + base]);
+        self.below_frame_limit((k, memory), (write, BlockOut::FRAME), slow);
+        let host = self.out.context_at(memory.host);
+        asm!(self ; mov rax, QWORD [rsp + host] ; add rax, rcx);
+        true
+    }
+
+    /// The first memory of the map that takes a word's load, or a word's store if `write`, inline, with its index: the
+    /// one whose bytes an exception's frame and an FP context move to and from in place.
+    pub(super) fn frame_memory(&mut self, write: bool) -> Option<(usize, MapRange)> {
+        self.memory(Form::word(write), 0)
+    }
+
+    /// To `slow` where `memory`, memory `k` of the map, doesn't hold `bytes` bytes, a frame's 8 words or the 17 of an FP
+    /// context, from the offset in ecx on, which it keeps, all below its limit for loads, or for stores if `write`. One
+    /// test of the first byte's offset against the frame's limit in the context ([`BlockOut::frame_limit_at`]), or
+    /// against an immediate: for a load the memory's length less the bytes, for a store the word's write limit less the
+    /// other words ([`BlockOut::write_limit`]). An FP context has no limit of its own in the context: the offset of its
+    /// last word is tested against a word's limit ([`BlockOut::limit_at`]), after a test that it didn't wrap past 0,
+    /// where the first byte lies below the memory.
+    pub(super) fn below_frame_limit(
+        &mut self,
+        (k, memory): (usize, MapRange),
+        (write, bytes): (bool, u32),
+        slow: DynamicLabel,
+    ) {
+        let (form, others) = (Form::word(write), bytes - 4);
+        let direction = form.direction();
+        if let Some(at) = self.out.frame_limit_at(k, direction)
+            && bytes == BlockOut::FRAME
+        {
+            asm!(self ; cmp ecx, DWORD [rsp + at] ; jae =>slow);
+        } else if let Some(at) = self.out.limit_at(k, direction, form.width) {
+            let last = others.cast_signed();
+            asm!(self
+                ; add ecx, last ; jc =>slow
+                ; cmp ecx, DWORD [rsp + at] ; jae =>slow
+                ; sub ecx, last
+            );
         } else {
-            (memory.len - bytes).saturating_add(1)
-        };
-        Some((memory, below))
+            let below = if write {
+                self.out.write_limit(k, form.width).saturating_sub(others)
+            } else {
+                (memory.len - bytes).saturating_add(1)
+            };
+            asm!(self ; cmp ecx, below.cast_signed() ; jae =>slow);
+        }
     }
 
     /// The engine's access of the word at the address in eax, a store's of edx if `write`, a load's into eax, with no
@@ -209,8 +264,9 @@ impl Emitter<'_> {
     }
 
     /// The test of `memory`, memory `k` of the map, and its access of `form`, to `miss` where the memory doesn't hold
-    /// it: a read against the range's end, a write against the block's write limit, each an immediate; a load's value
-    /// into eax, filled as `extend` says; a store's value, the low bytes of edx, into its bytes, at its host address.
+    /// it: against its limit in the context, or else a read against the range's end and a write against the block's write
+    /// limit, each an immediate; a load's value into eax, filled as `extend` says; a store's value, the low bytes of edx,
+    /// into its bytes, at its host address.
     fn access_memory(
         &mut self,
         (k, memory): (usize, MapRange),
@@ -219,7 +275,9 @@ impl Emitter<'_> {
     ) {
         let base = memory.base.wrapping_neg().cast_signed();
         asm!(self ; lea ecx, [rax + base]);
-        if form.write {
+        if let Some(at) = self.out.limit_at(k, form.direction(), form.width) {
+            asm!(self ; cmp ecx, DWORD [rsp + at] ; jae =>miss);
+        } else if form.write {
             let limit = self.out.write_limit(k, form.width).cast_signed();
             asm!(self ; cmp ecx, DWORD limit ; jae =>miss);
         } else {
@@ -533,12 +591,7 @@ impl Emitter<'_> {
         (fault, passes, exit): (FaultExit, Passes, Option<DynamicLabel>),
         end: Option<EndTo>,
     ) {
-        let direction = if form.write {
-            Direction::Write
-        } else {
-            Direction::Read
-        };
-        let access = AccessForm::new(form.width, direction, form.align);
+        let access = AccessForm::new(form.width, form.direction(), form.align);
         self.out.end_at(end);
         match passes {
             Passes::Exit if form.write && exit.is_none() => {

@@ -257,7 +257,8 @@ impl Change {
     }
 
     /// Whether the access ended the core's run ([`Bus::ENDS_RUNS`]): an operation of it moved a slot of the chip's
-    /// agenda before the run's end ([`Bus::end_run_at`]), or changed an input of the core.
+    /// agenda before the run's end ([`Bus::end_run_at`]), set a range of an interceptor ([`View::intercept`]), or
+    /// changed an input of the core.
     #[must_use]
     pub const fn ends_run(self) -> bool {
         self.0 as usize & ENDS_RUN != 0
@@ -1410,7 +1411,7 @@ impl<C: Chip> All<C> {
     const INTERCEPTING: Option<&'static Intercepting<C>> = if Self::INTERCEPTS {
         Some(&Intercepting {
             own: catch_up_slot::<C>,
-            walk: walk::<C>,
+            walk: master::walk_step::<C>,
             first: walk_first::<C>,
             general: before_general::<C>,
             settle: settle::<C>,
@@ -1562,7 +1563,7 @@ impl Interceptors {
 struct Intercepting<C: Chip> {
     /// The catch-up of the master of a slot before a function of its own: [`catch_up_slot`].
     own: for<'a> fn(Reach<'a, C::State>, usize, Instant),
-    /// The walk before an access: [`walk`].
+    /// The walk before a transfer of a master: [`master::walk_step`].
     walk: for<'a> fn(Reach<'a, C::State>, AddressRange, Instant),
     /// The walk before an access of the core or host code: [`walk_first`].
     first: for<'a> fn(Reach<'a, C::State>, (Transfer, bool), Instant),
@@ -2570,7 +2571,8 @@ pub enum General {
     #[default]
     #[error("the access takes the general path")]
     Whole,
-    /// Its delivery and its end: the transfer is made, and its callback set an output or a slot before the run's end.
+    /// Its delivery and its end: the transfer is made, and its callback set an output, a slot before the run's end, or a
+    /// range of an interceptor.
     /// The caller goes on by [`Bus::deliver_quick`], and doesn't make the access again.
     #[error("the access's delivery is left")]
     Delivery(Undelivered),
@@ -2702,7 +2704,8 @@ fn read_quick<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>, const B
 
 /// The quick read of a watched leaf `I` that backs no bytes: nothing done where a slot may lie before the run's end or
 /// the target's listed count doesn't answer ([`Answers`]); else the callback, whose view holds the slot of its model and
-/// no bytes. Where it set an output, or a slot before the end, its answer is [`General::Delivery`]'s.
+/// no bytes. Where it set an output, a slot before the end, or a range of an interceptor, its answer is
+/// [`General::Delivery`]'s.
 ///
 /// It empties the record before the tests: between the count's test and the callback, the write kept the compiler from
 /// seeing that the count's call is never taken, and each read of a counter paid a frame (measured: 29 host instructions
@@ -2756,7 +2759,7 @@ fn own_first<C: Chip, const I: usize>(parts: &mut Parts<'_, C::State>, access: A
 }
 
 /// Whether a callback of the watched leaf `I`, before which no slot lay before the run's end, left something to do: it set
-/// an output, or a slot before the end.
+/// an output, a slot before the end, or a range of an interceptor.
 #[inline]
 fn is_left<C: Chip, const I: usize>(state: &mut C::State, agenda: &Agenda) -> bool {
     any_set::<C>(state, Leaf::<C, I>::FROM) | agenda.moved
@@ -2984,8 +2987,8 @@ fn delivering<C: Chip, const I: usize>(
 }
 
 /// The end of a watched access at `access` whose callback answered `done`, stored `own`, and set no output: its model's
-/// slot lies after the access's instant; where the agenda's head now lies before the run's end, the end flag is set,
-/// also where the callback refused, and the answer carries the end.
+/// slot lies after the access's instant; where the agenda's head now lies before the run's end, or the callback set a range of an
+/// interceptor, the end flag is set, also where the callback refused, and the answer carries the end.
 #[inline]
 fn ending<C: Chip, const I: usize>(
     parts: Parts<'_, C::State>,
@@ -3475,8 +3478,8 @@ impl<C: Chip> Bus<C> {
     }
 
     /// Sets the end of the core's next run and clears the end an access reported: an operation that moves a slot
-    /// before `end`, or changes an input of the core, ends the run ([`Change::ends_run`]). At [`Bus::new`] the end is
-    /// [`Instant::MAX`].
+    /// before `end`, sets a range of an interceptor ([`View::intercept`]), or changes an input of the core, ends the run
+    /// ([`Change::ends_run`]). At [`Bus::new`] the end is [`Instant::MAX`].
     pub fn end_run_at(&mut self, end: Instant) {
         self.agenda.end_at(end);
     }
@@ -3553,6 +3556,26 @@ impl<C: Chip> Bus<C> {
     #[must_use]
     pub const fn changed(&self) -> &Range<u64> {
         &self.changed
+    }
+
+    /// Whether the chip lists an interceptor: the translator's limits then follow the ranges. A crate interface.
+    #[doc(hidden)]
+    pub const INTERCEPTS: bool = All::<C>::INTERCEPTS;
+
+    /// The number of sets and releases of a range so far, by which a translator sees that its limits are older than the
+    /// ranges; no part of `==`. A crate interface.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn range_changes(&self) -> u64 {
+        self.agenda.ranges.changes()
+    }
+
+    /// The bytes from `base` on, of the `len` of a memory, below the lowest range that an interceptor configured there for
+    /// writes, where `write`, else for reads: all where none touches the memory. A crate interface.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn free(&self, (base, len): (u32, u32), write: bool) -> u32 {
+        self.agenda.ranges.free((base, len), write)
     }
 
     /// What a catch-up reaches.

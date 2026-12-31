@@ -19,7 +19,9 @@
 //! more between them; an address in a smaller gap goes on to the window below it and misses in a range's limit test,
 //! and an address below a range's base wraps past every limit, so no lower bound is tested. A range's limit is an
 //! immediate of its leaf: a load's its range's end, a store's the limit of the bus's code, which the engine patches
-//! in place where it falls ([`Imm`], specs/architecture/access-site.md, "The write limits and the lowering"). Each
+//! in place where it falls ([`Imm`], specs/architecture/access-site.md, "The write limits and the lowering"). While an
+//! interceptor's range touches a small range, the context's words of its direction name one more routine, which serves
+//! nothing: `clc ; ret`. Each
 //! small range's host address lies in a table after the routines ([`crate::map::ENTRY`] bytes each), which the routines
 //! read rip-relative and the engine writes at a full refresh. Every jump is to a dynasm label, which the assembler
 //! resolves: a jump inside a leaf, or over a subtree of at most [`SHORT_LEAVES`] leaves, is short; a short jump out of
@@ -44,12 +46,14 @@ const GAP_WEIGHT: usize = 16;
 /// The widths, in the order of the routines' slots.
 const WIDTHS: [Width; 3] = [Width::W8, Width::W16, Width::W32];
 
-/// The routines written: their code, the offset of each in it, the loads' per width then the stores', the offset of
-/// the table, and where each write limit lies in the code.
+/// The routines written: their code, the offset of each in it, the loads' per width then the stores', that of the one
+/// that serves nothing, which only a chip that lists an interceptor has, the offset of the table, and where each write
+/// limit lies in the code.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Routines {
     pub(crate) code: Vec<u8>,
     pub(crate) entries: [usize; 6],
+    pub(crate) nothing: Option<usize>,
     pub(crate) table: usize,
     pub(crate) imms: Vec<Imm>,
 }
@@ -285,11 +289,15 @@ fn leaves(sources: &[Source], ranges: &[usize]) -> Vec<Leaf> {
 }
 
 /// The routines of the small ranges `sources`, sorted by base, then their table, 64-byte aligned, its entries zero
-/// until a refresh; none where there is no small range.
+/// until a refresh; none where there is no small range. Between them, where the chip lists an interceptor, `intercepts`,
+/// the routine that serves nothing.
 ///
 /// # Errors
 /// The assembler's, where a short jump's target lies out of its range ([`SHORT_LEAVES`] too large for a leaf).
-pub(crate) fn write(sources: &[Source]) -> Result<Option<Routines>, dynasmrt::DynasmError> {
+pub(crate) fn write(
+    sources: &[Source],
+    intercepts: bool,
+) -> Result<Option<Routines>, dynasmrt::DynasmError> {
     if sources.is_empty() {
         return Ok(None);
     }
@@ -317,6 +325,11 @@ pub(crate) fn write(sources: &[Source]) -> Result<Option<Routines>, dynasmrt::Dy
             }
         }
     }
+    let nothing = intercepts.then(|| {
+        let at = asm.offset().0;
+        dynasm!(asm ; .arch x64 ; clc ; ret);
+        at
+    });
     dynasm!(asm ; .arch x64 ; .align 64);
     let table = asm.offset().0;
     for &host in &hosts {
@@ -326,6 +339,7 @@ pub(crate) fn write(sources: &[Source]) -> Result<Option<Routines>, dynasmrt::Dy
         Some(Routines {
             code,
             entries,
+            nothing,
             table,
             imms,
         })

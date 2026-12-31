@@ -1,0 +1,131 @@
+--- a/crates/sim/src/memory/intercept.rs
++++ b/crates/sim/src/memory/intercept.rs
+@@ -288,8 +288,14 @@
+         let met = self.list.iter().filter(|(_, range)| range.meets(&memory));
+         let starts = met.map(|(_, range)| range.start.saturating_sub(memory.start));
+         // Below `len`, since the range meets the memory.
+-        starts
+-            .min()
++        // 9: the first range of the list counts, not the lowest.
++        let mut starts = starts;
++        let lowest = if super::left_out(9) {
++            starts.next()
++        } else {
++            starts.min()
++        };
++        lowest
+             .and_then(|free| u32::try_from(free).ok())
+             .unwrap_or(len)
+     }
+--- a/crates/sim/src/memory/view.rs
++++ b/crates/sim/src/memory/view.rs
+@@ -332,7 +332,9 @@
+         let listed = match &mut self.slot {
+             Slot::Agenda(slots, slot) => {
+                 // The generated code keeps below a range from the next run on.
+-                slots.end_run();
++                if !super::left_out(1) {
++                    slots.end_run();
++                }
+                 let (ranges, table) = slots.ranges_mut();
+                 ranges.add(table, (*slot, range))
+             }
+--- a/crates/sim/src/memory.rs
++++ b/crates/sim/src/memory.rs
+@@ -102,6 +102,14 @@
+ use crate::signal::{self, Edges, Input, Output, Value};
+ use crate::time::{AccessInstant, Instant};
+ 
++/// Evidence only: whether the rule `n` is left out, by the environment's LEFT_OUT.
++#[doc(hidden)]
++#[must_use]
++pub fn left_out(n: u32) -> bool {
++    static RULE: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
++    let rule = || std::env::var("LEFT_OUT").ok().and_then(|n| n.parse().ok());
++    *RULE.get_or_init(|| rule().unwrap_or(0)) == n
++}
+ mod agenda;
+ #[cfg(test)]
+ mod counted;
+--- a/crates/sim-engine/src/lib.rs
++++ b/crates/sim-engine/src/lib.rs
+@@ -721,11 +721,15 @@
+     /// translation and the routines' patched. On a chip that lists an interceptor the context's words follow, for the rest
+     /// of the run.
+     fn relimit(&mut self, code: &Code) {
++        // 7: a limit that falls isn't written into the context.
++        let before = self.limits.held.clone();
+         if self.limits.take(&self.chipset.map, code) {
+             self.rewrite_routines();
+         }
+-        if self.chipset.intercepts {
+-            self.write_words();
++        let mut limits = self.limits.held.iter().zip(&before);
++        let falls = limits.any(|(held, before)| held < before);
++        if self.chipset.intercepts && !(falls && sim::memory::left_out(7)) {
++            self.write_words(true);
+         }
+     }
+ 
+@@ -734,12 +738,18 @@
+     /// (`limits-below-the-ranges`, specs/architecture/access-site.md).
+     #[inline]
+     fn follow<C: Chip>(&mut self, tracked: &Tracked<Bus<C>>) {
+-        let seen = (tracked.code.key(), tracked.bus.range_changes());
++        let changes = tracked.bus.range_changes();
++        let seen = (
++            tracked.code.key(),
++            if sim::memory::left_out(8) { 0 } else { changes },
++        );
+         // One condition, so that the instance of one chip takes both ways.
+         if Bus::<C>::INTERCEPTS && self.followed != Some(seen) {
+             self.followed = Some(seen);
+-            self.chipset.map.take_free(&tracked.bus);
+-            self.write_words();
++            if !sim::memory::left_out(2) {
++                self.chipset.map.take_free(&tracked.bus);
++            }
++            self.write_words(false);
+         }
+     }
+ 
+@@ -748,20 +758,36 @@
+     /// addresses, those of a direction with a range in a small range the one that serves nothing.
+     #[cold]
+     #[inline(never)]
+-    fn write_words(&mut self) {
++    fn write_words(&mut self, by_code: bool) {
+         let map = &self.chipset.map;
+         let context = self.stack.context_mut();
+         let free = map.free_memories().iter().zip(&self.limits.held);
+-        for (words, (&[read, write], held)) in context.limits.iter_mut().zip(free) {
++        for (k, (words, (&[read, write], held))) in context.limits.iter_mut().zip(free).enumerate()
++        {
++            let len = map.memories[k].len;
++            let [read, write] = if by_code && sim::memory::left_out(5) {
++                [len; 2]
++            } else {
++                [read, write]
++            };
++            let held = if !by_code && sim::memory::left_out(6) {
++                [u32::MAX; 3]
++            } else {
++                *held
++            };
++            let frame = [len, len.min(held[0])].map(|bytes| map::words(bytes)[3]);
+             // A byte's limit is the bytes themselves.
+             *words = [read, write.min(held[0])].map(map::words);
++            if sim::memory::left_out(4) {
++                (words[0][3], words[1][3]) = (frame[0], frame[1]);
++            }
+         }
+         let (Some(at), Some(routines)) = (self.limits.routines, &self.chipset.routines) else {
+             return;
+         };
+         let touched = map.touched();
+         for (k, address) in context.routines.iter_mut().enumerate() {
+-            let entry = if touched[k / 3] {
++            let entry = if touched[k / 3] && !sim::memory::left_out(3) {
+                 routines.nothing
+             } else {
+                 routines.entries[k]

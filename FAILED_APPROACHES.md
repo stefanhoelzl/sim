@@ -469,6 +469,15 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   -Cllvm-args=-pass-remarks-missed=inline"` gives each call site's cost and threshold at the LTO stage (`-Cremark`
   shows only the crates' own stage), and `-Cllvm-args=-print-before=inline -Cllvm-args=-filter-print-funcs=SYMBOL` the
   callee's argument ranges and its callers' loads. Source: the rebase of exceptions onto memory-access.
+- [jit-hot-path] [bench] **A small function more in `sim`, whose codegen units it moves.** One function that isn't generic
+  (`Ranges::free`), called from the engine alone, changed how rustc splits `sim` into codegen units: dynasmrt's
+  `PatchLoc::value` and `Vec::drain` came into the unit of `VecAssembler::drain`, were inlined there before the link, and
+  the load of the relocation's size byte lost its `!range`, with the end of the entry above: `write_value` out of line,
+  CoreMark's window +0.27 %, `membench-system-packets` +0.32 %, the generated code equal. `#[inline]` on the function
+  takes it out of `sim`'s units. To see it in 2 s: `./x cargo rustc --release -p sim -- -Csave-temps`, then `llvm-nm` of
+  the toolchain on each `*.rcgu.no-opt.bc`. Likewise a cold function beside its caller's module: the walk before a
+  master's transfer cost the eager kernels of `dmabench` up to 1.5 % more in `memory.rs` than in `memory/master.rs`, beside
+  the wake-up that calls it, by the caller's registers alone. (dma feature 10)
 
 ## JIT: condition flags
 - [jit-hot-path] **N and Z in one slot** need a 64-bit word (N = Z = 1 is reachable through MSR, exception return,

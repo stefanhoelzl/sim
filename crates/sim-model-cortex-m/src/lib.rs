@@ -240,7 +240,8 @@ impl<C: CortexMChip> CortexM<C> {
     /// it; then the core runs to the head of the chip's agenda, the earliest wake-up of its models, the first instruction
     /// that starts at or after the head not included, and again. So a model's event at an instant is visible to the
     /// core's accesses at it: an access whose callback finds a model due at or before its instant wakes it first. An
-    /// access whose callback moves a wake-up before the run's end, or changes an input of the core, ends the run at the
+    /// access whose callback moves a wake-up before the run's end, sets a range of an interceptor
+    /// ([`View::intercept`](sim::memory::View::intercept)), or changes an input of the core, ends the run at the
     /// boundary after its instruction, the loaded pc for one that loads the pc, and the core runs on from there. A run is
     /// on the clock the core's clock input holds when it starts; on another clock than the last run's, its first cycle is
     /// that clock's first edge at or after the run's start, so a clock changed during a run switches the core at the

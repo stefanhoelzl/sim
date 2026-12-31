@@ -1,0 +1,97 @@
+diff --git a/crates/sim-model-bench/src/board/dma.rs b/crates/sim-model-bench/src/board/dma.rs
+index 4507d6d19..90b35f710 100644
+--- a/crates/sim-model-bench/src/board/dma.rs
++++ b/crates/sim-model-bench/src/board/dma.rs
+@@ -392,7 +392,7 @@ impl BenchDma {
+                 self.events.beat_bytes += u64::from(beats * self.channels[i].width().bytes());
+             }
+         }
+-        if self.transfers.is_lazy(CHANNELS) {
++        if self.transfers.is_lazy(CHANNELS) && !bytes.for_a_read() {
+             let pixels = self.unit.catch_up(bytes, now);
+             self.events.pixels += pixels;
+             self.events.pixel_bytes += pixels * u64::from(self.unit.pixel_bytes());
+diff --git a/crates/sim/src/memory.rs b/crates/sim/src/memory.rs
+index 17cc06780..db51ade25 100644
+--- a/crates/sim/src/memory.rs
++++ b/crates/sim/src/memory.rs
+@@ -2017,6 +2017,7 @@ fn catch_up<C: Chip>(
+     let slot = All::<C>::INTERCEPTORS.slot[interceptor];
+     if !agenda.is_waking(slot) && agenda.ranges.of_slot(slot) {
+         let mut bytes = Bytes::new(region, &agenda.table, All::<C>::PLACES);
++        bytes.own_read = agenda.own_read;
+         (C::INTERCEPTORS[interceptor].catch_up)(state, &mut bytes, through);
+         let (lo, hi) = bytes.stored();
+         if u64::from(lo) < hi {
+@@ -2942,7 +2943,9 @@ fn read_watched<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+     let target = &Leaf::<C, I>::TARGET;
+     let access = access_at(target, leaf.transfer, &leaf.at);
+     let mut parts = leaf.parts;
++    parts.agenda.own_read = true;
+     own_first::<C, I>(&mut parts, access);
++    parts.agenda.own_read = false;
+     follow(parts.state, Leaf::<C, I>::COUNT, access.instant());
+     let mut view =
+         Leaf::<C, I>::view(parts.region)?.holding(parts.agenda.slots(), Leaf::<C, I>::MODEL);
+diff --git a/crates/sim/src/memory/agenda.rs b/crates/sim/src/memory/agenda.rs
+index 763bdf3fa..bfc28c0a5 100644
+--- a/crates/sim/src/memory/agenda.rs
++++ b/crates/sim/src/memory/agenda.rs
+@@ -143,6 +143,7 @@ pub(super) struct Agenda {
+     /// Prototype: the outputs set since the engine last asked, and the catch-ups' stores.
+     pub(super) outputs: Hull,
+     pub(super) late: Hull,
++    pub(super) own_read: bool,
+ }
+ 
+ /// A clone builds a table of its own where the original has ranges, from them: no table is copied.
+@@ -161,6 +162,7 @@ impl Clone for Agenda {
+             waking: self.waking,
+             outputs: self.outputs,
+             late: self.late,
++            own_read: false,
+         }
+     }
+ }
+@@ -195,6 +197,7 @@ impl Agenda {
+             waking: None,
+             outputs: Hull::EMPTY,
+             late: Hull::EMPTY,
++            own_read: false,
+         }
+     }
+ 
+diff --git a/crates/sim/src/memory/intercept.rs b/crates/sim/src/memory/intercept.rs
+index e96fec7a4..ba723f6fa 100644
+--- a/crates/sim/src/memory/intercept.rs
++++ b/crates/sim/src/memory/intercept.rs
+@@ -320,6 +320,8 @@ pub struct Bytes<'a> {
+     /// The addresses from the lowest to past the highest written.
+     lo: u32,
+     hi: u64,
++    /// Whether only the state is looked at.
++    pub(super) own_read: bool,
+ }
+ 
+ impl Debug for Bytes<'_> {
+@@ -343,6 +345,7 @@ impl<'a> Bytes<'a> {
+             places,
+             lo: u32::MAX,
+             hi: 0,
++            own_read: false,
+         }
+     }
+ 
+@@ -398,6 +401,12 @@ impl Bytes<'_> {
+         View::in_region(self.region, at, width.bytes()).store(0, width, value)
+     }
+ 
++    /// Whether only the model's registers are looked at, by a read callback of its own, no bytes: it may leave them.
++    #[must_use]
++    pub const fn for_a_read(&self) -> bool {
++        self.own_read
++    }
++
+     /// Reads the bytes from `addr` on into `into`.
+     ///
+     /// # Errors

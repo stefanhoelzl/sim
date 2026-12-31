@@ -197,6 +197,9 @@ Tests and coverage: see [testing](testing.md).
   - the interceptors (`sim`): a range's set and release, the walk, and the catch-ups' calls, once the bus has its
     table and the list its room; the test is `sets_releases_and_walks_allocate_nothing` in
     `crates/sim/tests/unit/interceptors/ranges.rs`.
+  - the start of a run on a chip that lists an interceptor (`sim-engine`): the context's limits written after a set or a
+    release, with no flush and no block compiled; the tests are `sets_and_releases_allocate_flush_and_compile_nothing` in
+    `crates/sim-model-cortex-m/tests/unit/interceptors/warm.rs`.
   - the hand-over of the core's interrupt lines (`sim-model-cortex-m`, `sim-engine`, `sim-arch-armv8m`), in every turn of
     `CortexM::run_until`'s loop on a chip that names its lines, with the entry and the return of the interrupts they
     pend; the tests are `runs_across_changes_of_a_line_allocate_and_compile_nothing` in

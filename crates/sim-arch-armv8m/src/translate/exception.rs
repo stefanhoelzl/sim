@@ -351,26 +351,16 @@ impl Emitter<'_> {
     }
 
     /// The stores of the frame's first 8 words at SP, RETPSR in edx [DDI0553 rB.z §E2.1.335 p.2061 lines 32-41], in no
-    /// architected order [§B3.19 p.113]: where the first memory a store takes holds the whole frame below its write
-    /// limit, by one test, its words written in place; else each through the engine's access, from R0 at the lowest
-    /// address up to RETPSR.
+    /// architected order [§B3.19 p.113]: where the first memory a store takes holds the whole frame below its limit, by
+    /// one test, its words written in place; else each through the engine's access, from R0 at the lowest address up to
+    /// RETPSR.
     fn store_frame(&mut self) {
         let w = WORDS;
-        let (sp, lr) = (host(SP_HOST).id(), host(LR_HOST).id());
+        let lr = host(LR_HOST).id();
         self.before_access();
         let (slow, stored) = (self.label(), self.label());
-        if let Some((memory, below)) = self.frame_memory(true, 0x20) {
-            let (base, at) = (
-                memory.base.wrapping_neg().cast_signed(),
-                self.out.context_at(memory.host),
-            );
-            asm!(self
-                ; lea ecx, [Rq(sp) + base]
-                ; cmp ecx, below.cast_signed() ; jae =>slow
-                ; mov rax, QWORD [rsp + at]
-                ; add rax, rcx
-                ; mov DWORD [rax + 0x1C], edx
-            );
+        if self.frame_address(host(SP_HOST), true, slow) {
+            asm!(self; mov DWORD [rax + 0x1C], edx);
             for (k, at) in [0_i32, 4, 8, 12].into_iter().enumerate() {
                 let r = host(k).id();
                 asm!(self; mov DWORD [rax + at], Rd(r));
@@ -675,20 +665,10 @@ impl Emitter<'_> {
     /// (specs/architecture/interrupts.md, "Decisions").
     fn load_frame(&mut self, decision: DynamicLabel) {
         let w = WORDS;
-        let (sp, lr) = (host(SP_HOST).id(), host(LR_HOST).id());
+        let lr = host(LR_HOST).id();
         self.before_access();
         let (slow, loaded) = (self.label(), self.label());
-        if let Some((memory, below)) = self.frame_memory(false, 0x20) {
-            let (base, at) = (
-                memory.base.wrapping_neg().cast_signed(),
-                self.out.context_at(memory.host),
-            );
-            asm!(self
-                ; lea ecx, [Rq(sp) + base]
-                ; cmp ecx, below.cast_signed() ; jae =>slow
-                ; mov rax, QWORD [rsp + at]
-                ; add rax, rcx
-            );
+        if self.frame_address(host(SP_HOST), false, slow) {
             for (k, at) in [0_i32, 4, 8, 12].into_iter().enumerate() {
                 let r = host(k).id();
                 asm!(self; mov Rd(r), DWORD [rax + at]);

@@ -91,6 +91,8 @@ mod map;
 mod native;
 mod routine;
 mod stubs;
+#[cfg(test)]
+mod words;
 
 use core::marker::PhantomData;
 use std::io;
@@ -569,6 +571,7 @@ impl<I: Translate, C: Chip> Translator<I, C> {
         bus: &mut TrackedBus<C>,
         budget: Budget,
     ) -> Progress<I::Stop> {
+        self.engine.follow(&bus.tracked);
         // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): the bus is a `Tracked<Bus<C>>`, of
         // the chip type of the helpers the engine's code calls.
         self.engine.run(
@@ -614,6 +617,9 @@ struct Engine<I: Translate> {
     /// The key of the code and the bus's address at the last refresh of the map's words: no two buses hold one key, and
     /// a bus changed through [`TrackedBus::bus_mut`] has a fresh one.
     refreshed: Option<(CodeKey, usize)>,
+    /// The key of the code and the number of changes of the interceptors' ranges that the map's free bytes are of, on a
+    /// chip that lists an interceptor.
+    followed: Option<(CodeKey, u64)>,
     /// The offset in the arena of the routines' table, once the stubs and the routines are written.
     table: usize,
     /// The write limits the translator's code holds, and where they lie in the routines.
@@ -652,6 +658,7 @@ impl<I: Translate> Engine<I> {
                 stats: Stats::default(),
                 chipset,
                 refreshed: None,
+                followed: None,
                 table: 0,
                 fp: __private::fp_form(fma, f16c),
                 // #[gamma::skip(literal.int_increment, reason = "the run sets it before the code reads it")]
@@ -711,6 +718,7 @@ impl<I: Translate> Engine<I> {
                 read: core::array::from_fn(native::routine_at),
                 write: core::array::from_fn(|w| native::routine_at(3 + w)),
             }),
+            limits: self.chipset.intercepts.then_some(native::LIMITS),
         }
     }
 
@@ -745,10 +753,54 @@ impl<I: Translate> Engine<I> {
 
     /// Takes the write limits of `code`, the bus's, at a key the cache takes: another translator's lowering, or
     /// another bus, may have moved them (`write-below-code`). Where they changed, the block's are set before the next
-    /// translation and the routines' patched.
+    /// translation and the routines' patched. On a chip that lists an interceptor the context's words follow, for the rest
+    /// of the run.
     fn relimit(&mut self, code: &Code) {
         if self.limits.take(&self.chipset.map, code) {
             self.rewrite_routines();
+        }
+        if self.chipset.intercepts {
+            self.write_words();
+        }
+    }
+
+    /// At the start of a run on `tracked`, where its chip lists an interceptor: if its ranges changed since the last run,
+    /// or it is another bus, takes the free bytes below them and writes the context's words
+    /// (`limits-below-the-ranges`, specs/architecture/access-site.md).
+    #[inline]
+    fn follow<C: Chip>(&mut self, tracked: &Tracked<Bus<C>>) {
+        let seen = (tracked.code.key(), tracked.bus.range_changes());
+        // One condition, so that the instance of one chip takes both ways.
+        if Bus::<C>::INTERCEPTS && self.followed != Some(seen) {
+            self.followed = Some(seen);
+            self.chipset.map.take_free(&tracked.bus);
+            self.write_words();
+        }
+    }
+
+    /// Writes the words of the context that keep the code below the interceptors' ranges: for each memory the limits of
+    /// its free bytes, for writes of the fewer of them and of those below the translated code; and the routines'
+    /// addresses, those of a direction with a range in a small range the one that serves nothing.
+    #[cold]
+    #[inline(never)]
+    fn write_words(&mut self) {
+        let map = &self.chipset.map;
+        let context = self.stack.context_mut();
+        let free = map.free_memories().iter().zip(&self.limits.held);
+        for (words, (&[read, write], held)) in context.limits.iter_mut().zip(free) {
+            // A byte's limit is the bytes themselves.
+            *words = [read, write.min(held[0])].map(map::words);
+        }
+        let (Some(at), Some(routines)) = (self.limits.routines, &self.chipset.routines) else {
+            return;
+        };
+        let touched = map.touched();
+        for (k, address) in context.routines.iter_mut().enumerate() {
+            let entry = match routines.nothing {
+                Some(nothing) if touched[k / 3] => nothing,
+                _ => routines.entries[k],
+            };
+            *address = (self.arena.base() + at + entry) as u64;
         }
     }
 
