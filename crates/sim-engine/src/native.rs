@@ -273,9 +273,13 @@ impl CodeStack {
             // #[gamma::skip(stmt.delete_call, reason = "the context's field is written before any read of it")]
             (&raw mut (*context).routes).write(core::ptr::null());
             // Any clock, until the first entry sets the run's.
+            // #[gamma::skip(stmt.delete_call, reason = "the context's field is written before any read of it")]
             (&raw mut (*context).clock).write(CoreClock::PICOSECONDS);
+            // #[gamma::skip(stmt.delete_call, reason = "the context's field is written before any read of it")]
             (&raw mut (*context).first).write(CycleAt::ZERO);
             // No access served, until the first run writes them.
+            // #[gamma::skip(stmt.delete_call, reason = "the context's field is written before any read of it, and only on a chip that lists an interceptor")]
+            // #[gamma::skip(literal.int_increment, reason = "the context's field is written before any read of it, and only on a chip that lists an interceptor")]
             (&raw mut (*context).limits).write([[[0; 4]; 2]; MEMORIES]);
             (&raw mut (*context).end).write(CycleCount::ZERO);
             (&raw mut (*context).fault).write(Fault {
@@ -703,6 +707,7 @@ fn ended(
         (Ok(value), None) if end => u64::from(value) | SLOW_ENDED,
         (Ok(value), None) => {
             if flags == code::CHANGED {
+                // #[gamma::skip(call_result.default, reason = "the call is made still, and its result, unit, is its type's default")]
                 patch_exit(context);
             }
             u64::from(value)
@@ -828,7 +833,17 @@ unsafe extern "C" fn read<I: Translate, C: Chip, const FORM: usize>(
         // invariant-not-enforced: rare-from-scratch (specs/architecture/route.md): nothing was read yet, so
         // `read_general` makes the load from the same address and `before`, once, after the interceptors' catch-ups.
         // SAFETY: the caller's contract, which is `read_general`'s.
-        return unsafe { read_general::<I, C, FORM>(entry, address, word, other, budget) };
+        return unsafe {
+            read_general::<I, C, FORM>(
+                entry, address,
+                // #[gamma::skip(expr.increment, expr.decrement, reason = "a load's general path takes its cycle from the context's `before` and ignores its word, operand, and budget")]
+                word,
+                // #[gamma::skip(expr.increment, expr.decrement, reason = "a load's general path takes its cycle from the context's `before` and ignores its word, operand, and budget")]
+                other,
+                // #[gamma::skip(expr.increment, expr.decrement, reason = "a load's general path takes its cycle from the context's `before` and ignores its word, operand, and budget")]
+                budget,
+            )
+        };
     }
     let to = Reads::<I, C, FORM>::TO[route & (ROUTES - 1)];
     // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): this function has no reference to what
@@ -911,7 +926,13 @@ unsafe extern "C" fn read_by_call<I: Translate, C: Chip, const FORM: usize, R: R
     // invariant-not-enforced: rare-from-scratch (specs/architecture/route.md): the quick read of the caller made no
     // transfer, so this one makes the load from the same arguments, once.
     // SAFETY: the caller's contract, which is `read_at`'s: it passes its own arguments on and makes no reference.
-    unsafe { read_at::<I, C, FORM, R, true>(entry, address, word, other, budget) }
+    unsafe {
+        read_at::<I, C, FORM, R, true>(
+            entry, address, word,
+            // #[gamma::skip(expr.increment, expr.decrement, reason = "a load ignores the operand")]
+            other, budget,
+        )
+    }
 }
 
 /// The end of [`read_at`]: the quick read's answer `quick`, the access's arguments `entry` to `budget`, and the load that
@@ -954,7 +975,13 @@ unsafe fn read_answered<I: Translate, C: Chip, const FORM: usize>(
         // once.
         // SAFETY: the caller's contract, which is `whole`'s, one of two functions of the helper's contract; as at a
         // direct call, this function holds no reference to what `entry` reaches, and the call makes its own.
-        Err(General::Whole) => unsafe { whole(entry, address, word, other, budget) },
+        Err(General::Whole) => unsafe {
+            whole(
+                entry, address, word,
+                // #[gamma::skip(expr.increment, expr.decrement, reason = "a load ignores the operand")]
+                other, budget,
+            )
+        },
         // invariant-not-enforced: rare-from-scratch (specs/architecture/route.md): the transfer is made, and
         // `undelivered` makes none.
         // SAFETY: the caller's contract, which is `undelivered`'s, `entered`'s.
@@ -1157,7 +1184,15 @@ unsafe extern "C" fn undelivered<I: Translate, C: Chip, const FORM: usize>(
         // use above, and the call makes its own from `entry`.
         // SAFETY: the caller's contract, which is `refused`'s.
         // #[gamma::skip(literal.int_increment, reason = "the callee gives the operand to the core's own registers alone, which no target holds")]
-        Err(BusFault { .. }) => unsafe { refused::<I, C, FORM>(entry, address, word, 0, budget) },
+        Err(BusFault { .. }) => unsafe {
+            refused::<I, C, FORM>(
+                entry, address,
+                // #[gamma::skip(expr.increment, expr.decrement, reason = "the callee gives the word and the budget to the core's own registers alone, which no target holds")]
+                word, 0,
+                // #[gamma::skip(expr.increment, expr.decrement, reason = "the callee gives the word and the budget to the core's own registers alone, which no target holds")]
+                budget,
+            )
+        },
     }
 }
 
@@ -1479,10 +1514,34 @@ unsafe fn wrote<I: Translate, C: Chip, const FORM: usize>(
             // #[gamma::skip(logical.and_remove_left, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is")]
             if Bus::<C>::ENDS_RUNS && change.ends_run() {
                 // SAFETY: the caller's contract, which is `wiped_ended`'s.
-                return unsafe { wiped_ended::<C>(entry, address, word, value, budget) };
+                return unsafe {
+                    wiped_ended::<C>(
+                        entry,
+                        // #[gamma::skip(expr.decrement, reason = "the callee reads none of its arguments but the context's")]
+                        address,
+                        // #[gamma::skip(expr.decrement, reason = "the callee reads none of its arguments but the context's")]
+                        word,
+                        // #[gamma::skip(expr.decrement, reason = "the callee reads none of its arguments but the context's")]
+                        value,
+                        // #[gamma::skip(expr.decrement, reason = "the callee reads none of its arguments but the context's")]
+                        budget,
+                    )
+                };
             }
             // SAFETY: the caller's contract, which is `wiped`'s.
-            unsafe { wiped::<C>(entry, address, word, value, budget) }
+            unsafe {
+                wiped::<C>(
+                    entry,
+                    // #[gamma::skip(expr.decrement, reason = "the callee reads none of its arguments but the context's")]
+                    address,
+                    // #[gamma::skip(expr.decrement, reason = "the callee reads none of its arguments but the context's")]
+                    word,
+                    // #[gamma::skip(expr.decrement, reason = "the callee reads none of its arguments but the context's")]
+                    value,
+                    // #[gamma::skip(expr.decrement, reason = "the callee reads none of its arguments but the context's")]
+                    budget,
+                )
+            }
         }
         // #[gamma::skip(logical.and_remove_left, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is")]
         Ok(Some(change)) if Bus::<C>::ENDS_RUNS && change.ends_run() => SLOW_ENDED,

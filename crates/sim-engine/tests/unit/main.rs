@@ -23,13 +23,16 @@ use sim_test_support as _;
 
 mod allocations;
 mod asleep;
+mod beside;
 mod callbacks;
 mod clocks;
 mod code;
 mod conditions;
+mod counted;
 mod edges;
 mod faulted;
 mod forms;
+mod framed;
 mod general;
 mod helper;
 mod instants;
@@ -38,6 +41,7 @@ mod lowered;
 mod maps;
 
 mod one_code;
+mod outputs;
 mod patched;
 mod ranges;
 mod runs;

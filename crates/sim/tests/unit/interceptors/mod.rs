@@ -15,6 +15,7 @@
 //!   the core's run at a set.
 
 mod cells;
+mod channels;
 mod contend;
 mod described;
 mod free;
@@ -23,4 +24,5 @@ mod plans;
 mod ranges;
 mod seeds;
 mod toy;
+mod walks;
 mod warm;

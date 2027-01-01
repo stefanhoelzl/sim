@@ -52,6 +52,7 @@ impl Channel {
     fn beats_to_flag(&self, left: u32) -> u32 {
         let half = left.checked_sub(self.block.count / 2);
         let mark = self.mark.checked_sub(self.block.count - left);
+        // #[gamma::skip(collection.reverse_array, reason = "the earlier of the two in either order")]
         let next = [half, mark]
             .into_iter()
             .flatten()
@@ -104,7 +105,9 @@ impl BenchDma {
             channel.count -= units;
             channel.phase = Phase::Beat {
                 at: at.after(BEAT * u64::from(units)),
+                // #[gamma::skip(literal.int_decrement, literal.int_increment, reason = "a software block's beats come 4 cycles apart within a request and after its last beat, and its end goes by the count")]
                 left: channel.count.saturating_sub(1),
+                // #[gamma::skip(literal.bool_flip, reason = "only a falling request line looks at it, and a lazy block is by software")]
                 first: false,
             };
         }
@@ -165,13 +168,17 @@ impl BenchDma {
     #[inline(never)]
     pub(super) fn tell(&mut self, view: &mut View<'_>, t: BenchCycle) -> BenchCycle {
         let [changed, unit] = core::mem::take(&mut self.left).to_le_bytes();
-        let mut lazy = unit & LAZY.to_le_bytes()[1] != 0;
+        // #[gamma::skip(bitwise.and_to_or, reason = "a shortcut: where nothing runs lazily, there is nothing to take back")]
+        let mut lazy = unit & LAZY.to_le_bytes()[1]
+            // #[gamma::skip(literal.int_increment, reason = "a shortcut, as above: the masked byte is 0 or 0x80")]
+            != 0;
         for i in channels(changed) {
             lazy |= self.tell_block(view, i, true);
         }
         if unit & 1 != 0 {
             lazy |= self.tell_operation(view, true);
         }
+        // #[gamma::skip(cond.always_true, reason = "a shortcut: where nothing runs lazily, there is nothing to take back")]
         if lazy {
             self.take_back(view);
         }
@@ -189,15 +196,20 @@ impl BenchDma {
     /// Where a transfer runs lazily, or did before a start: those that a start made eager go on from where they are.
     fn take_back(&mut self, view: &mut View<'_>) {
         for i in channels(self.on) {
+            // #[gamma::skip(logical.and_remove_left, reason = "only costs: an eager block goes on from where it is, and is told again with its ranges")]
             if self.is_lazy(i) && !self.transfers.is_lazy(i) {
                 self.take_over(view, i);
+                // #[gamma::skip(literal.bool_flip, reason = "the transfer whose start made it eager still stands and conflicts with it, so it is eager again")]
                 self.tell_block(view, i, false);
             }
         }
+        // #[gamma::skip(logical.and_remove_left, reason = "only costs: an eager operation goes on from where it is, and is told again with its ranges")]
         if self.unit.last().is_some() && !self.transfers.is_lazy(CHANNELS) {
             self.take_over(view, CHANNELS);
+            // #[gamma::skip(literal.bool_flip, reason = "the transfer whose start made it eager still stands and conflicts with it, so it is eager again")]
             self.tell_operation(view, false);
         }
+        // #[gamma::skip(cond.always_true, reason = "only costs: the next wake-up's end looks at every channel and finds none that is lazy")]
         if (0..=CHANNELS).any(|i| self.transfers.is_lazy(i)) {
             self.left = LAZY;
         }
@@ -216,6 +228,7 @@ impl BenchDma {
         // A block of a list also reaches its status word and the next descriptor, which for the last block is the span at a
         // `NEXT` of 0, in no memory.
         let (word, lists) = (
+            // #[gamma::skip(literal.int_increment, reason = "the word of a block without a status word is in no plan")]
             status.map_or(0, Transfer::addr),
             usize::from(status.is_some()),
         );
@@ -232,8 +245,10 @@ impl BenchDma {
             Phase::Off | Phase::Load | Phase::Waiting => {
                 // Its registers have what the framework moved.
                 let _ = self.transfers.end(view, i);
+                // #[gamma::skip(literal.bool_flip, reason = "only costs: a look for what a start made eager, and nothing started")]
                 return false;
             }
+            // #[gamma::skip(logical.and_remove_left, reason = "told again, a block that a start made eager conflicts with that start's transfer and is eager again")]
             Phase::Beat { at, .. } if new && channel.is_plain() => {
                 (plan.pace, lazy) = (Some(at.every(EVERY_BEAT)), Some(at));
             }
@@ -252,6 +267,7 @@ impl BenchDma {
     fn tell_operation(&mut self, view: &mut View<'_>, new: bool) -> bool {
         if !self.unit.is_on() {
             let _ = self.transfers.end(view, CHANNELS);
+            // #[gamma::skip(literal.bool_flip, reason = "only costs: a look for what a start made eager, and nothing started")]
             return false;
         }
         let (surfaces, inputs) = self.unit.reached();

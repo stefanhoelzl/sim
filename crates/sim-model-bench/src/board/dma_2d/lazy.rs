@@ -20,8 +20,11 @@ impl Unit {
     /// What the operation reaches, from each surface's first pixel to its last: its inputs first, whose number is beside
     /// them, and its output at 2. The skipped pixels count.
     pub(in crate::board) fn reached(&self) -> ([Range<u64>; 3], usize) {
+        // #[gamma::skip(literal.int_increment, range.exclusive_to_inclusive, reason = "a range that isn't set below is past the number of inputs, and nobody reads it")]
         let (mut ranges, surfaces) = ([0..0, 0..0, 0..0], self.surfaces());
+        // #[gamma::skip(arith.sub_to_div, literal.int_decrement, reason = "the output named as an input too: its own range holds the same bytes, which it reads and writes")]
         let inputs = surfaces.len() - 1;
+        // #[gamma::skip(range.exclusive_to_inclusive, reason = "the range past the inputs, which nobody reads, or the output's, which is set to the same after")]
         for (range, &surface) in ranges.iter_mut().zip(&surfaces[..inputs]) {
             *range = self.reached_on(surface);
         }
@@ -106,6 +109,7 @@ impl Unit {
     ) -> Result<(), BusFault> {
         let output = self.format(Surface::Output);
         let same = self.mode() == Mode::Copy && self.format(Surface::Foreground) == output;
+        // #[gamma::skip(cond.always_false, reason = "only costs: a line copied in pieces, in their order")]
         let most = if same { u32::MAX } else { CHUNK };
         let (mut next, mut done) = (pixels.start, Ok(()));
         while next < pixels.end {
@@ -127,6 +131,7 @@ impl Unit {
     fn make_chunk(&self, bytes: &mut Bytes<'_>, at: (u32, u32), n: usize) -> Result<(), BusFault> {
         let [fg, bg, output] =
             [Surface::Foreground, Surface::Background, Surface::Output].map(|s| self.format(s));
+        // #[gamma::skip(literal.int_increment, reason = "the loads write each pixel that is read")]
         let [mut front, mut back] = [Pixels([0; CHUNK_BYTES]); 2];
         let (surfaces, alpha) = (self.surfaces(), self.alpha);
         let mut done = Ok(());
@@ -135,9 +140,11 @@ impl Unit {
         }
         if surfaces.contains(&Surface::Background) {
             let loaded = bytes.load_slice(self.address(Surface::Background, at), back.of(bg, n));
+            // #[gamma::skip(stmt.delete_assign, reason = "a load can't fail: the ranges of a lazy operation lie in plain bytes")]
             done = done.and(loaded);
         }
         let mut made = match self.mode() {
+            // #[gamma::skip(expr.increment, reason = "a pixel more in the buffer, which the store leaves out")]
             Mode::Fill => Pixels::made(output, n, |_| self.color),
             Mode::Copy => Pixels::made(output, n, |k| output.bits(fg.color(front.at(fg, k)))),
             Mode::Blend => Pixels::made(output, n, |k| {
@@ -186,9 +193,11 @@ impl Pixels {
     /// The first `n` pixels, of `format`, the bits of each by its number.
     #[inline]
     fn made(format: Format, n: usize, bits: impl Fn(usize) -> u32) -> Self {
+        // #[gamma::skip(literal.int_increment, reason = "each pixel that is stored is written before")]
         let mut made = Self([0; CHUNK_BYTES]);
         match format {
             Format::Argb8888 => {
+                // #[gamma::skip(expr.increment, reason = "a pixel more in the buffer, which the store leaves out; a full one has no place for it")]
                 let words = made.0.as_chunks_mut().0.iter_mut().take(n);
                 let each = words.enumerate();
                 each.for_each(|(k, to)| *to = bits(k).to_le_bytes());

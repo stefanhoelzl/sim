@@ -34,6 +34,7 @@ mod models;
 mod offsets;
 mod pages;
 mod quick;
+mod quick_edges;
 mod region;
 mod route;
 mod signals;

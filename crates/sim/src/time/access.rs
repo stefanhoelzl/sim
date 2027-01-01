@@ -43,6 +43,9 @@ impl CoreClock {
     pub(crate) fn is(&self, other: &Self) -> bool {
         self.period == other.period
             && self.edge_0() == other.edge_0()
+            // #[gamma::skip(relational.gt_to_lt, reason = "a shortcut: where the period is above 0, the two words are the clock, and every field is equal where they are")]
+            // #[gamma::skip(logical.or_remove_left, reason = "a shortcut: where the period is above 0, the two words are the clock, and every field is equal where they are")]
+            // #[gamma::skip(literal.int_increment, reason = "a shortcut: where the period is above 0, the two words are the clock, and every field is equal where they are")]
             && (self.period > 0 || self == other)
     }
 
@@ -242,6 +245,9 @@ const fn wide_gcd(mut a: i128, mut b: i128) -> i128 {
     }
     a
 }
+
+#[cfg(test)]
+mod stretches;
 
 #[cfg(test)]
 mod tests {

@@ -90,6 +90,8 @@ mod copies;
 mod map;
 mod native;
 mod routine;
+#[cfg(test)]
+mod steps;
 mod stubs;
 #[cfg(test)]
 mod words;
@@ -251,6 +253,10 @@ impl<C: Chip> TrackedBus<C> {
         self.woken(through, WakeUntil::Due);
         let Tracked { code, bus } = &mut self.tracked;
         let mut end = bus.head().map_or(t, |head| head.min(t));
+        // #[gamma::skip(logical.and_remove_left, reason = "a chip that lists no interceptor sets no output and translates code from none, so the other operand is false where INTERCEPTS is")]
+        // #[gamma::skip(logical.and_remove_right, reason = "with no output set and no code of one, nothing is to be discarded and no run to be bounded: it only costs")]
+        // #[gamma::skip(logical.and_to_or, reason = "with no output set and no code of one, nothing is to be discarded and no run to be bounded: it only costs")]
+        // #[gamma::skip(cond.always_true, reason = "with no output set and no code of one, nothing is to be discarded and no run to be bounded: it only costs")]
         if Bus::<C>::INTERCEPTS && (code.in_output() | bus.has_outputs()) {
             end = end.min(self.follow_outputs(through));
         }
@@ -791,6 +797,7 @@ impl<I: Translate> Engine<I> {
         if self.limits.take(&self.chipset.map, code) {
             self.rewrite_routines();
         }
+        // #[gamma::skip(cond.always_true, reason = "the code of a chip that lists no interceptor reads no limit of the context, and the routines' addresses are the same again: it only costs")]
         if self.chipset.intercepts {
             self.write_words();
         }
@@ -803,7 +810,13 @@ impl<I: Translate> Engine<I> {
     fn follow<C: Chip>(&mut self, tracked: &Tracked<Bus<C>>) {
         let seen = (tracked.code.key(), tracked.bus.range_changes());
         // One condition, so that the instance of one chip takes both ways.
+        // #[gamma::skip(logical.and_remove_left, reason = "a chip that lists no interceptor then takes what it has already, its one table and limits that its code doesn't read: it only costs")]
+        // #[gamma::skip(logical.and_remove_right, reason = "each run then takes the same free bytes, table, and words again: it only costs")]
+        // #[gamma::skip(logical.and_to_or, reason = "each run then takes the same free bytes, table, and words again: it only costs")]
+        // #[gamma::skip(cond.always_true, reason = "each run then takes the same free bytes, table, and words again: it only costs")]
         if Bus::<C>::INTERCEPTS && self.followed != Some(seen) {
+            // #[gamma::skip(stmt.delete_assign, reason = "each run then takes the same free bytes, table, and words again: it only costs")]
+            // #[gamma::skip(option.some_to_none, reason = "each run then takes the same free bytes, table, and words again: it only costs")]
             self.followed = Some(seen);
             self.chipset.map.take_free(&tracked.bus);
             // invariant-not-enforced: table-is-the-bus-s (specs/architecture/access-site.md): the bus's table as the
@@ -1031,6 +1044,8 @@ impl<I: Translate> Engine<I> {
     fn code_of(&self, core: &Running<'_, I>, entry: *const u8) -> Option<At> {
         let key = core.arch.key();
         if let Some(block) = self.cache.get(key) {
+            // #[gamma::skip(return_value.default, reason = "the run then takes the block from the cache in `first` and enters it alike")]
+            // #[gamma::skip(option.some_to_none, reason = "the run then takes the block from the cache in `first` and enters it alike")]
             return Some(At::new(entry, block, 0));
         }
         let inside = self.boundaries.at(key)?;
@@ -1047,6 +1062,7 @@ impl<I: Translate> Engine<I> {
     ) -> Option<End<I>> {
         let key = core.arch.key();
         match self.block(core, out, key) {
+            // #[gamma::skip(match_guard.always_false, reason = "the next turn of the run's loop then finds the block in the cache and enters it alike")]
             Ok(block) if self.spend.has_time() => self.enter(core, out, At::new(entry, block, 0)),
             Ok(_) => None,
             Err(fault) => self.unfetched(core, fault),

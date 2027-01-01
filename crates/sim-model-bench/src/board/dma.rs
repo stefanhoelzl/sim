@@ -164,6 +164,7 @@ impl Channel {
 
     /// A request of the cycle `t`: `BURST` + 1 beats, or fewer where the block ends; by software the block is one.
     fn raise(&mut self, t: BenchCycle) {
+        // #[gamma::skip(cond.always_false, reason = "by software the channel asks for its next beat at once, 4 cycles on as in a burst")]
         let burst = if self.req() == 0 {
             u32::MAX
         } else {
@@ -171,6 +172,7 @@ impl Channel {
         };
         self.phase = Phase::Beat {
             at: t.after(BEAT),
+            // #[gamma::skip(arith.sub_to_div, literal.int_decrement, reason = "one beat more left than the block has: at its last beat the block's end comes first")]
             left: burst.min(self.count - 1),
             first: true,
         };
@@ -275,6 +277,7 @@ impl Default for BenchDma {
             channels: Default::default(),
             unit: Unit::default(),
             doing: Doing::default(),
+            // #[gamma::skip(literal.int_increment, reason = "a channel whose phase is Off does nothing where it counts as on, and its first start sets the bit anew")]
             on: 0,
             waiting: [0; 16],
             events: DmaEvents::default(),
@@ -284,6 +287,7 @@ impl Default for BenchDma {
             listens: [Output::new(Level::Low); 3],
             lines: [Output::new(Level::Low); CHANNELS + 1],
             transfers: Transfers::default(),
+            // #[gamma::skip(literal.int_increment, reason = "the framework is told once more that channel 0 is in no block")]
             left: 0,
         }
     }
@@ -301,6 +305,7 @@ pub(super) fn memory(addr: u32, width: Width) -> Option<Transfer> {
 /// peripheral other than `BenchDma`; elsewhere in a memory.
 fn reach(addr: u32, width: Width) -> Option<Transfer> {
     let offset = addr.wrapping_sub(BENCH_PERIPHERALS);
+    // #[gamma::skip(relational.ge_to_gt, reason = "the address at the window's end: in no slot with a peripheral, and in no memory of the machine either")]
     if offset >= WINDOW {
         return memory(addr, width);
     }
@@ -321,6 +326,7 @@ fn channels(mut mask: u8) -> impl Iterator<Item = usize> {
 /// Sets the slot to `at` where it holds none or a later one.
 fn arm(view: &mut View<'_>, at: BenchCycle) {
     if let Some(at) = at.slot()
+        // #[gamma::skip(relational.gt_to_ge, reason = "the slot set to the instant that it holds")]
         && view.wake().is_none_or(|slot| slot > at)
     {
         view.wake_at(Some(at));
@@ -378,6 +384,7 @@ impl BenchDma {
             }
         }
         next = next.min(self.unit.at());
+        // #[gamma::skip(cond.always_true, reason = "a shortcut: with nothing to tell, the end of a wake-up finds the same slot, by a look at every channel")]
         if self.left != 0 {
             next = self.finish(view, t);
         }
@@ -430,6 +437,7 @@ impl BenchDma {
     /// fall takes back a request of its own cycle.
     pub(crate) fn on_level(&mut self, k: usize, view: &mut View<'_>, change: Change<Level>) {
         let waiting = self.waiting[k + 1];
+        // #[gamma::skip(cond.always_false, reason = "a shortcut: the loop over no channel does nothing")]
         if waiting == 0 {
             return;
         }
@@ -477,6 +485,7 @@ impl BenchDma {
     /// Notes that channel `i` is on or off, by its phase: the masks, and the line to the counter it listens to.
     fn turn(&mut self, i: usize) {
         let (on, req) = (self.channels[i].is_on(), self.channels[i].req());
+        // #[gamma::skip(collection.reverse_array, reason = "two masks, each changed by itself")]
         for mask in [&mut self.on, &mut self.waiting[req]] {
             *mask = *mask & !(1 << i) | u8::from(on) << i;
         }
@@ -625,6 +634,7 @@ impl BenchDma {
             }
         } else if channel.ctrl & CIRC != 0 {
             (channel.src, channel.dst, channel.count) = (src, dst, count);
+            // #[gamma::skip(cond.always_true, reason = "only costs: a lap at requests is told again with the ranges that stand, and is eager again")]
             if channel.req() == 0 {
                 // Each lap by software is a transfer of its own; the ranges of one at requests stay.
                 self.left |= 1 << i;
@@ -703,7 +713,9 @@ impl BenchDma {
         }
         if self.channels[i].phase == Phase::Load {
             view.wake_at(t.slot());
-        } else if self.left & 1 << i != 0 {
+        } else if
+        // #[gamma::skip(cond.always_true, bitwise.and_to_or, reason = "only costs: with nothing to tell, the slot stays the earliest of what the channels wait for")]
+        self.left & 1 << i != 0 {
             let next = self.tell(view, t);
             view.wake_at(next.slot());
         }

@@ -218,7 +218,11 @@ impl Agenda {
             ended: false,
             table,
             ranges: Ranges::default(),
-            turn: (Instant::from_ps(0), 0),
+            turn: (
+                Instant::from_ps(0),
+                // #[gamma::skip(literal.int_increment, reason = "at instant 0 a catch-up goes through 0 whoever has had its turn, since nothing lies before")]
+                0,
+            ),
             waking: None,
             outputs: Hull::EMPTY,
             late: Hull::EMPTY,
@@ -234,6 +238,7 @@ impl Agenda {
     /// An access comes at `at`, after every wake-up there: each slot has had its turn.
     #[inline]
     pub(super) fn complete(&mut self, at: Instant) {
+        // #[gamma::skip(expr.decrement, reason = "any number past every slot, of which a chip has at most 512")]
         self.wakes_at(at, usize::MAX);
     }
 
@@ -242,6 +247,10 @@ impl Agenda {
     /// instance takes every arm.
     #[inline]
     pub(super) fn woken_at(&mut self, intercepts: bool, at: Instant, slot: usize) {
+        // #[gamma::skip(logical.and_remove_right, reason = "with no range standing no unit is due, and the units of one set later come after the instant, so the turn kept there moves none")]
+        // #[gamma::skip(logical.and_to_or, reason = "with no range standing no unit is due, and the units of one set later come after the instant, so the turn kept there moves none")]
+        // #[gamma::skip(logical.and_remove_left, reason = "with no range standing no unit is due, and the units of one set later come after the instant, so the turn kept there moves none")]
+        // #[gamma::skip(cond.always_true, reason = "with no range standing no unit is due, and the units of one set later come after the instant, so the turn kept there moves none")]
         if intercepts && self.ranges.stand() {
             self.wakes_at(at, slot);
         }
@@ -250,6 +259,7 @@ impl Agenda {
     /// [`Agenda::complete`] at an access's instant, which is computed only while a range stands.
     #[inline]
     pub(super) fn accessed_at(&mut self, intercepts: bool, at: AccessInstant<'_>) {
+        // #[gamma::skip(logical.and_remove_right, reason = "with no range standing no unit is due, and the units of one set later come after the instant, so the turn kept there moves none")]
         if intercepts && self.ranges.stand() {
             self.complete(at.into());
         }
@@ -258,6 +268,7 @@ impl Agenda {
     /// The wake-up of the master whose slot is `slot` starts, or, for none, ends.
     #[inline]
     pub(super) fn wake_of(&mut self, intercepts: bool, slot: Option<usize>) {
+        // #[gamma::skip(cond.always_true, reason = "on a chip that lists no interceptor nothing asks whose wake-up runs")]
         if intercepts {
             self.waking = slot;
         }

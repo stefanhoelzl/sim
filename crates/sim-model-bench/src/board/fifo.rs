@@ -120,6 +120,7 @@ impl Default for End {
             next: 0,
             held: Queue::default(),
             sent: Queue::default(),
+            // #[gamma::skip(literal.int_increment, reason = "the item of a source that doesn't run; its start sets it to 0")]
             source: (BenchCycle::NEVER, 0),
             flags: 0,
             idle_at: BenchCycle::NEVER,
@@ -208,7 +209,9 @@ impl End {
             let (at, item) = self.source;
             self.arrive((at, item));
             let due = (t.get() - at.get()) / self.step();
-            let on = if due > 0 && self.held.is_full() {
+            let on = if
+            // #[gamma::skip(literal.int_increment, reason = "one item more at once or by itself")]
+            due > 0 && self.held.is_full() {
                 self.idle_at = BenchCycle::NEVER;
                 due
             } else {
@@ -264,6 +267,7 @@ impl Fifos {
     /// Takes in the arrivals and the idle events up to `t`. An arrival comes before an idle event of its cycle, and
     /// moves it.
     fn settle(&mut self, t: BenchCycle) {
+        // #[gamma::skip(cond.always_false, reason = "a shortcut: with nothing due there is nothing to take in")]
         if t < self.soon.0 {
             return;
         }
@@ -275,6 +279,7 @@ impl Fifos {
                 end.idle_event();
             }
         }
+        // #[gamma::skip(stmt.delete_call, reason = "only costs: the kept cycle is then too early, and the next operation looks for what is due")]
         self.look();
     }
 
@@ -290,12 +295,14 @@ impl Fifos {
     }
 
     /// Keeps the cycle of the next arrival or idle event.
+    // #[gamma::skip(fn_value.unit, reason = "only costs: the kept cycle is then too early, and each operation looks for what is due")]
     fn look(&mut self) {
         let next = |i: usize| {
             self.wire(i)
                 .min(self.ends[i].source.0)
                 .min(self.ends[i].idle_at)
         };
+        // #[gamma::skip(stmt.delete_assign, reason = "only costs: the kept cycle is then too early, and each operation looks for what is due")]
         self.soon.0 = next(0).min(next(1));
     }
 
@@ -318,6 +325,7 @@ impl Fifos {
             PERIOD => end.period,
             RX => {
                 let item = end.held.pop().unwrap_or(0);
+                // #[gamma::skip(cond.always_true, reason = "a shortcut: a read of RX changes only the request lines, which are low without requests")]
                 if end.is_requesting() {
                     self.update(i, view);
                 }
@@ -340,6 +348,7 @@ impl Fifos {
             STATUS => end.flags &= !value,
             TX => {
                 end.send(value, t);
+                // #[gamma::skip(logical.and_to_or, logical.and_remove_right, logical.and_remove_left, cond.always_true, reason = "only costs: an end that waits for no arrival finds its lines and its slot as they are")]
                 if end.sent.len == 1 && self.awaits_arrivals(1 - i) {
                     self.ends[i].sends.pulse();
                 }

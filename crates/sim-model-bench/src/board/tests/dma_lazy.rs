@@ -219,8 +219,8 @@ fn driven<C: Chip<State = BenchMachine>>(seed: u64) -> Driven<C> {
     run
 }
 
-/// How many seeds a test plays.
-const SEEDS: u64 = 6;
+/// How many seeds a test plays: few, so that each stays far under the watchdog's limit in the mutation run's build too.
+const SEEDS: u64 = 2;
 
 /// The seeds of `block`: every value read, the lines, the memories, and the events of the eager machine's.
 fn lazy_as_eager(block: u64) {
@@ -247,12 +247,30 @@ fn lazy_as_eager(block: u64) {
 mod seeds {
     use super::lazy_as_eager;
     sim_test_support::test_each!(lazy_as_eager; [
-        block_0 = 0, block_1 = 1, block_2 = 2, block_3 = 3, block_4 = 4, block_5 = 5, block_6 = 6, block_7 = 7,
-        block_8 = 8, block_9 = 9, block_10 = 10, block_11 = 11, block_12 = 12, block_13 = 13, block_14 = 14, block_15 = 15,
-        block_16 = 16, block_17 = 17, block_18 = 18, block_19 = 19, block_20 = 20, block_21 = 21, block_22 = 22, block_23 = 23,
-        block_24 = 24, block_25 = 25, block_26 = 26, block_27 = 27, block_28 = 28, block_29 = 29, block_30 = 30, block_31 = 31,
-        block_32 = 32, block_33 = 33, block_34 = 34, block_35 = 35, block_36 = 36, block_37 = 37, block_38 = 38, block_39 = 39,
-        block_40 = 40, block_41 = 41, block_42 = 42, block_43 = 43, block_44 = 44, block_45 = 45, block_46 = 46, block_47 = 47,
+        block_0 = 0, block_1 = 1, block_2 = 2, block_3 = 3, block_4 = 4, block_5 = 5,
+        block_6 = 6, block_7 = 7, block_8 = 8, block_9 = 9, block_10 = 10, block_11 = 11,
+        block_12 = 12, block_13 = 13, block_14 = 14, block_15 = 15, block_16 = 16, block_17 = 17,
+        block_18 = 18, block_19 = 19, block_20 = 20, block_21 = 21, block_22 = 22, block_23 = 23,
+        block_24 = 24, block_25 = 25, block_26 = 26, block_27 = 27, block_28 = 28, block_29 = 29,
+        block_30 = 30, block_31 = 31, block_32 = 32, block_33 = 33, block_34 = 34, block_35 = 35,
+        block_36 = 36, block_37 = 37, block_38 = 38, block_39 = 39, block_40 = 40, block_41 = 41,
+        block_42 = 42, block_43 = 43, block_44 = 44, block_45 = 45, block_46 = 46, block_47 = 47,
+        block_48 = 48, block_49 = 49, block_50 = 50, block_51 = 51, block_52 = 52, block_53 = 53,
+        block_54 = 54, block_55 = 55, block_56 = 56, block_57 = 57, block_58 = 58, block_59 = 59,
+        block_60 = 60, block_61 = 61, block_62 = 62, block_63 = 63, block_64 = 64, block_65 = 65,
+        block_66 = 66, block_67 = 67, block_68 = 68, block_69 = 69, block_70 = 70, block_71 = 71,
+        block_72 = 72, block_73 = 73, block_74 = 74, block_75 = 75, block_76 = 76, block_77 = 77,
+        block_78 = 78, block_79 = 79, block_80 = 80, block_81 = 81, block_82 = 82, block_83 = 83,
+        block_84 = 84, block_85 = 85, block_86 = 86, block_87 = 87, block_88 = 88, block_89 = 89,
+        block_90 = 90, block_91 = 91, block_92 = 92, block_93 = 93, block_94 = 94, block_95 = 95,
+        block_96 = 96, block_97 = 97, block_98 = 98, block_99 = 99, block_100 = 100, block_101 = 101,
+        block_102 = 102, block_103 = 103, block_104 = 104, block_105 = 105, block_106 = 106, block_107 = 107,
+        block_108 = 108, block_109 = 109, block_110 = 110, block_111 = 111, block_112 = 112, block_113 = 113,
+        block_114 = 114, block_115 = 115, block_116 = 116, block_117 = 117, block_118 = 118, block_119 = 119,
+        block_120 = 120, block_121 = 121, block_122 = 122, block_123 = 123, block_124 = 124, block_125 = 125,
+        block_126 = 126, block_127 = 127, block_128 = 128, block_129 = 129, block_130 = 130, block_131 = 131,
+        block_132 = 132, block_133 = 133, block_134 = 134, block_135 = 135, block_136 = 136, block_137 = 137,
+        block_138 = 138, block_139 = 139, block_140 = 140, block_141 = 141, block_142 = 142, block_143 = 143,
     ]);
 }
 

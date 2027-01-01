@@ -227,6 +227,19 @@ found two rules that failed on the prototype, a list's next descriptor and a cat
 the diff read two defects, a pending list load lost and an eager 2D operation never ended. Gate on the combined tree
 1 807 s.
 
+Feature 12: a profile of what the milestone added, and five changes: the offset by a mask, the agenda's nodes as
+numbers with a walk that ends early, a plain leaf for a master's transfer into a memory, a hint in place of the
+fragile mark in the signals, and the page table by a pointer in the engine's context. `membench-registers` takes
+9.68 % fewer host instructions and stands at -0.20 % against `main`'s number, of another ELF, where it stood at
++10.49 %; `membench-code` takes 2.76 % fewer; a unit costs 1 683, 2 475, and 3 597 in `periph`, `message-irq`, and
+`message-poll`, under feature 5's targets again. Against `main` 0 of 55 rise over 2 %, the worst
+`irqbench-pendsv-switch` at 1.26 %; no generated code changes. The design read found the prototype's pointer unsound
+after a change of the table inside a run; taken anew after the slow paths' accesses, it also fixes an `STM` whose
+first word sets a bus's first range. Diff read five findings, small. Gate on the combined tree 463 s. The mutation
+run is open: `./x mutants` counted as kills the runs of two of the milestone's tests that the watchdog aborts in the
+instrumented build, 630 of 4 427; the author's rerun with one test thread finds 315 survivors in the code of features
+3b to 11, unsorted ([its sorting](spikes/optimizations/author-sorting.txt)).
+
 What replaces them is general memory access (the human, 2026-12-30): every access has a master, a target, and any
 number of interceptors, models with a static window, a default result, and ranges configured at run time;
 [interceptors.md](interceptors.md) has the concept and its open questions. The features 8 to 11 build it (the human, 2026-12-30). A milestone read of the new design follows feature 8's report.

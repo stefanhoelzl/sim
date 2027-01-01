@@ -284,6 +284,7 @@ fn called<C: Chip, const S: usize>(
     let set = set_of::<C>(state, from);
     // What the delivery reaches is put together only where there is one, before the same test in `delivered`: without
     // this one, the compiler stores the three references at each call (measured: 2.7 % of `dmabench-copy`).
+    // #[gamma::skip(cond.always_false, reason = "`delivered` makes the same test again: it only costs")]
     let delivered = if set == 0 {
         Delivered::NONE
     } else {
@@ -310,6 +311,9 @@ fn made<C: Chip>(
     (step, at): (Step, Instant),
 ) -> (Result<u32, BusFault>, Woke) {
     let route = All::<C>::route(&agenda.table, step.transfer().addr);
+    // #[gamma::skip(logical.and_to_or, reason = "the walk of an access on a page with no mark meets no range and marks no turn, and a chip that lists no interceptor has neither a mark nor a walk")]
+    // #[gamma::skip(logical.and_remove_right, reason = "the walk of an access on a page with no mark meets no range and marks no turn, and a chip that lists no interceptor has neither a mark nor a walk")]
+    // #[gamma::skip(logical.and_remove_left, reason = "the walk of an access on a page with no mark meets no range and marks no turn, and a chip that lists no interceptor has neither a mark nor a walk")]
     if All::<C>::INTERCEPTS
         && route >= ROUTES
         && let Some(on) = All::<C>::INTERCEPTING
