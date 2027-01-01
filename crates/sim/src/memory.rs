@@ -1545,12 +1545,12 @@ const fn interceptors_of<S>(
             None => NO_MODEL,
         };
         // compile-time: an interceptor is a master, so that its slot, and by it its turn, is known
-        // (specs/architecture/agenda.md, "Decisions").
+        // (specs/architecture/interceptors.md, "Decisions").
         assert!(
             slot != NO_MODEL && slot as usize >= masters,
             "an interceptor's target is the target of a master"
         );
-        // compile-time: a master has one catch-up (specs/architecture/agenda.md, "Decisions").
+        // compile-time: a master has one catch-up (specs/architecture/interceptors.md, "Decisions").
         assert!(
             table.of_slot[slot as usize] == NO_MODEL,
             "a master has at most one interceptor"

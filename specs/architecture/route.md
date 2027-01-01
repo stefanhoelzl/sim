@@ -30,7 +30,7 @@ and the bus's own accesses take the same route.
 - **Route**: a page's entry, a `u16`: 0 for a page no window touches, `1 + i` for a page that the window of target
   `i` holds whole, and `SHARED` (`MAX_TARGETS + 1`, 513) for a page that a window edge splits.
 - **Mark**: the entry's bit after the route's ten, on a page that a range of an interceptor
-  ([memory](memory.md#interceptors)) touches; an access there takes the general path.
+  ([interceptors](interceptors.md)) touches; an access there takes the general path.
 - **Shared page**: a page that a window edge splits, so that it holds more than one window or a window and a gap.
 - **Table of functions**: an array of `ROUTES` (1 024) functions, one per route, built by the compiler for one visitor
   or one helper form: the target's leaf at `1 + i`, a bus fault at 0 and past `SHARED`, the tree at `SHARED`.
@@ -86,7 +86,7 @@ the context's pointer on every chip ([the helpers](#the-helpers)).
   touches.
 - **A marked page** has no quick access: the helper leaves for `read_general` or `write_general` before it reads its
   table of functions, and `Bus::read_quick` and `Bus::write_quick` answer `General::Whole`. `Bus::read`, `Bus::write`,
-  and a master's transfer walk the interceptors there ([memory](memory.md#interceptors)).
+  and a master's transfer walk the interceptors there ([interceptors](interceptors.md)).
 
 ### The helpers
 - **`read::<I, C, FORM>`**, the load the generated code calls for its form, stores the context's `before`, the sum of
@@ -148,7 +148,7 @@ Every other case leaves it by a tail call of a cold function, `#[cold] #[inline(
 `fn(V) -> V::Out` for the visitor `V` (`table::Visit`), whose row `1 + i` is `Visit::leaf::<i>`, built the same way
 from `Arm::<C, V, I>::LEAF`. One mechanism of leaves by index serves the helpers and the bus. A master's transfers
 reach theirs the same way, by the visitor `StepLeaf`; each reads the route in the agenda anew, so that a range set by
-the call before it counts ([agenda](agenda.md#masters)).
+the call before it counts ([masters](masters.md#a-masters-wake-up)).
 
 - **No window check in the read and write leaves.** A page whose route names a window lies wholly in it, and a
   `Transfer` is naturally aligned and at most 4 bytes, so it never crosses a page: `access_at` takes the offset with no

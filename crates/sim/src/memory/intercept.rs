@@ -1,5 +1,5 @@
-//! The interceptors of a chip (specs/architecture/memory.md, "Interceptors"): what a chip lists, the ranges that they
-//! configure at run time, and the bytes that a catch-up reaches.
+//! The interceptors of a chip (specs/architecture/interceptors.md, "The catch-ups"): what a chip lists, the ranges that
+//! they configure at run time, and the bytes that a catch-up reaches.
 
 use core::fmt::Debug;
 use core::ops::Range;
@@ -141,7 +141,8 @@ use crate::time::Instant;
 /// ```
 #[expect(
     clippy::too_long_first_doc_paragraph,
-    reason = "the public text the human agreed word for word (specs/planned/dma/interceptors-bus.md, \"The public API\")"
+    reason = "the public text the human agreed word for word (specs/planned/dma/interceptors-bus.md at 70e57ea9b, \
+              \"The public API\")"
 )]
 pub struct Interceptor<S> {
     /// The base of its master's target in [`Chip::TARGETS`](super::Chip::TARGETS), whose views configure its ranges.

@@ -42,8 +42,9 @@ translator knows no region, memory, or peripheral.
 
 ## Concepts
 - **Chip** (`Chip`): a type naming the state struct that holds the models (`State`) and the description,
-  `Chip::TARGETS`, with its connections, models, and masters ([signals](signals.md), [agenda](agenda.md)). `State` is
-  a type of its own, so that a marker type describes a chip whose state is a `Ram` or a `Vec`, with no wrapper.
+  `Chip::TARGETS`, with its connections, models, and masters ([signals](signals.md), [agenda](agenda.md),
+  [masters](masters.md)). `State` is a type of its own, so that a marker type describes a chip whose state is a `Ram` or
+  a `Vec`, with no wrapper.
 - **Target** (`Target<S>`): a window's base, the model's `Shape`, and the two functions of the state that reach the
   model, `read` and `write`, each with the `View` of the target's bytes. A chip writes each target as a literal.
 - **Shape** (`Shape`): a model's constants as a target holds them, `SIZE`, `BACKED`, and `RANGES`; only `Shape::of`
@@ -92,9 +93,11 @@ fetch without the chip's type; it's sealed, and only `Bus` implements it. `Trans
 the region's size on the stack. The region is a private field: only `Bus::new` and a clone make one, and it never moves
 while the bus lives. Host code reaches a target's bytes through `Bus::view` and `Bus::view_mut` (the loader and the
 tests write a chip's bytes there), and the state through `Bus::state` and `Bus::state_mut`. Two buses are equal where
-their states, bytes, agenda slots, and `Bus::now` are; the windows are the type's.
+their states, bytes, agenda slots, interceptors' ranges, and `Bus::now` are; the windows are the type's.
 
 ### A transfer at its target
+- **The interceptors** come first where the chip lists any: an access to a range that one of them set calls it before it
+  goes on to the target ([interceptors](interceptors.md)).
 - **The route** leads the transfer to its target's leaf, whose base, shape, functions, id, and offset in the region are
   constants ([route](route.md#the-buss-own-routes)). The leaf makes the `Access`: the offset with no compare, since the
   page lies in the window (`page-in-window`, [route](route.md#invariants-not-enforced-by-types)), and by the address's low
@@ -124,69 +127,6 @@ their states, bytes, agenda slots, and `Bus::now` are; the windows are the type'
   `#[repr(u16)]` enum of the index, the record bit, and the end bit, each a source file generated once with a `const`
   assertion against `MAX_TARGETS`. So `Result<Option<Change>, BusFault>` is one `u16`, its `None` and `Err` in the
   niches, a `const` assertion; the compiler threads the core's test of the answer into each leaf.
-
-### Interceptors
-A master with lazy state, such as a DMA that moves its units only where something could notice, stands in the way of
-the accesses to what it hasn't written or read yet. `Chip::INTERCEPTORS` lists such masters in the order in which an
-access meets them. Each `Interceptor` names its master's target and its **catch-up**, which does everything due at or
-before an instant. Through its views the master sets **ranges** at run time (`View::intercept`, `View::release`), for
-reads, writes, or both: a DMA's output is a range of both, its input one of writes.
-
-| The bus calls the catch-up | How far |
-|---|---|
-| before an access to one of its ranges: the walk | through the access's instant for the core and host code; the turn for a master |
-| before a callback of the master's target, but not while its own wake-up runs | the same |
-| before a reaction of the master, but not while its own wake-up runs | the turn |
-| before its wake-up | through the wake-up's instant |
-| where `Bus::wake` and `CortexM::run_until` return to host code (`Bus::settle`) | through the instant reached |
-
-- **The walk.** An access on a marked page ([route](route.md#a-buss-own-table)) calls, before its target's leaf, each
-  interceptor of the list with a range that its bytes and its direction meet. A split access walks once per transfer. A
-  page of no window walks too, and then faults.
-- **How far,** where it isn't plain, is [the turn](agenda.md#the-turn).
-- **Wake-ups first.** Where the target's leaf wakes what's due before the access
-  ([agenda](agenda.md#the-check-on-the-callback-path)), the walk comes after those wake-ups, so that a master woken at
-  an earlier instant sees no unit from after it.
-- **Never in its own wake-up.** While a master's wake-up runs, nothing calls its catch-up, neither its own transfers
-  nor a reaction: the bus caught it up before, and it may be in the middle of a unit.
-- **`Bytes`** is what a catch-up reaches of the chip beside the state: the plain bytes by address, by the chip type's
-  route and the description as constant data. It runs no callback and calls no interceptor, so no walk nests. It
-  answers a bus fault where a callback of the direction runs or no bytes are. The bus notes the hull of what a
-  catch-up stored, for the translated code ([access site](access-site.md#code-in-an-output)).
-- **Its own next wake-up** bounds a catch-up: it goes no further than 1 ps before the master's slot, which an access
-  can pass in a run that goes on. So what the master does there, such as a flag, comes before every later unit. The
-  wake-up empties the slot before its own catch-up, which has no such bound.
-- **The generated code** serves an access itself only below the ranges, by a limit that it reads from the context
-  ([access site](access-site.md#the-limits-of-a-chip-that-lists-an-interceptor)); every other access takes the helper, and
-  on a marked page the walk. A set of a range ends the core's run, so that it holds from the core's next instruction.
-
-A chip that lists none compiles to no part of this.
-
-### Lazy transfers
-A master needs no catch-up of its own: it describes each transfer once, at its start, to its `Transfers`, whose
-`catch_up` is the interceptor's.
-
-```text
- a channel starts ──► Transfers::start(TransferPlan) ──► a pace, plain bytes, no conflict? ──► no: eager, the master's
-                                                                │ yes: the ranges are set
- the bus calls the catch-up ──► the units due by the pace's edges ──► a copy: Bytes::copy
-                                                                 └──► else: the master's transform, "units k to n"
-```
-
-- **The plan** names the ranges of the inputs and the outputs, the units, and their **pace**, a clock whose edge k is the
-  instant of unit k. The clock counts exactly, so a unit is due at its own edge
-  also where the edges don't lie on whole picoseconds.
-- **Plain bytes** (`Place::plain`): a range lies in the bytes of one target that no model, no master, and no connection
-  has, and that has no callback. An input may lie in a target whose only callbacks are of writes, a flash; its range is
-  then all of the target's bytes, since such a callback may change any of them. No range of an interceptor stands where
-  the transfer's own accesses would meet it.
-- **A conflict:** two transfers of one master, one of which writes a byte that the other reaches, run eagerly, since only
-  the master knows their order at an instant. The start of the second makes a lazy first one eager from there, its ranges
-  released and its count kept for `Transfers::end`. The widened range of a flash's input is the one compared.
-- **The registers** of a lazy transfer stand at its start, and a read adds `Transfers::moved`. The master's wake-ups are
-  those of the units that set a flag, and the last one's.
-- **Everywhere else eager:** on a chip that doesn't list the master, and through a view of a model's test, `start`
-  answers that the transfer is eager.
 
 ### The window check
 A route never needs a window check on a page the window holds whole. Where the bus needs one, in the fetch and on a page
@@ -268,10 +208,11 @@ site](access-site.md#the-write-limits-and-the-lowering)); and the key.
 - **Several cores on one bus.** A bus has one tracking, whichever core runs. A store of one core into code that another
   runs takes a fresh key, which each translator compares before it runs a block. Where nothing changed, cores in turns
   flush nothing, with a translator each or one for all.
-- **The test covers every writer.** A core's writes go through `Bus::write` and the test, and a wake-up's through
-  `Bus::wake_each` or the record of the access around it; host code reaches a tracked bus mutably only through
-  `TrackedBus::bus_mut`, which forgets the code, and `CortexM` gives out `&Bus<C>` (sim-engine's `tests/compile`: an
-  assignment of the bus inside a `TrackedBus` doesn't compile).
+- **The test covers every writer.** A core's writes go through `Bus::write` and the test, a wake-up's through
+  `Bus::wake_each` or the record of the access around it, and a catch-up's, which passes neither, by [rules of its
+  own](interceptors.md#code-in-an-output); host code reaches a tracked bus mutably only through `TrackedBus::bus_mut`,
+  which forgets the code, and `CortexM` gives out `&Bus<C>` (sim-engine's `tests/compile`: an assignment of the bus
+  inside a `TrackedBus` doesn't compile).
 
 ### The memory models and the loader
 `sim` holds the interfaces, no memory model: a chip's flash and RAM behave per chip. `sim-model-bench`'s `Ram<N>`,
@@ -335,49 +276,6 @@ and helpers in one instance.
   `each_bench_machine_target_s_shape_is_its_model_s`, `each_cpu_only_target_s_shape_is_its_model_s`, and the test chips'
   `each_target_s_shape_is_its_model_s`.
 
-- **`intercept-has-an-interceptor`** (`sim` memory/view.rs, `View::intercept`): only a view of an interceptor's target
-  sets a range, and one of at least a byte. No type carries it: every operation gets a `View`. Exit: a debug assertion;
-  a release build adds nothing, so a lazy master that its chip doesn't list leaves stale bytes. Tests:
-  `an_empty_range_panics`, `a_range_of_a_master_with_no_interceptor_panics`,
-  `a_range_of_a_view_with_no_agenda_panics`, `a_table_takes_a_range_of_an_interceptor_alone`.
-- **`catch-up-is-exact`** (the author of an `Interceptor`): the catch-up sets no output, and changes no byte but those
-  of what's due; it moves nothing of a transfer that a callback or a reaction stopped; the master sets a range when
-  no unit is due, does a lazy transfer's end where its last unit would go, and answers a register's read from
-  its state, never from the instant. No type carries it: the catch-up gets the state. Exit: a unit too many, or one
-  seen too early or too late. Tests: `sim`'s `interceptors::cells`, lazy against eager.
-- **`ranges-in-plain-bytes`** (the author of an `Interceptor`): no function of the chip sees the bytes that a master
-  moves late but through an access, as a model sees those of its own target. No type carries it: a view holds its
-  target's bytes. Exit: a function that sees a unit too late. No test finds a breach from outside; the
-  copier of `sim`'s `interceptors::cells` is eager where its output lies in such a target.
-- **`no-lazy-beside-a-conflict`** (the author of an `Interceptor`): two transfers of one master whose order at an
-  instant shows both run eagerly, as do two lazy masters' where their ranges overlap. `Transfers` finds both by the
-  plans; a conflict through the master's own registers, or through another model's function, stays the master's to find,
-  and so does every one of a master without `Transfers`. No type carries it: the order is the master's own. Exit: a unit
-  on the wrong side of the other's. Tests: `sim`'s `interceptors::cells`, the second channel and the second copier, and
-  `interceptors::plans`.
-- **`plan-in-bounds`** (`sim` memory/transfers.rs, `Running::of` and `Transfers::bit`): a master names one of its
-  channels, and a plan has at most 4 ranges. No type carries it: both are values. Exit: a panic, in a release build
-  too. Tests: `sim`'s `interceptors::plans`, each function with a channel past the last, and a plan of five ranges.
-- **`transform-in-its-ranges`** (the author of a transform; `sim` memory/transfers.rs, `Transfers::catch_up`): the ranges of
-  a plan hold every byte that its units reach, and the transform reads and writes inside them, in the units' order. No type
-  carries it: the transform gets the chip's bytes. Exit: a panic where a byte isn't plain; else a unit that something
-  sees too early or too late. Tests: `a_transform_that_faults_panics`; the 2D unit of `sim-model-bench`'s `dma_lazy`. One
-  plan leaves bytes out: that of the 2D unit's eager operation whose lines go backwards, which holds none below the first
-  pixel. Nothing shows it, since the unit comes last at an instant, after the catch-up before the master's wake-up.
-- **`eager-ones-are-described`** (the author of a master with `Transfers`): the master starts and ends each eager
-  transfer there too, before the instant of its first access, with what a wake-up reads besides, such as a list's next
-  descriptor, among its inputs. No type carries it: the bus makes a master's transfers without a plan. Exit: a lazy unit of
-  the same instant moves before the access. Tests: `dma_lazy`'s cases of a list's next descriptor and of its status word.
-- **`pick-up-after-start`** (the same): after a start the master goes on eagerly with each channel that the start made
-  eager, from the count of `Transfers::end`. Exit: a transfer stands still, or moves units twice. Tests: `dma_lazy`'s
-  conflicts and seeds, and `sim`'s `interceptors::contend`.
-- **`stop-ends-at-once`** (the same): a stop calls `Transfers::end` in the function that takes it. Exit: a unit too
-  many. Tests: the stops of `interceptors::cells`, `a_stop_ends_a_lazy_block_at_once`.
-- **`flags-in-wake-ups`** (the same): the master plans a wake-up at each unit that sets a flag, and sets it once. Exit: a
-  flag late, lost, or twice. Tests: the C model's traces, `a_look_past_a_flag_s_wake_up_loses_no_flag`.
-- **`moved-in-a-read`** (the same): a register read adds `Transfers::moved` to what stood at the start, and no unit is due
-  at a start. Exit: a count that stands still, or a unit seen too late. Tests: the traces, `dma_lazy`'s seeds.
-
 ## Performance
 - A callback that firmware reaches often is the model's to mark `#[inline(always)]`, so the compiler builds it into the
   access and the helper keeps no frame; called, it costs every access to its range a call and gives the chip's other
@@ -402,19 +300,8 @@ and helpers in one instance.
 - A change of code flushes the whole translation cache, not the blocks it touched.
 - The speed of the access rests on inlining and dead-code removal under fat link-time optimization, which a later
   compiler can undo without a failed test; `./x bench` and the helpers' listing are the check.
-- A `Bus::fetch` has no instant and calls no interceptor; the translator's has the rules of
-  [code in an output](access-site.md#code-in-an-output).
-- The transform sees one channel at a time, each up to the catch-up's instant, not the units of all channels in their
-  order: two channels that share a buffer in the model can't be lazy together.
-- `Transfers` believes the description: a target whose functions refuse or change an access that its ranges call plain
-  would show a lazy unit too late.
-- A buffer across two targets runs eagerly, and a 2D area is one range, the skipped bytes included.
-- A `Bus::read` or `Bus::write` of host code that woke masters, and a `Translator::run` without a `CortexM`, catch
-  nothing up after them: host code calls `Bus::wake` before it reads bytes by a view.
-- Of two cores on one bus, the one behind sees the units that the bus moved for the one ahead.
-- An interceptor is a master's; a stall, a refusal, and a fetch have none.
 - A debugger's read isn't built. The bus's masters are the cores, which use it in turns, and those that a chip lists
-  beside them ([masters](agenda.md#masters)); no chip has a DMA model.
+  beside them ([masters](masters.md)).
 
 ## Decisions
 - Load, store, and fetch take one path: a master, a route, a target. Why: one interface for RAM, flash, and peripherals,
@@ -455,20 +342,6 @@ and helpers in one instance.
   fetch from a target's bytes needs no executable flag.
 - `sim` holds no memory model; RAM and flash are `sim-model-bench`'s, and the loader only parses. Why: a flash ignores,
   faults on, or programs a store per chip, and each chip's constructor fills its own models.
-- One interceptor list per chip in the order an access meets it, ranges set by value at run time, and one catch-up that
-  the bus alone calls. Why: the order follows the hardware, a channel needn't know the others'
-  ranges, and an author who must remember each moment of a catch-up forgets one.
-- A target's ranges stay constants, and only interceptors set ranges at run time. Why: as data,
-  the targets' ranges cost register code up to 9 % of its host cycles.
-- An interceptor is a master's. Why: the turn is wrong for a lazy model that's no master, and
-  no DMA needs one.
-- A master describes its transfers, and the framework decides lazy or eager, counts the units due, and moves a copy's
-  bytes. Why: how far a catch-up goes is then right in one place, also by a clock whose edges don't lie on whole
-  picoseconds; it costs up to 1 % in the eager kernels and 2.7 % in the lazy ones over a catch-up of the master's own.
-- The test for plain bytes is private to the bus. Why: only `Transfers` asks it.
-- A lazy transfer's catch-up isn't skipped for a poll of a register that no unit changes. Why: `dmabench-2d-poll` holds
-  its target with it.
-- At most 64 channels a master, checked at compile time. Why: the channels are the bits of a word.
 - The window's one compare against its size clamped to `2^32 - base`. Why: it decides both bounds for every window, with
   no invariant of its own.
 - A region shorter than the layout makes an access a bus fault, not a panic. Why: a panic reachable from an access costs

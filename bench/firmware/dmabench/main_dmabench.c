@@ -1,8 +1,8 @@
 /* dmabench, version 1 (specs/architecture/benchmarks.md, "dmabench"): the ten kernels in a fixed sequence, each with its
- * repeat count. The counts are frozen: a kernel's calls times the bytes that its call moves, as the C model of the board
- * counted them, are its share of the study's votes within 0.6 points (specs/planned/dma/dmabench-report.md; the shares
- * are checked by tools/bench/test_dmabench.py). A sequence is about 1.7 MB and 4.3 s of guest time. A change of a count
- * or of a kernel makes version 2.
+ * repeat count. The counts are frozen: a kernel's calls times the bytes that its call moves, as the C model of the
+ * board counted them, are its share of the study's votes within 0.6 points (specs/planned/dma/dmabench-report.md at
+ * 70e57ea9b; the shares are checked by tools/bench/test_dmabench.py). A sequence is about 1.7 MB and 4.3 s of guest time.
+ * A change of a count or of a kernel makes version 2.
  *
  * As membench's mixes (membench/membench_mix.h): every kernel's init before the window, then MEMBENCH_SCALE repeats of
  * the sequence between the triggers, then every kernel's verify (r0 is all of them) and each kernel's line

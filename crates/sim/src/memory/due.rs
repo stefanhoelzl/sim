@@ -1,4 +1,4 @@
-//! Who is due, on the private items that tell it (specs/architecture/agenda.md, "One loop of wake-ups"): the models of
+//! Who is due, on the private items that tell it (specs/architecture/masters.md, "One loop of wake-ups"): the models of
 //! an instant without its masters, and how far the wake-ups went on a bus that has none to make.
 
 use super::agenda::Agenda;

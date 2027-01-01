@@ -1,5 +1,5 @@
-//! The transfers of a master by their descriptions (specs/architecture/memory.md, "Lazy transfers"): which run lazily,
-//! their ranges, and the units that a catch-up moves.
+//! The transfers of a master by their descriptions (specs/architecture/interceptors.md, "Lazy transfers"): which run
+//! lazily, their ranges, and the units that a catch-up moves.
 
 use core::ops::Range;
 
@@ -159,7 +159,8 @@ pub struct TransferPlan<'a> {
 /// ```
 #[expect(
     clippy::too_long_first_doc_paragraph,
-    reason = "the public text the human agreed word for word (specs/planned/dma/lazy-transfers.md, \"The public API\")"
+    reason = "the public text the human agreed word for word (specs/planned/dma/lazy-transfers.md at 70e57ea9b, \
+              \"The public API\")"
 )]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Transfers<const N: usize> {
@@ -221,7 +222,7 @@ fn part(range: &Range<u64>) -> Option<(u32, u32)> {
 impl Running {
     /// The transfer of `plan`, its ranges as described.
     fn of(plan: &TransferPlan<'_>) -> Self {
-        // invariant-not-enforced: plan-in-bounds (specs/architecture/memory.md): a plan has at most 4 ranges.
+        // invariant-not-enforced: plan-in-bounds (specs/architecture/interceptors.md): a plan has at most 4 ranges.
         assert!(
             plan.inputs.len() + plan.outputs.len() <= RANGES,
             "a transfer has at most 4 ranges"
@@ -292,7 +293,7 @@ impl Running {
 impl<const N: usize> Default for Transfers<N> {
     fn default() -> Self {
         const {
-            // compile-time: the channels are the bits of a word (specs/architecture/memory.md, "Lazy transfers").
+            // compile-time: the channels are the bits of a word (specs/architecture/interceptors.md, "Lazy transfers").
             assert!(N <= 64, "a master describes at most 64 channels");
         }
         Self {
@@ -419,8 +420,8 @@ impl<const N: usize> Transfers<N> {
             };
             #[expect(
                 clippy::expect_used,
-                reason = "invariant-not-enforced: transform-in-its-ranges (specs/architecture/memory.md): the ranges of \
-                          a lazy transfer lie in plain bytes, and its units inside them"
+                reason = "invariant-not-enforced: transform-in-its-ranges (specs/architecture/interceptors.md): the \
+                          ranges of a lazy transfer lie in plain bytes, and its units inside them"
             )]
             done.expect("the units of a lazy transfer lie in its ranges");
         }
@@ -428,7 +429,7 @@ impl<const N: usize> Transfers<N> {
 
     /// The bit of channel `n`.
     const fn bit(n: usize) -> u64 {
-        // invariant-not-enforced: plan-in-bounds (specs/architecture/memory.md): a master names its own channels.
+        // invariant-not-enforced: plan-in-bounds (specs/architecture/interceptors.md): a master names its own channels.
         assert!(n < N, "a master names one of its channels");
         1 << n
     }

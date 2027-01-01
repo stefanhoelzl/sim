@@ -1,9 +1,9 @@
 /* The main of a membench kernel's own ELF, membench-<part>-<kernel> (specs/architecture/benchmarks.md, "membench"),
  * of an irqbench kernel's, irqbench-<kernel> (specs/architecture/benchmarks.md, "irqbench"; bench/firmware/irqbench/),
  * of an fpbench kernel's, fpbench-<kernel> (specs/architecture/benchmarks.md, "fpbench"; bench/firmware/fpbench/),
- * and in the same way of sigbench's and dmabench's:
- * tools/bench/build.py compiles it once per kernel with
- *   MEMBENCH_ELF     the kernel's prefix in membench.h, irqbench.h, fpbench.h, sigbench.h, or dmabench.h, as system_queue;
+ * and in the same way of sigbench's and dmabench's: tools/bench/build.py compiles it once per kernel with
+ *   MEMBENCH_ELF     the kernel's prefix in membench.h, irqbench.h, fpbench.h, sigbench.h, or dmabench.h, as
+ *                    system_queue;
  *   MEMBENCH_CALLS   its calls per unit of MEMBENCH_SCALE, which size the gate's build to 3 to 6 M guest cycles;
  *   MEMBENCH_SCALE   the build's scale of the kernel's part (tools/bench/build.py's MEMBENCH_SCALE and
  *                    BENCH_MEMBENCH_SCALE): for membench 1 in the gate's build and 600 in the competitor build, as

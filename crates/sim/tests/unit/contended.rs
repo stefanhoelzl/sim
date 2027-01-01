@@ -1,5 +1,5 @@
-//! A DMA whose channels contend and take their requests by lines (specs/architecture/agenda.md, "Masters"): one
-//! master, one access per slot of 100 ps over the whole controller, a channel's read and its write a
+//! A DMA whose channels contend and take their requests by lines (specs/architecture/masters.md, "Requests and
+//! contention"): one master, one access per slot of 100 ps over the whole controller, a channel's read and its write a
 //! slot each, the channels in turn. Channels 0 and 1 each wait for a source's request line, a connection; channel 2
 //! copies memory with no request. The instants are worked out by hand.
 

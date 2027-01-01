@@ -191,9 +191,9 @@ cycle, with no instant between, where it has the constants of the core's clock.
   any other clock, is out of line. The bus compares one word, edge 0's picoseconds, to decide whether to make the
   constants: where that word alone matches, they stay another stretch's, and the count goes by the instant, right and
   slower. Two cores that start at one instant on two clocks and share a state are such a case.
-- **An `Instant` as an access's**, host code's or a master's ([masters](agenda.md#masters)), is a cycle of the clock of
-  1 ps. The bus makes no constants for it, so that host code's access before a run doesn't keep them from a core that
-  starts at instant 0, and a master's leaves the core's.
+- **An `Instant` as an access's**, host code's or a master's ([masters](masters.md#a-masters-wake-up)), is a cycle of
+  the clock of 1 ps. The bus makes no constants for it, so that host code's access before a run doesn't keep them from a
+  core that starts at instant 0, and a master's leaves the core's.
 - **When a clock changes.** The core's clock changes at a run's start alone, and the next stretch's edge 0 is a later
   instant than any stretch's before it that made an access, also after a switch away and back. The access that changes
   the clock input ends the run after its instruction, whose other accesses keep the old stretch and its cycles, which
@@ -236,14 +236,14 @@ cycle, with no instant between, where it has the constants of the core's clock.
   `OUTPUT` are two constants of the chip's author, as a target's base and functions are. Exit: the bus delivers an
   output set elsewhere at the next operation of `FROM`'s target, or never. Tests: none can find a breach from outside;
   the toy chips and the doctests keep it.
-- **`changes-in-order`** (`sim` signal.rs, `Input::take`): an input's changes arrive in instant order: a run's
-  accesses come in instant order, the wake-ups of an instant before its accesses, but for those of a master that an
-  access starts at its own instant, which come after that access at the same instant ([masters](agenda.md#masters)),
+- **`changes-in-order`** (`sim` signal.rs, `Input::take`): an input's changes arrive in instant order: a run's accesses
+  come in instant order, the wake-ups of an instant before its accesses, but for those of a master that an access starts
+  at its own instant, which come after that access at the same instant ([masters](masters.md#a-masters-wake-up)),
   `CortexM::drive` advances the bus to the core's now, at or after every access of its runs, and `Bus::drive` delivers
-  at the bus's now, at or after every delivery. No type carries it: an access's instant is the core's, a closure the
-  bus calls. Exit: a delivery checks nothing, since a panic reachable from an access costs every access a frame; the
-  bus takes an earlier instant as given. Tests: `clock_input.rs` and
-  `a_line_that_host_code_lowers_at_the_halt_stays_low` of `sim-model-cortex-m`, `a_drive_delivers_at_the_bus_s_now`.
+  at the bus's now, at or after every delivery. No type carries it: an access's instant is the core's, a closure the bus
+  calls. Exit: a delivery checks nothing, since a panic reachable from an access costs every access a frame; the bus
+  takes an earlier instant as given. Tests: `clock_input.rs` and `a_line_that_host_code_lowers_at_the_halt_stays_low` of
+  `sim-model-cortex-m`, `a_drive_delivers_at_the_bus_s_now`.
 - **`reactions-are-local`** (`sim` memory.rs, `react_wave`): a reaction changes only its consumer's model (its state,
   its view's bytes, its outputs, its slot) and reads another model only through an input; where one consumer takes two
   changes in one wave, its reactions to them commute. No type carries it: a reaction gets the whole state, as a target's
@@ -354,5 +354,11 @@ cycle, with no instant between, where it has the constants of the core's clock.
   name it, for the few targets with a clock; a base that no target has would be slow in silence.
 - The time arithmetic is only in `sim::time`; no model converts between instants and edges itself. Why: the previous
   implementation's clock bugs were time arithmetic spread over its models.
+- No model reads the state of another: models act on each other through the bus and through connections alone. Why:
+  there is then one way to write a peripheral, and a DMA's request comes over a line, as on a chip.
+- The test whether an operation set an output is a compare and a jump for each connection of its target, the set bits
+  gathered out of line. Why: most calls of a master set none, and a DMA has a dozen outputs. An output that marks itself
+  in a word of its model would cost less, and its author would have to keep that word
+  (`specs/planned/dma/master-outputs.md` at `70e57ea9b`).
 - A signal is the interface between two models, not a model's state. Why: a model's discrete state is fields
   (`FAILED_APPROACHES.md`, "Timeline forms for discrete state").

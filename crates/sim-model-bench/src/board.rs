@@ -91,7 +91,7 @@
 //!   start, compare, or conversion sets its slot after the callback's instant, since each falls a bench edge or more
 //!   after it; a trigger's reaction sets its slot at its instant. A list's start in `BenchDma`'s callback sets it at
 //!   the callback's own instant, as a master's may. Exit: sim's debug assertion in the leaf after each callback.
-//! - **`steps-end`** (specs/architecture/agenda.md, "Invariants not enforced by types"): `BenchDma`'s bound is that a
+//! - **`steps-end`** (specs/architecture/masters.md, "Invariants not enforced by types"): `BenchDma`'s bound is that a
 //!   block has at least one beat, 4 cycles after its load, so in one wake-up each channel moves at most one beat and
 //!   loads at most one descriptor, also where a list loops, and the 2D unit makes at most one pixel. Exit: a hang at
 //!   one instant. Tests: `a_list_of_one_descriptor_that_names_itself`, `a_block_s_number_past_8_bits`.

@@ -571,17 +571,17 @@ pub(crate) fn enter(memory: &mut CodeMemory, entry: *const u8, stack: &mut CodeS
     // a boundary inside the 5 bytes of a patched exit: the change of code that patched it took a fresh key, whose flush
     // forgot the version and its boundaries before the run that follows enters again. The arena isn't written while the
     // code runs, since writes take the memory by `&mut`, which this call holds, but for one patch (`patched-exit`): an
-    // access that changed translated code writes, on this thread, between its call and its return, `jmp` to the
-    // exit the context names over the 5 bytes at the end of that exit's instruction, which the running code reaches only
-    // after the return, then runs `CPUID`; the exit leaves as any exit does, and the flush that follows drops the block. What was
-    // written before it runs after the serializing `CPUID` of the first entry since, on this core; a thread moved to
-    // another core during the run returns there by `IRET`, which serializes, or by `ERETU` on a host with FRED, the
-    // accepted exception (the module's limits); one moved between runs meets the `CPUID` of the next run's first entry.
-    // The context's pointers are the core's state and the bus with its tracking, two borrows the run holds mutably, which
-    // don't overlap and which it doesn't use before the return. The code calls the
-    // architecture's functions of the state itself (`BlockOut::call_state`) and passes each the state's pointer as its
-    // `&mut I::State`: `pointers` made it from the `&mut I::State` of the architecture's value, the function takes the
-    // same state and reads and writes only it (`Translate`'s `# Safety`), no reference to the state or to that value is
+    // access that changed translated code writes, on this thread, between its call and its return, `jmp` to the exit
+    // the context names over the 5 bytes at the end of that exit's instruction, which the running code reaches only
+    // after the return, then runs `CPUID`; the exit leaves as any exit does, and the flush that follows drops the
+    // block. What was written before it runs after the serializing `CPUID` of the first entry since, on this core; a
+    // thread moved to another core during the run returns there by `IRET`, which serializes, or by `ERETU` on a host
+    // with FRED, the accepted exception (the module's limits); one moved between runs meets the `CPUID` of the next
+    // run's first entry. The context's pointers are the core's state and the bus with its tracking, two borrows the run
+    // holds mutably, which don't overlap and which it doesn't use before the return. The code calls the architecture's
+    // functions of the state itself (`BlockOut::call_state`) and passes each the state's pointer as its `&mut
+    // I::State`: `pointers` made it from the `&mut I::State` of the architecture's value, the function takes the same
+    // state and reads and writes only it (`Translate`'s `# Safety`), no reference to the state or to that value is
     // alive while the code runs, and no access helper, whose turn to the state is `own`'s, runs inside such a call, so
     // the function's is the one reference to the state during it. The stub makes the context's base, a pointer with the
     // provenance of the whole mapping of `stack`, which the call borrows mutably, the stack pointer: the code and the
@@ -2020,7 +2020,7 @@ mod tests {
 
     /// The indirect table lies at offset 208, a multiple of 16, the size of its entries, so that each entry lies in one
     /// 16-byte line (specs/planned/memory-access/site-layout.md at 53b89502d, "What changes"); the context holds 66 096
-    /// bytes (specs/planned/dma/interceptors-engine.md, "Tests that decide 'done'").
+    /// bytes (specs/planned/dma/interceptors-engine.md at `70e57ea9b`, "Tests that decide 'done'").
     #[test]
     fn the_table_lies_at_offset_208_a_multiple_of_its_entries() {
         let table = offset_of!(Context, table);

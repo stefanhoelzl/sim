@@ -25,9 +25,10 @@ Read them in this order: the coding guidelines first, since the testing guidelin
   budget, the exits and chaining, exactness, and the invariants that span crates
 - [signals.md](signals.md): signals and the wiring across crates: the value types, the chip's connections, the
   delivery in waves, a reaction's stores, host code's changes, and the core's clock as an input
-- [agenda.md](agenda.md): the agenda and timed events across crates: one slot per model and per master, the run loop,
-  the masters' transfers, the check on the callback path, the early end at an instruction boundary, and the timed
-  filters
+- [agenda.md](agenda.md): the agenda and timed events across crates: one slot per model and per master, the run loop, a
+  sleeping core, the check on the callback path, the early end at an instruction boundary, and the timed filters
+- [masters.md](masters.md): the masters beside the core, such as a DMA: their transfers, the order at one instant, the
+  one loop of wake-ups, and requests by lines
 - [interrupts.md](interrupts.md): interrupts across crates: the exception taken where the engine asks, the core's
   own registers of the SCB, the NVIC, and SysTick, the interrupt lines as the core's inputs, SysTick on the core's
   cycles, and waking
@@ -39,6 +40,8 @@ Read them in this order: the coding guidelines first, since the testing guidelin
   functions, the bus's own routes, and the tree of the pages a window edge splits
 - [memory.md](memory.md): memory across crates: the chip as a type, the bus and its targets' views, a transfer at its
   target, the core's side of an access, execute-never, and the code tracking
+- [interceptors.md](interceptors.md): interceptors and lazy transfers across crates: the ranges set at run time, when
+  the bus catches a master up and how far, the description of a transfer, and code in its output
 - [access-site.md](access-site.md): the access site in generated code: the memory map, the inline test, the routines,
   the write limits, the helper's call, the instant, and the patched exit
 - [exceptions.md](exceptions.md): exceptions and the run across crates: the budget and the progress, the stepping

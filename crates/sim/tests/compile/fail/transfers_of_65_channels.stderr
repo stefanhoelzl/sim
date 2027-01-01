@@ -13,7 +13,7 @@ note: erroneous constant encountered
  --> src/memory/transfers.rs
   |
   | /         const {
-  | |             // compile-time: the channels are the bits of a word (specs/architecture/memory.md, "Lazy transfers").
+  | |             // compile-time: the channels are the bits of a word (specs/architecture/interceptors.md, "Lazy transfers").
   | |             assert!(N <= 64, "a master describes at most 64 channels");
   | |         }
   | |_________^

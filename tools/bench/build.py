@@ -148,8 +148,8 @@ FPBENCH = {"fpbench-filter": ("fpbench_filter", 475, 80),
 # MEMBENCH_SCALE in the competitor build)}, then the mix, built from main_dmabench.c with the repeat counts of its source
 # (None), one sequence of about 4.3 s in both builds. The calls size each kernel's window in the gate's build to about
 # 4 M bench cycles, a whole call at least; the scales size it to 0.5 s or more on QEMU -icount and to a few seconds on
-# Renode, whose time goes with the beats, not with the guest's time (specs/planned/dma/dmabench-report.md). In
-# common.BENCHMARKS, last; common.verdict checks their lines, of bench/firmware/dmabench/expected.txt.
+# Renode, whose time goes with the beats, not with the guest's time (specs/planned/dma/dmabench-report.md at
+# 70e57ea9b). In common.BENCHMARKS, last; common.verdict checks their lines, of bench/firmware/dmabench/expected.txt.
 DMABENCH = {**{f"dmabench-{k}": (f"dmabench_{k.replace('-', '_')}", calls, scale)
                for k, (calls, scale) in {
                    "copy": (114, 5), "message-irq": (8, 15), "message-poll": (31, 3), "ring-in": (1, 130),

@@ -340,14 +340,14 @@ impl View<'_> {
             }
             Slot::None | Slot::Test(_) => false,
         };
-        // invariant-not-enforced: intercept-has-an-interceptor (specs/architecture/memory.md): only the views of an
-        // interceptor's target set a range; a debug build panics here, a release build adds nothing.
+        // invariant-not-enforced: intercept-has-an-interceptor (specs/architecture/interceptors.md): only the views of
+        // an interceptor's target set a range; a debug build panics here, a release build adds nothing.
         debug_assert!(
             listed,
             "a view that sets a range is of an interceptor's target"
         );
-        // invariant-not-enforced: intercept-has-an-interceptor (specs/architecture/memory.md): and the range holds an
-        // address.
+        // invariant-not-enforced: intercept-has-an-interceptor (specs/architecture/interceptors.md): and the range
+        // holds an address.
         debug_assert!(
             range.start < range.end,
             "an interceptor's range holds an address"

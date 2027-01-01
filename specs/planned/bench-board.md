@@ -7,10 +7,9 @@ patterns come from the benchmark list ([benchmarks.md](benchmarks.md)) and from 
 
 The built part is [the bench board](../architecture/bench-board.md) and [its
 peripherals](../architecture/bench-peripherals.md): `BenchFlag`, three `BenchCounter`s, two `BenchFifo`s on one wire,
-two `BenchPort`s, the timers, the converter, the clock block, and on the competitors `BenchDma`, each at its slot,
-with ten interrupt lines, on the guest's time. This file holds the rest of the board: the other interrupt lines, the
-peripherals not built, and the images that use them. The [dma milestone](dma/README.md) takes `BenchDma` in sim;
-its firmware is [`dmabench`](../architecture/benchmarks.md#dmabench).
+two `BenchPort`s, the timers, the converter, the clock block, and `BenchDma`, each at its slot, with ten interrupt
+lines, on the guest's time. This file holds the rest of the board: the other interrupt lines, the peripherals not built,
+and the images that use them. `BenchDma`'s firmware is [`dmabench`](../architecture/benchmarks.md#dmabench).
 
 ## The board
 A Cortex-M33 core (the same core model as the STM32U585, with its NVIC, SysTick, MPU, and DWT), the bench machine's

@@ -1,7 +1,7 @@
 /* The kernels of dmabench (specs/architecture/benchmarks.md, "dmabench"): the DMA patterns of open firmware, each in
  * the form firmware waits for it, by interrupt or by poll, on the bench DMA and the peripherals that pace it
  * (specs/architecture/bench-dma.md, bench-peripherals.md). The patterns, their votes, and the IDs that each source
- * cites are the study's (specs/planned/dma/dma-report.md and its notes study/{rtos,hal,stacks,large}.md).
+ * cites are the study's (specs/planned/dma/dma-report.md at 70e57ea9b and its notes study/{rtos,hal,stacks,large}.md).
  *
  * Each kernel has membench's three entry points (membench.h), so that its own ELF is built from membench/main_kernel.c:
  *   <kernel>_init()   sets up the kernel's data, outside the measured window;

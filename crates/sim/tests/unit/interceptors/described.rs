@@ -3,9 +3,9 @@
 //!
 //! - An output, and an input, in a target with a model, whose wake-up reads and writes the bytes with no access: the
 //!   transfer is eager on both.
-//! - `NimBLE`'s CCM (specs/planned/dma/dma-report.md, "The milestone's questions"): a radio, another master, writes the source
-//!   at its own pace while the copier decrypts it lazily behind the radio; the core polls a byte of the output, writes
-//!   over it, and reads its head.
+//! - `NimBLE`'s CCM (specs/planned/dma/dma-report.md at `70e57ea9b`, "The milestone's questions"): a radio, another
+//!   master, writes the source at its own pace while the copier decrypts it lazily behind the radio; the core polls a
+//!   byte of the output, writes over it, and reads its head.
 
 use sim::memory::{
     Access, Bus, BusFault, Bytes, Chip, Connect, Connection, Interceptor, Master, Model, Shape,
