@@ -6,8 +6,9 @@ test-packages = ["sim", "sim-arch-armv8m", "sim-engine", "sim-model-cortex-m", "
                  "sim-model-bench"]
 # A test module (`#[cfg(test)]` where it is declared) that cargo-gamma takes for product code.
 exclude-files = ["crates/sim-vectors/src/rules/fp.rs"]
-# Optimized with debug assertions (Cargo.toml's [profile.mutants]): in the dev profile the watchdog aborts tests the
-# load slows, and cargo-gamma counts every failure as a kill.
+# Optimized with debug assertions (Cargo.toml's [profile.mutants]): each mutant runs the tests that reach it, in a build
+# that every mutant in it slows. The unit tests' watchdog holds no limit in the run (SIM_WATCHDOG_MUTANTS, which
+# tools/gate/mutants.py sets).
 profile = "mutants"
 # The string literals' mutants are each a `Debug` or a name string.
 mutators = ["@default", "!literal.str_to_empty", "!literal.str_to_xyzzy"]

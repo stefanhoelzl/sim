@@ -49,11 +49,19 @@ fn the_limits_are_300_ms_of_cpu_and_30_s_of_wall_time() {
 
 #[test]
 fn the_limits_hold_unless_the_memcheck_switch_is_set() {
-    assert_eq!(limits(None), LIMITS);
-    assert_eq!(limits(Some(OsStr::new("1"))), UNLIMITED);
-    assert_eq!(limits(Some(OsStr::new(""))), UNLIMITED);
+    assert_eq!(limits(None, None), LIMITS);
+    assert_eq!(limits(Some(OsStr::new("1")), None), UNLIMITED);
+    assert_eq!(limits(Some(OsStr::new("")), None), UNLIMITED);
     let forever = reading(3, u64::MAX, u64::MAX);
     assert_eq!(step(&[forever], SKIP, UNLIMITED), None);
+}
+
+#[test]
+fn the_mutants_switch_lifts_the_limits_alone_and_beside_the_memcheck_switch() {
+    let set = Some(OsStr::new("1"));
+    assert_eq!(limits(None, set), UNLIMITED);
+    assert_eq!(limits(None, Some(OsStr::new(""))), UNLIMITED);
+    assert_eq!(limits(set, set), UNLIMITED);
 }
 
 #[test]

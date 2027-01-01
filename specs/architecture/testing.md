@@ -80,9 +80,12 @@ workspace that the change against `main` can't reach; `./x gate --full` runs eve
   every 2 ms. A thread other than the main thread and the watchdog's at 300 ms of CPU or 30 s of wall time gets a
   signal, whose handler writes the thread's name, the test's, to the standard error and aborts the binary; a thread
   a test starts meets the same limits on its own. Where `SIM_WATCHDOG_MARKS` names a directory, each binary leaves
-  its mark there, and the gate fails a unit-test binary without one. Where the environment holds `SIM_WATCHDOG_MEMCHECK`,
-  which only `./x memcheck` sets, the limits don't apply ([Memcheck](#memcheck)). The compile and benchmark binaries don't link
-  it; the gate bounds each to 180 s of wall time.
+  its mark there, and the gate fails a unit-test binary without one. The limits don't apply where the environment holds
+  one of two switches: `SIM_WATCHDOG_MEMCHECK`, which only `./x memcheck` sets ([Memcheck](#memcheck)) and which also
+  tells a test that it runs under valgrind, or `SIM_WATCHDOG_MUTANTS`, which only `./x mutants` sets
+  ([Mutation testing](#mutation-testing)) and only the watchdog reads. `x` clears both at the start of every command, so
+  no other command's tests, the gate's and the check's included, run without the limits. The compile and benchmark
+  binaries don't link the watchdog; the gate bounds each to 180 s of wall time.
 - The JIT backend and generated code are also covered by differential (ISA) tests and the cut tests.
 - The cut tests of `sim-engine` (`tests/cuts/`) run every encoding of the decode tables in the rows of a covering
   design (`sim_vectors::design`), a test per encoding, and check that a run cut at every cycle, every second, every
@@ -179,10 +182,13 @@ A firmware test runs firmware on a machine against a verdict from outside the si
   bench machine; in `hardware/fw`, the library crates of the firmware and its host side. `sim-macros` and
   `sim-test-support` stay out: the tests of the crates that use the macros cover their code, and a wrong count of the
   counting allocator fails its own unit tests and the allocation tests of the crates that use it.
-- The build is the profile `mutants`: optimized, with debug assertions and overflow checks. In the dev profile the
-  watchdog aborts tests that the load slows, and cargo-gamma counts every failure as a caught mutant. The tests run
-  under cargo-gamma's own runner, not nextest, whose baseline trips the watchdog. cargo-gamma's default mutation kinds
-  run, without the two string-literal ones, whose mutants are each a `Debug` or a name string.
+- The build is the profile `mutants`: optimized, with debug assertions and overflow checks. The tests run under
+  cargo-gamma's own runner, not nextest. cargo-gamma's default mutation kinds run, without the two string-literal ones,
+  whose mutants are each a `Debug` or a name string.
+- The watchdog holds no limit in the run. With every mutant in it, the build is slower than a test's limit allows, 15
+  times and more for a test of the bench machine, and cargo-gamma counts a test process that the watchdog aborts as a
+  caught mutant. So the command sets `SIM_WATCHDOG_MUTANTS` in cargo-gamma's environment, which the test processes
+  inherit. cargo-gamma's own time limit for each mutant covers one that hangs, and reports it as a timeout.
 - cargo-gamma copies the tracked tree and builds the copy below `target/mutants/cache/`, so the source tree stays
   untouched, and a run reuses the last build. Per workspace, `target/mutants/<ws>/` holds cargo-gamma's report and
   `survived.txt`, one line per mutant that no test caught: a survivor, a timeout, an out-of-memory mutant, an uncovered
@@ -215,8 +221,6 @@ runs `./x memcheck [-p PACKAGE]... [FILTER...]` by hand. It's review input, not 
   the runner sets `SIM_WATCHDOG_MEMCHECK` for the test processes, and the watchdog then holds no limit. The nextest
   profile in `tools/memcheck/nextest.toml` ends a test at 300 s in its place: by an estimate of 50 times, a unit test
   takes at most about 15 s, so 300 s leaves 20 times that for valgrind's start and a loaded machine.
-- `x` clears `SIM_WATCHDOG_MEMCHECK` at the start of every command, so no other command's tests, the gate's and the
-  check's included, run without the limits.
 
 ### The scoped gate and CI
 The gate's checks and its summary are [the process's](../process/README.md#the-gate); here is why it skips and where

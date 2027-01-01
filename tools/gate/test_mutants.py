@@ -1,7 +1,8 @@
 """The diff cut and the verdict of `./x mutants`: a cut that keeps a file cargo-gamma refuses or drops a changed one,
-and a verdict that counts a timeout as a kill or leaves a survivor out of survived.txt, would each pass a milestone's
-missing tests silently."""
-import json, pathlib, shutil, sys, unittest, uuid
+a verdict that counts a timeout as a kill or leaves a survivor out of survived.txt, and a run under the watchdog's
+limits, whose aborts count as kills, would each pass a milestone's missing tests silently."""
+import json, pathlib, shutil, sys, types, unittest, uuid
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import mutants  # noqa: E402
@@ -143,6 +144,21 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual((self.out / "survived.txt").read_text(), full)
         rerun_list = (self.out / "survived-rerun.txt").read_text().splitlines()
         self.assertEqual(rerun_list, [s for s in full.splitlines() if ":4:12:" not in s])
+
+
+class SwitchTest(unittest.TestCase):
+    def test_cargo_gammas_environment_lifts_the_watchdogs_limits(self):
+        run, tool = mock.Mock(return_value=True), mutants.tool
+        with mock.patch.object(tool.gamma, "path", return_value="cargo-gamma"), \
+                mock.patch.object(tool.gamma, "env", return_value=[]), \
+                mock.patch.object(tool.mold, "env", return_value=[]), \
+                mock.patch.object(tool.testfloat, "env", return_value=[]), \
+                mock.patch.object(mutants.workspace, "discover", return_value=[""]), \
+                mock.patch.object(mutants.workspace, "load", return_value=types.SimpleNamespace(dir="")), \
+                mock.patch.object(mutants, "src_dirs", return_value=[]), \
+                mock.patch.object(mutants, "run_workspace", run):
+            self.assertEqual(mutants.main(["--base", "main"]), 0)
+        self.assertEqual(run.call_args.args[-1]["SIM_WATCHDOG_MUTANTS"], "1")  # the name watchdog.rs reads
 
 
 if __name__ == "__main__":

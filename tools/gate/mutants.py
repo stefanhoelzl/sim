@@ -23,7 +23,10 @@ workspace's directory:
    XDG_CACHE_HOME, the default layout's scratch directory, which cargo-gamma refuses inside the workspace. The copy
    holds only the workspace's tracked tree, so hardware/fw's copy has no rust-toolchain.toml and no
    .cargo/config.toml of its own: it builds with the root's toolchain, target directory, and linker only because the
-   cache lies below ROOT/target, where rustup and cargo find the root's files by walking up. The run has RUN_TIMEOUT;
+   cache lies below ROOT/target, where rustup and cargo find the root's files by walking up. Its environment holds
+   SWITCH, which the test processes inherit, so the watchdog of sim-test-support holds no limit in them: the
+   instrumented build is slower than a test's limit allows, and cargo-gamma counts an aborted test process as a kill.
+   The run has RUN_TIMEOUT;
 4. `verdict`: an exit other than 0 is the workspace's failure, reported before any report is read; else one line of
    the counts of the report and target/mutants/<ws>/survived.txt (survived-rerun.txt of a rerun), one line per
    mutant of every count but killed, unviable, and suppressed.
@@ -41,6 +44,9 @@ OUT = ROOT / "target/mutants"
 CONFIG = "gamma.toml"  # cargo-gamma's configuration, which it reads from the directory it runs in
 REPORT = "gamma-report.json"
 LIST, RERUN, RERUN_LIST = "survived.txt", "rerun", "survived-rerun.txt"  # the full run's list, the rerun's artifacts
+# The variable that lifts the watchdog's limits in the mutation run (crates/sim-test-support/src/watchdog.rs). `x`
+# clears it for every command, so no other test run can have it. Not memcheck's switch: tests relax a comparison by it.
+SWITCH = "SIM_WATCHDOG_MUTANTS"
 RUN_TIMEOUT = 3 * 3600  # seconds of one workspace's run; the spike's milestone took 38 min
 GIT_TIMEOUT = 600  # seconds of `git diff`
 STOP_TIMEOUT = 60  # seconds cargo-gamma has to end on SIGTERM before SIGKILL
@@ -250,7 +256,7 @@ def main(argv):
     except workspace.WorkspaceError as e:
         print(f"mutants: {e}", file=sys.stderr)
         return 1
-    env = {**os.environ, "PATH": os.pathsep.join([*path, os.environ.get("PATH", "")])}
+    env = {**os.environ, "PATH": os.pathsep.join([*path, os.environ.get("PATH", "")]), SWITCH: "1"}
     ok = True
     for ws, _ in wss:
         try:
