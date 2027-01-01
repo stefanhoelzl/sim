@@ -18,7 +18,7 @@ sys.path.insert(0, str(HERE))
 import build  # noqa: E402  (first: it puts tools/ on the path, for the package tool)
 import common  # noqa: E402
 import core  # noqa: E402
-from sims import qemu, qemu_icount, renode  # noqa: E402
+from sims import qemu, renode  # noqa: E402
 
 FW = build.FW / "dmaprobe"
 OUT = build.ROOT / "target/dma-probe"
@@ -27,14 +27,14 @@ RUN_TIMEOUT = 120  # seconds, of a run: a core that never wakes
 # The probes and their rates; the last one resets the machine first.
 RATES = {"dmaprobe": (1, 1), "dmaprobe-rate": (7, 4), "dmaprobe-reset": (1, 1)}
 HELD = {"dmaprobe-held": 1, "dmaprobe-not-held": 0}
-# Per host: its adapter, the module whose `rate` its command asks, and what the firmware is built with (dmaprobe.c).
+# Per host: its adapter, whose `rate` its command asks, and what the firmware is built with (dmaprobe.c).
 # Renode's bounds: the rest of a block, which ends at a page of 1 KB, for a line that rises in its start's own block;
 # 22, the rest of the case's own block, where the interrupt pends before an unmasked sleep; and around a sleep an
 # instruction or two, the guard's event.
-HOSTS = {"qemu-icount": (qemu_icount, qemu, {"ACCESS": 1, "MEMORY_END": "0x38400000u", "LATE": 0, "LATE_SAME_BLOCK": 0,
-                                             "LATE_SLEEP": 0, "LATE_PENDING": 0, "LATE_AROUND": 0}),
-         "renode": (renode, renode, {"ACCESS": 0, "MEMORY_END": "0x20040000u", "LATE": 0, "LATE_SAME_BLOCK": 502,
-                                     "LATE_SLEEP": 0, "LATE_PENDING": 22, "LATE_AROUND": 2})}
+HOSTS = {"qemu-icount": (qemu, {"ACCESS": 1, "MEMORY_END": "0x38400000u", "LATE": 0, "LATE_SAME_BLOCK": 0,
+                                "LATE_SLEEP": 0, "LATE_PENDING": 0, "LATE_AROUND": 0}),
+         "renode": (renode, {"ACCESS": 0, "MEMORY_END": "0x20040000u", "LATE": 0, "LATE_SAME_BLOCK": 502,
+                             "LATE_SLEEP": 0, "LATE_PENDING": 22, "LATE_AROUND": 2})}
 FIRST_LINE = 116  # the vector table's word of the interrupt 100
 
 
@@ -45,7 +45,7 @@ def link(host, name, defines):
     trigger = build.FW / "targets" / target / "trigger.c"
     build.link(elf, target, [build.FW / "common/startup.c", build.FW / "common/vectors_lines.c",
                              build.FW / "common/bench.c", trigger, FW / "dmaprobe.c", FW / "probe_blocks.S"],
-               [], [build.FW / "common"], [f"-D{k}={v}" for k, v in {**HOSTS[host][2], **defines}.items()])
+               [], [build.FW / "common"], [f"-D{k}={v}" for k, v in {**HOSTS[host][1], **defines}.items()])
     first = core.symbol(elf, "vectors") + 4 * FIRST_LINE
     words = struct.unpack("<10I", common.loaded(elf, first, 40))
     if list(words) != [core.symbol(elf, f"Line{n}_Handler") | 1 for n in range(10)]:
@@ -70,13 +70,13 @@ def verdict(benchmark, stops, run_dir, iterations):
 
 def run(host, name, rate, index):
     """One run of the probe NAME on HOST at RATE: (its measured lines, the seconds between its triggers)."""
-    adapter, rated, _ = HOSTS[host]
-    kept, rated.rate = rated.rate, lambda _: rate
+    adapter = HOSTS[host][0]
+    kept, adapter.rate = adapter.rate, lambda _: rate
     try:
         r = core.run_adapter(adapter, name, OUT / "runs", index, elf_dir=OUT / host,
                              cpus={adapter.CORES: core.choose_cpus(adapter.CORES)})
     finally:
-        rated.rate = kept
+        adapter.rate = kept
     output = (OUT / "runs" / adapter.NAME / name / "out.bin").read_text()
     return [line for line in output.splitlines() if line.startswith("#")], r["window_s"]
 

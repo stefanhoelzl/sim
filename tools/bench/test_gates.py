@@ -267,19 +267,19 @@ class AttemptTest(Work):
 
     def test_the_first_accepted_attempt_is_recorded(self):
         """Guards: a failed attempt recorded, or an attempt after the accepted one."""
-        fake = Fake({("qemu", "embench-crc32"): 2})
+        fake = Fake({("qemu-icount", "embench-crc32"): 2})
         out, error = self.command(fake, "--benchmark", "embench-crc32")
         self.assertIsNone(error)
-        self.assertEqual(fake.runs.count(("qemu", "embench-crc32")), 3)
+        self.assertEqual(fake.runs.count(("qemu-icount", "embench-crc32")), 3)
         self.assertEqual(fake.runs.count(("renode", "embench-crc32")), 1)
-        run = self.stored()["qemu", "embench-crc32"]["runs"]
+        run = self.stored()["qemu-icount", "embench-crc32"]["runs"]
         self.assertEqual([(r["attempt"], r["gates"]) for r in run], [(3, {"other_threads_percent": 2.0})])
-        self.assertRegex(out, r"(?m)^# embench-crc32 qemu: .*, attempt 2: embench-crc32: SMT siblings")
-        self.assertRegex(out, r"(?m)^embench-crc32 qemu: .*, attempt 3$")
+        self.assertRegex(out, r"(?m)^# embench-crc32 qemu-icount: .*, attempt 2: embench-crc32: SMT siblings")
+        self.assertRegex(out, r"(?m)^embench-crc32 qemu-icount: .*, attempt 3$")
 
     def test_a_run_over_a_gate_is_refused_after_its_end_and_logged_with_its_time(self):
         """Guards: a run over a gate recorded, or a refused run's time missing from the attempts log."""
-        fake, busy = Fake(), ("qemu", "embench-crc32")
+        fake, busy = Fake(), ("qemu-icount", "embench-crc32")
         run_one = fake.run_one
 
         def first_busy(s, b):  # its first run ran to its end over the sibling and other threads' gates
@@ -305,26 +305,26 @@ class AttemptTest(Work):
         fake = Fake({("renode", "embench-crc32"): 10 ** 6}, clock=clock)
         out, error = self.command(fake, "--benchmark", "embench-crc32,embench-edn", "--timeout", "10",
                                   clock=lambda: clock.t)
-        self.assertEqual(fake.runs.count(("renode", "embench-crc32")), 7)  # from 180 s to 600 s, 60 s each
+        self.assertEqual(fake.runs.count(("renode", "embench-crc32")), 8)  # from 120 s to 600 s, 60 s each
         self.assertEqual(len(fake.runs), 10)
-        self.assertEqual(error, "7 of 10 combinations not accepted, nothing recorded for them")
+        self.assertEqual(error, "4 of 6 combinations not accepted, nothing recorded for them")
         self.assertIn("not accepted: embench-crc32 renode: embench-crc32: SMT siblings 25 % over 1 s (limit 10 %) "
-                      "(7 attempts)", out)
+                      "(8 attempts)", out)
         self.assertIn("not accepted: embench-edn sim: the overall timeout, not started (0 attempts)", out)
-        self.assertEqual(set(self.stored()), {(s, "embench-crc32") for s in ("sim", "qemu", "qemu-icount")})
+        self.assertEqual(set(self.stored()), {(s, "embench-crc32") for s in ("sim", "qemu-icount")})
 
 
     def test_check_flags_a_second_run_that_differs(self):
         """Guards: --check that compares nothing, or flags a difference within its limit."""
         limit = reference.CHECK_LIMIT
         fake = Fake(times={("sim", "embench-crc32"): [2.0, 2.0 * (1 + limit + 0.01)],
-                           ("qemu", "embench-crc32"): [4.0, 4.0 * (1 + limit - 0.01)]})
+                           ("qemu-icount", "embench-crc32"): [4.0, 4.0 * (1 + limit - 0.01)]})
         out, error = self.command(fake, "--benchmark", "embench-crc32", "--check")
         self.assertIsNone(error)
         self.assertEqual(len(fake.runs), 2 * len(SIMS))
         self.assertIn(f"check: {len(SIMS) - 1} of {len(SIMS)} within {limit:.0%}", out)
         self.assertIn(f"embench-crc32 sim: {limit + 0.01:+.1%}", out)
-        self.assertNotIn("embench-crc32 qemu:", out.split("check:")[1])
+        self.assertNotIn("embench-crc32 qemu-icount:", out.split("check:")[1])
         self.assertEqual(self.stored()["sim", "embench-crc32"]["runs"][0]["window_s"], 2.0)  # the check isn't recorded
 
     def test_against_compares_our_entries_and_runs_nothing(self):

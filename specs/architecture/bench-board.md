@@ -46,7 +46,7 @@ comparison compares like work.
 - **The bench machine:** `sim-model-bench`'s `BenchMachine`, a [board](signals.md#boards): its chip, `BenchChip`, the
   two nets that join the port's pins, and the keyboard with its 11 nets. The chip holds the memories of the CPU-only
   machine, the dummy windows of the STM32U585's peripherals, and the bench window. QEMU and Renode present the window to
-  every benchmark; plain QEMU answers it with a bus error, and Unicorn has none ([the guest's time](#the-guests-time)).
+  every benchmark; QEMU without `-icount` answers it with a bus error ([the guest's time](#the-guests-time)).
   Flash and SRAM stay each board's: the platform layers place them, and no benchmark's output depends on them.
 - **The bench window:** 32 slots of 4 KB at the fixed base `0x4040_0000`, to `0x4041_FFFF`, where no platform has
   anything, neither QEMU's `mps2-an505`, Renode's STM32L552, nor sim's bench machine. Each peripheral fills a slot, but
@@ -119,11 +119,7 @@ cycles, is about 95 000 instructions of polling and handling on every simulator.
   prints](benchmarks.md#what-a-kernel-prints)), so its lines equal QEMU's. A kernel whose lines differ on Renode
   prints a value the firmware's timing decides, a defect of the kernel.
 - **sim:** the bench machine's core runs at 160 MHz in every kernel; an access's instant is a bench edge.
-- **Plain QEMU** sees host time, and Unicorn has no instant without a hook per instruction, so neither runs
-  `membench-registers`, `sigbench`, or `dmabench` (`reference.simulators_of`). Without `-icount`, QEMU's device
-  answers every access to the window with a bus error. `./x bench-reference` checks that once per command, before any
-  run (`reference.sig_guard`): one call of K1 built for the AN505 must stop at its first access to the window, with no
-  output.
+- **QEMU without `-icount`** sees host time; its device then answers every access to the window with a bus error.
 
 A kernel's checksum is in the bench clock's units, so the same on every platform and at every rate; the instructions
 between two events can differ, never a printed value (`FAILED_APPROACHES.md`, "A per-timer event-count tolerance from
