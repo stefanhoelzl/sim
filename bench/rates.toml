@@ -63,6 +63,12 @@ cycles = 4027094
 idle = 0
 instructions = 2409237
 
+[sigbench-serial]
+elf = "feb79c0011b6a17955527ddaaba283f6bc543cd325405f14ab89a9fb0ef39d08"
+cycles = 6676144
+idle = 0
+instructions = 4353566
+
 [sigbench-sampling]
 elf = "43d1542b1c0c0968da9728353f09f3285bb397f434dc02132aa257e1109f2c03"
 cycles = 3094139

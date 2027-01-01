@@ -300,11 +300,12 @@ class IrqbenchInterruptsTest(Work):
 
 
 class SigbenchTest(Work):
-    """sigbench (specs/architecture/benchmarks.md, "sigbench"): its five kernels and their mix, checked by
+    """sigbench (specs/architecture/benchmarks.md, "sigbench"): its six kernels and the mix of five, checked by
     common.verdict against their lines of bench/firmware/sigbench/expected.txt, and benchmarks, after irqbench's, with
     sim's bench models."""
 
-    KERNELS = ["periodic", "deadline", "sampling", "chain", "clocks"]
+    KERNELS = ["periodic", "deadline", "serial", "sampling", "chain", "clocks"]
+    IN_THE_MIX = [k for k in KERNELS if k != "serial"]
 
     def test_the_list_is_derived_by_name_and_its_benchmarks_follow_irqbench(self):
         """Guards: a kernel whose ELF is silently never built, so its lines are never checked, a kernel built from
@@ -342,7 +343,8 @@ class SigbenchTest(Work):
 
     def test_every_elf_has_its_lines_without_polls_and_the_mix_prints_its_kernels(self):
         """A call's result doesn't depend on the calls before it, so the mix's lines are its kernels' own, in its
-        sequence; each ELF's lines come from the sigbench file and hold checksums only, never a count of polls."""
+        sequence, without serial's, which isn't in the mix; each ELF's lines come from the sigbench file and hold
+        checksums only, never a count of polls."""
         for b in build.SIGBENCH:
             with self.subTest(b):
                 lines = common.membench_lines(b)
@@ -350,7 +352,7 @@ class SigbenchTest(Work):
                     self.assertRegex(line, r"^checksum: 0x[0-9a-f]{8}$")
                 self.assertIn(f"{b} {lines[0]}", common.SIGBENCH_EXPECTED.read_text().splitlines())
         self.assertEqual(common.membench_lines("sigbench"),
-                         [common.membench_lines(f"sigbench-{k}")[0] for k in self.KERNELS])
+                         [common.membench_lines(f"sigbench-{k}")[0] for k in self.IN_THE_MIX])
 
     def test_a_run_with_one_wrong_line_fails(self):
         """Guards: a sigbench run whose output has one wrong line, or a line with one bit flipped, passing its

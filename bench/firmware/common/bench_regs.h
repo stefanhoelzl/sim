@@ -1,7 +1,7 @@
 /* The bench peripherals' registers (specs/architecture/bench-board.md, "Concepts"; their behavior:
  * specs/architecture/bench-peripherals.md, bench-dma.md): BenchFlag, three BenchCounters, two wired BenchFifos, two
- * BenchPorts, four timers, a converter, a clock block, and BenchDma, in the slots 0 to 14, 4 KB each, of the bench
- * window.
+ * BenchPorts, four timers, a converter, a clock block, BenchDma, two UARTs, and a GPIO port, in the slots 0 to 17, 4 KB
+ * each, of the bench window.
  *
  * The only address a kernel depends on is BENCH_PERIPHERALS, the window's base, the same constant on every platform;
  * every peripheral sits at its slot's offset from it. So a kernel is the same instructions on every platform.
@@ -227,6 +227,38 @@ struct bench_dma_2d_regs {
 #define DMA2D_DONE (1u << 0)
 #define DMA2D_ERR (1u << 1)
 
+/* UART0 (+0xF000) and UART1 (+0x10000): through port A's pins, UART0's transmit line is UART1's receive line, and the
+ * other way round. A frame is a start bit, 8 data bits LSB first, the even parity bit with PCE, and a stop bit, each
+ * BRR cycles (below 16 acts as 16). TDR pushes into a 16-entry transmit FIFO; RDR pops the 16-entry receive FIFO (0
+ * when empty), each word the byte with FE and PE. SR reads and clears IDLE and OVR; TXE and TC are states. */
+struct bench_uart_regs {
+    volatile uint32_t CR;
+    volatile uint32_t BRR;
+    volatile uint32_t TDR;
+    volatile uint32_t RDR;
+    volatile uint32_t SR; /* reset 0x3 */
+    volatile uint32_t RXCNT;
+    volatile uint32_t TXCNT;
+};
+#define UART_CR_EN (1u << 0)
+#define UART_CR_PCE (1u << 1) /* even parity */
+#define UART_SR_TXE (1u << 0)  /* the transmit FIFO not full */
+#define UART_SR_TC (1u << 1)   /* the transmit FIFO empty and the transmitter idle */
+#define UART_SR_IDLE (1u << 2) /* the line high for one frame of the receiver after a frame was received */
+#define UART_SR_OVR (1u << 8)
+#define UART_RDR_DATA 0xFFu
+#define UART_RDR_FE (1u << 8)
+#define UART_RDR_PE (1u << 9)
+#define UART_FIFO_DEPTH 16u
+
+/* PORTA (+0x11000), of a GPIO of which the kernels use MODE alone: two bits a pin, 2 its alternate function. That of PA0
+ * is UART0's transmit line, of PA1 UART1's, of PA2 UART0's receive line, of PA3 UART1's; outside the chip, a net joins
+ * PA0 with PA3, and one PA1 with PA2. */
+struct bench_gpio_regs {
+    volatile uint32_t MODE;
+};
+#define PORTA_MODE_UARTS 0xAAu
+
 /* The board's interrupts, on every platform; their handlers are in vectors_lines.c. */
 #define BENCH_IRQ_CHANNEL(n) (100u + (n))
 #define BENCH_IRQ_2D 108u
@@ -250,6 +282,9 @@ struct bench_dma_2d_regs {
 #define BDMA2D ((struct bench_dma_2d_regs *)(BENCH_PERIPHERALS + 0xB100u))
 #define ADC ((struct bench_converter_regs *)(BENCH_PERIPHERALS + 0x9000u))
 #define CLK ((struct bench_clock_block_regs *)(BENCH_PERIPHERALS + 0xA000u))
+#define UART0 ((struct bench_uart_regs *)(BENCH_PERIPHERALS + 0xF000u))
+#define UART1 ((struct bench_uart_regs *)(BENCH_PERIPHERALS + 0x10000u))
+#define PORTA ((struct bench_gpio_regs *)(BENCH_PERIPHERALS + 0x11000u))
 
 _Static_assert(offsetof(struct bench_timer_regs, BURST) == 0x24, "TIM BURST at +0x24");
 _Static_assert(offsetof(struct bench_timer_regs, TABLE) == 0x40, "TIM TABLE at +0x40");
@@ -258,5 +293,6 @@ _Static_assert(offsetof(struct bench_converter_regs, LVL) == 0x14, "ADC LVL at +
 _Static_assert(sizeof(struct bench_dma_channel_regs) == 0x20, "a channel's registers, 0x20 bytes");
 _Static_assert(offsetof(struct bench_dma_2d_regs, ALPHA) == 0x28, "ALPHA at +0x128");
 _Static_assert(offsetof(struct bench_clock_block_regs, EVENTS) == 0xFFC, "CLK EVENTS at +0xFFC");
+_Static_assert(offsetof(struct bench_uart_regs, TXCNT) == 0x18, "UART TXCNT at +0x18");
 
 #endif

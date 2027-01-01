@@ -35,7 +35,8 @@ struct peripheral {
 };
 
 extern const struct peripheral bench_board_flag, bench_board_counter, bench_board_fifo, bench_board_port,
-    bench_board_timer, bench_board_converter, bench_board_clock_block, bench_board_dma;
+    bench_board_timer, bench_board_converter, bench_board_clock_block, bench_board_dma,
+    bench_board_uart, bench_board_gpio;
 
 /* ------------------------------------------------------------------------------------------ the peripherals' states */
 
@@ -135,6 +136,29 @@ struct dma { /* dma.c */
     struct dma_2d unit;
 };
 
+enum { UARTS = 2, UART_FIFO = 16 };
+
+struct uart { /* uart.c */
+    uint32_t cr, brr, sr; /* sr: IDLE and OVR; TXE and TC are states */
+    /* the transmitter: the FIFO, and the frame on the line, its bit `bit` from `start`, `bits` of `width` cycles */
+    uint8_t txq[UART_FIFO];
+    uint32_t tx_head, txn;
+    int busy, bit, bits;
+    uint64_t start;
+    uint32_t width, pattern;
+    /* the receiver of the other UART's transmit line, `line`: it waits for a fall (`hunting`), or takes the frame from
+     * `edge` on (`framing`), whose format, r_bits of r_width cycles, stays the last frame's until the next one */
+    int line, hunting, framing, idle_armed;
+    uint64_t high_since, received_at, edge;
+    uint32_t r_width, r_bits, r_bit, r_data, r_pe;
+    uint16_t rxq[UART_FIFO];
+    uint32_t rx_head, rxn;
+};
+
+struct gpio { /* gpio.c */
+    uint32_t mode;
+};
+
 struct bench_board {
     uint64_t rate_cycles, rate_instructions; /* bench_board_rate's */
     uint64_t now;                            /* the cycle of the last access, advance, or event */
@@ -156,6 +180,8 @@ struct bench_board {
     struct converter converter;
     struct clock_block clock_block;
     struct dma dma;
+    struct uart uart[UARTS];
+    struct gpio gpio;
 };
 
 /* ---------------------------------------------------------------------------------------------- the clocks' ratios */
@@ -199,6 +225,9 @@ uint64_t bench_board_bus_time(const struct bench_board *b, uint64_t k);
 static inline int bench_board_clock_enabled(const struct bench_board *b, int n) {
     return (b->clock_block.enr >> n) & 1u;
 }
+
+/* The line that UART N receives is at LEVEL from t on. */
+void bench_board_uart_line(struct bench_board *b, int n, int level, uint64_t t);
 
 /* BenchCounter N's reload: a request to every channel that waits for its wraps. */
 void bench_board_dma_wrap(struct bench_board *b, int n);

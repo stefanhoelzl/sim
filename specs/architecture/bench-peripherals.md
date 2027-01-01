@@ -10,7 +10,8 @@ model and the Rust models both keep. `BenchFlag`, the first
 `BenchCounter` and `BenchFifo`, and the two `BenchPort`s serve the kernels of
 [`membench-registers`](benchmarks.md#membench), which poll a flag, read a time base, re-read a status register, move
 items through a FIFO, stream set and clear writes, and reprogram a port; the four timers, the converter, and the clock
-block serve [`sigbench`](benchmarks.md#sigbench), whose kernels poll their signals. `BenchDma` is a second master of the
+block serve [`sigbench`](benchmarks.md#sigbench), whose kernels poll their signals, and so do the two UARTs and the GPIO
+port that carries their lines. `BenchDma` is a second master of the
 bus, with two more `BenchCounter`s and a second `BenchFifo` to pace it, in [a file of its own](bench-dma.md).
 
 ```text
@@ -23,14 +24,18 @@ bus, with two more `BenchCounter`s and a second `BenchFifo` to pace it, in [a fi
   │ update, start                                                            │ update
   ▼                                                                          ▼
  ADC                         CLK ──bus clock, a gate each──► TIM0 to TIM3    CLK: the switch
+
+ UART0 ──transmit──► PORTA: PA0 ──► a net ──► PA3 ──► UART1, and back by PA1, a net, and PA2
 ```
 
 `TIM0` to `TIM3` are the timers, `ADC` is the converter, and `CLK` is the clock block; [the
-connections](bench-board.md#the-connections) lists each arrow of the timers, the converter, and the clock block. A line
+connections](bench-board.md#the-connections) lists each arrow of the timers, the converter, the clock block, and the
+UARTs. A line
 is an interrupt ([the board's lines](bench-board.md#the-lines)).
 
 ## The rules of every peripheral
-- A register is a 32-bit word. An offset inside a slot that names no register reads 0 and ignores a write.
+- A register is a 32-bit word. An offset inside a slot that names no register reads 0 and ignores a write,
+  but in [the port](#the-gpio-port).
 - Every register reads 0 at reset, but those that a section names.
 - Each access happens at the bench cycle t of its instant ([the guest's time](bench-board.md#the-guests-time)). Every
   rule below reads its time as t, and an access at t sees what happens at t ([one
@@ -254,11 +259,85 @@ Slot 10, `CLK` at +0xA000. Registers: +0x00 `SRC` (0 48 MHz, 1 120 MHz), +0x04 `
 | `SWF` again | `@0 W TIM3.ARR 99`, `@0 W TIM3.CTRL 1`, `@0 W CLK.SRC 1`, `@150 W CLK.SRC 0`, `@200 R CLK.SR` | `0x101` (switches at 100 and 200) |
 | a bus timer's update under `SWF` | `@0 W TIM0.ARR 29`, `@0 W TIM0.CTRL 7`, `@0 W TIM3.ARR 49`, `@0 W TIM3.CTRL 1`, `@0 W CLK.DIV 0`, `@100 R CLK.SR` | `0x101` (the switch at 50, `TIM0`'s update at 100) |
 
+## The UARTs
+Slots 15 and 16, `UART0` at +0xF000 and `UART1` at +0x10000; `UART0`'s transmit line is `UART1`'s receive line, and the
+other way round, once [the port](#the-gpio-port) joins them; a transmit line is high at reset and between frames.
+Registers: +0x00 `CR` (bit 0 `EN`, bit 1 `PCE`, even parity), +0x04 `BRR`, the bench cycles of a bit (below 16 acts as
+16), +0x08 `TDR`, +0x0C `RDR`, +0x10 `SR` (reset 0x3), +0x14 `RXCNT`, +0x18 `TXCNT`.
+- A frame: a start bit 0, 8 data bits, the lowest first, the parity bit with `PCE`, a stop bit 1. A `TDR` write pushes
+  into a 16-entry transmit FIFO; an idle transmitter starts a frame at the instant of the write, a busy one at the end
+  of the previous stop bit. `TXCNT` is the FIFO's count.
+- The receiver takes a fall of the line at e as a start, and samples the line at e + floor(`BRR` × (2i + 1) / 2) for
+  each bit i. A start sample of 1 ends the frame unheard. At the stop sample the byte enters the 16-entry receive FIFO,
+  with `FE` (bit 8) if the stop sample is 0 and `PE` (bit 9) if the parity differs. The next fall then starts a frame.
+  `RDR` pops (0 when empty), and `RXCNT` is the FIFO's count.
+- The line is idle once it stays high for the length of the last frame (10 bits, 11 with `PCE`) after that frame's stop
+  sample, or after its rise where later. Each byte has one idle line at most, and a false start before it counts as a
+  frame: the length is then its format's.
+- `SR`: bit 0 `TXE` (the transmit FIFO not full), 1 `TC` (that FIFO empty and the transmitter idle), 2 `IDLE`, 8 `OVR`;
+  a read clears `IDLE` and `OVR`.
+- A frame keeps the format, `BRR` and `PCE`, that it starts with, at both ends; a write acts on the next one.
+- `TDR` does nothing while `EN` is clear. `EN` falling drops the receiver's current frame and an idle line not yet
+  reached, but no `IDLE` already set. The transmitter's current frame goes on to its end, and the bytes behind it drop
+  there if `EN` is clear then.
+- **At one instant t**, in order:
+  1. The work due on the line as it was before t: a sample, which sees the level just before t, the stop sample's byte,
+     and the idle line.
+  2. The line's own edge at t, with the format from before t. A fall at a frame's last sample so starts the next frame.
+  3. The accesses at t in their order, each with the edge that it makes: a fall after a write that turns the receiver
+     on at t counts.
+
+Each register reads 0 at reset, but `SR` 3. The other cases each start with `@0 W PORTA.MODE 0xAA`, then a write of each
+`BRR`, `UART0`'s first, and of each `CR`, all at 0. With `BRR` 16 the frame that starts at e has its stop sample at e +
+152, or e + 168 with parity, its end at e + 160 or e + 176, and its idle line at e + 312 or e + 344. T is `UART0.TDR`;
+`RXCNT`, `RDR`, and `SR` are `UART1`'s.
+
+| Case | `BRR`; `CR` | Accesses, in order | Reads |
+|---|---|---|---|
+| a byte at a matching baud | 1389; 1 | `@1000 W T 0x55`, `RXCNT` at 14194 and 14195, `@14195 R RDR`, `SR` at 28084 and 28085 | 0, 1, `0x55`, 3, 7 |
+| a byte at a faster receiver | 1389 and 320; 1 | `@1000 W T 0x00`, `RXCNT` at 4039 and 4040, `@4040 R RDR`, `SR` at 16700 and 16701 | 0, 1, `0x100`, 3, 7 (the line rises at 13 501) |
+| a full receive FIFO | 16; 1 | `@0 W T` 17 times, `@2712 R SR`, `@2712 R RXCNT` | `0x103`, 16 |
+| a parity error | 1389; 1 and 3 | `@1000 W T 0x00`, `RXCNT` at 15583 and 15584, `@15584 R RDR` | 0, 1, `0x200` (the parity sample is the stop bit's 1) |
+| a full transmit FIFO | 16; 1 | `@0 W T` 17 times, `@0 R UART0.SR`, `@0 W T 0`, `@0 R UART0.SR`, `@0 R UART0.TXCNT` | 0, `0x100`, 16 |
+| a start sample of 1 | 16 and 100; 1 | `@1000 W T 0xFF`, `@3000 R RXCNT` | 0 (the start sample at 1 050) |
+| `BRR` below 16 | 1; 1 | `@0 W T 0x55`, `RXCNT` at 151 and 152, `@152 R RDR` | 0, 1, `0x55` |
+| writes during a frame | 16; 1 | `@0 W T 0x00`, `@10 W UART0.BRR 1000`, `@10 W UART0.CR 3`, `@10 W UART1.BRR 1000`, `@152 R RXCNT`, `@152 R RDR`, `@160 R UART0.SR`, `@5000 R RXCNT` | 1, 0, 3, 0 |
+| both errors | 16; 1 and 3 | `@0 W T 0` twice, `@168 R RDR`, `SR` at 479 and 480 | `0x300`, 3, 7 (the line rises at 304) |
+| a false start before the idle line | 100; 1 | `@0 W T 0xFF`, `@1000 W UART0.BRR 16`, `@1200 W T 0xFF`, `SR` at 2215 and 2216 | 3, 7 (the line rises at 1 216) |
+| a read inside a false start | 100 and 16; 1 | `@0 W T 0xFA`, `@250 W UART1.BRR 1000`, `SR` at 600, 10399, and 10400 | 3, 3, 7 (the line rises at 400) |
+| the idle line of a false start | 16; 1 | `@0 W T 0x55`, `@160 W UART1.BRR 100`, `@200 W T 0xFF`, `SR` at 1215 and 1216 | 3, 7 (the line rises at 216) |
+| a fall at the last sample | 19 and 16; 1 | `@0 W T 0x7F`, `RXCNT` at 152, 303, and 304 | 1, 1, 2 |
+| a rise at the start sample | 16 and 32; 1 | `@0 W T 0xFF`, `RXCNT` at 303 and 304 | 0, 1 |
+| a receiver on after the fall | 16; 1 and 0 | `@0 W T 0xFF`, `@0 W UART1.CR 1`, `@1000 R RXCNT` | 0 |
+| the receiver off at the stop sample | 16; 1 | `@0 W T 0`, `@152 W UART1.CR 0`, `@152 R RXCNT`, `@152 W UART1.CR 1`, `@1000 R SR` | 1, 3 |
+| the receiver off at the idle line | 16; 1 | `@0 W T 0x55`, `@312 W UART1.CR 0`, `@1000 R SR` | 7; off at 311, 3 |
+| the transmitter off in a frame | 16; 1 | `@0 W T 0x55` twice, `@50 W UART0.CR 0`, `UART0.SR` at 159 and 160, `@160 R UART0.TXCNT` | 1, 3, 0 |
+
+The tests of both models hold a few more: even parity, the other direction, each order of two accesses at one instant,
+and the registers.
+
+## The GPIO port
+Slot 17, `PORTA` at +0x11000, a port of the bench GPIO. +0x00 `MODE` holds two bits a pin, 2 its alternate function,
+which is for `PA0` `UART0`'s transmit line, for `PA1` `UART1`'s, for `PA2` `UART0`'s receive line, and for `PA3`
+`UART1`'s. One net joins `PA0` with `PA3`, and one `PA1` with `PA2`, so a `MODE` of `0xAA` joins the UARTs. The C model
+has `MODE` alone, which keeps its value and does nothing, since its UARTs are always joined; the slot's other offsets
+are a bus error there. sim has the whole port, 24 bytes ([pads](pads.md)), and a bus fault past it. sim's port alone
+answers a narrow read, and faults a narrow write.
+
+| Case | Accesses, in order | Reads |
+|---|---|---|
+| the port | `@0 R PORTA.MODE`, `@0 W PORTA.MODE 0xAA`, `@0 R PORTA.MODE`, and in the C model `@0 R` +0x11004 and +0x11014 and `@0 W` +0x11010 | 0, `0xAA`, each a bus error |
+| past the port's registers | `@0 R` +0x11018 and +0x11FFC, and a beat of `BenchDma` from +0x11018 | each a bus error, and `ERR` |
+
 ## Decisions
 - One specification for both models, a section per peripheral and no list of peripherals per benchmark. Why: a
   peripheral can serve several benchmarks, and a peripheral more adds a section without a change to the others.
 - A stop that also changes `CKSEL` holds the count of the source the timer ran on, in both models. Why: the other
   reading mixed the new source's count with the old one's base.
+- The C model has only `MODE` of the port. Why: the kernels use no other register, and a line always joined
+  needs no model of pins.
+- The UARTs' lines go through pins and nets on sim. Why: the kernel then measures an external connection, and a byte
+  that firmware makes with the port reaches the receiver like one of a UART.
 - `READY` puts `BenchFifo`'s timed side at reset. Why: `membench`'s kernels and cases don't change, and a kernel can
   end a call with nothing left behind.
 - 8 places to send, and an item keeps its place until it arrives. Why: one rule then gives the level, the request, and

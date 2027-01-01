@@ -209,7 +209,7 @@ static void more(void) {
         START(0x509, 0, AT(DMA + SRC), 1), RE(4, D + STATUS, 4), W(4, D + STATUS, 4),
         START_ON(4, D, 0x509, 0, AT(CLK + 0xFFC), 2), RE(8, D + COUNT, 1), RE(8, D + STATUS, 2),
         RE(12, D + STATUS, 6), RE(12, D + COUNT, 1), RE(12, D + CTRL, 0x508),
-        START_ON(12, D1, 0x409, 0, AT(0xF000), 1), RE(16, D1 + STATUS, 4)));
+        START_ON(12, D1, 0x409, 0, AT(0x12000), 1), RE(16, D1 + STATUS, 4)));
     /* a block that runs out of memory: 0xFFFC is the last word */
     check("a block that leaves the bus", CASE(
         START(0x58B, 0, 0xFFF8, 4), RE(8, D + COUNT, 2), RE(11, D + STATUS, 2), RE(12, D + STATUS, 6),

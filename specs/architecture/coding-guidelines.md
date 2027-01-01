@@ -183,7 +183,8 @@ Tests and coverage: see [testing](testing.md).
     and those of a board's nets `deliveries_through_nets_allocate_nothing` in its `board.rs`; of one net's pads
     `deliveries_through_a_net_allocate_nothing` in `crates/sim/tests/unit/pads.rs`; of pins with a read of their input
     register `edges_and_reads_of_idr_allocate_nothing` in `crates/sim-model-bench/tests/unit/gpio.rs`; and of an exchange
-    of words with an external model, decoded at both ends, `an_exchange_allocates_nothing` in its `link.rs`.
+    of words with an external model, decoded at both ends, `an_exchange_allocates_nothing` in its `link.rs`,
+    and of bytes between the bench UARTs `a_warmed_exchange_allocates_nothing` in its `src/board/tests/uarts.rs`.
   - the bus's routes (`sim`): the page table's lookup and the tables of functions by route, the reads, writes, fetches,
     `Code::fetch_held`, and `TargetId::holding` of a chip once its first bus exists; the test is `routes_allocate_nothing`
     in `crates/sim/tests/unit/pages.rs`.

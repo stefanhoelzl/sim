@@ -26,9 +26,9 @@ board's, one window, and a file per peripheral.
   its rate kept (a simulator's reset of the machine); `bench_board_rate` sets [the
   rate](bench-board.md#the-guests-time), and refuses a 0 with `BENCH_BOARD_RATE`.
 - `bench_board_read` and `bench_board_write` take a word's offset from the base and the access's instant in
-  instructions. They return 0; `BENCH_BOARD_UNMAPPED` for an offset that isn't a word's or lies in an empty slot; or
-  `BENCH_BOARD_TIME` for an instant in an earlier bench cycle than the previous access's, to any slot. A refused access
-  changes nothing.
+  instructions. They return 0; `BENCH_BOARD_UNMAPPED` for an offset that isn't a word's, lies in an empty slot, or is a
+  register of [the port](bench-peripherals.md#the-gpio-port) that the model leaves out; or `BENCH_BOARD_TIME` for an
+  instant in an earlier bench cycle than the previous access's, to any slot. A refused access changes nothing.
 - `bench_board_events` returns the count of one kind of [event](bench-board.md#events). `BENCH_BOARD_BEATS` is the
   beats of all channels, and `BENCH_BOARD_CHANNEL_BEATS(n)`, n from 0 to 7, those of the channel n, of which the first
   is the sum. A channel's count compares two simulators where the sum can't: an endless channel's beats depend on when
@@ -59,7 +59,8 @@ turns an instant into a bench cycle, orders the events, and finds the slot; a pe
   of t. So are `BenchFlag`'s, nothing of `BenchPort` depends on time, and the clock block acts inside `TIM3`'s update.
   `BenchCounter`'s registers are functions of t too, and its reload is an event only while a channel waits for it.
 - **The slots** are one table: per slot the peripheral, its state, and its place in the order of events at one instant,
-  the converter's before those of `TIM0` to `TIM3`, and every other's before the beats and pixels of `BenchDma`.
+  the converter's before those of `TIM0` to `TIM3`, then the UARTs', and every other's before the beats and pixels of
+  `BenchDma`. At one instant a UART's receiver acts before the transmitter that drives its line.
 - **One kept event:** the board keeps the earliest event. An access compares its cycle with that one, and the board asks
   every `next` again only after each event it fires and after a write to a peripheral that has a `next`. A read moves no
   event, and neither does a write to a peripheral without a `next`, a rule for every peripheral: `test_events.c` checks
@@ -71,8 +72,8 @@ turns an instant into a bench cycle, orders the events, and finds the slot; a pe
   the host asks it again after each access.
 - **A beat to a register** goes by the slots' table to that peripheral's `read` or `write`.
 - **What one peripheral does to another** is a function of `bench_board_internal.h`: a trigger or an edge of a timer, a
-  trigger or the origin of the converter, the clock block's switch and overrun, the bus clock's count and time, and a
-  timer's gate. No peripheral writes the fields of another.
+  trigger or the origin of the converter, the clock block's switch and overrun, the bus clock's count and time, a
+  timer's gate, and the level of a UART's receive line. No peripheral writes the fields of another.
 - **Names:** every external name begins `bench_board_`, since the model links into QEMU, which has global names of its
   own.
 

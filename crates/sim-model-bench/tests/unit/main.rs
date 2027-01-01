@@ -1,4 +1,4 @@
-//! The bench machine (crates/sim-model-bench/src/machine.rs, "The description"): its description of 59 windows, each
+//! The bench machine (crates/sim-model-bench/src/machine.rs, "The description"): its description of 66 windows, each
 //! target through the chip's path, and the bench peripherals reached by translated code through feature 4's helper,
 //! which doesn't end the block.
 
@@ -38,11 +38,11 @@ const BENCH: u32 = 0x4040_0000;
 /// `BenchCounter.UP` and `BenchFlag.DATA` (specs/architecture/bench-peripherals.md).
 const UP: u32 = BENCH + 0x1010;
 const DATA: u32 = BENCH + 0x0010;
-/// An empty slot of the window, the 16th, which no peripheral is planned for.
-const EMPTY: u32 = BENCH + 0xF000;
+/// An empty slot of the window, the 19th, which no peripheral is planned for.
+const EMPTY: u32 = BENCH + 0x1_2000;
 
 /// Sorted and apart, checked at compile time, of the bench machine: the CPU-only machine's two windows
-/// first, the U585's dummy windows, and the 15 bench peripherals last, sorted by base, apart, each base and size even;
+/// first, the U585's dummy windows, and the 18 bench peripherals last, sorted by base, apart, each base and size even;
 /// only the memories executable.
 #[test]
 fn the_bench_machine_description_is_sorted_and_its_ends_are_even() {
@@ -52,8 +52,11 @@ fn the_bench_machine_description_is_sorted_and_its_ends_are_even() {
         .map(|t| (t.base, t.shape.size()))
         .collect();
     assert_eq!(windows[..2], [(FLASH, FLASH_SIZE), (SRAM, SRAM_SIZE)]);
-    let blocks: Vec<(u32, u32)> = BLOCKS.iter().map(|&base| (base, 0x1000)).collect();
-    assert_eq!(windows[windows.len() - 15..], blocks);
+    let blocks: Vec<(u32, u32)> = BLOCKS
+        .iter()
+        .map(|&base| (base, if base == PORTA { 24 } else { 0x1000 }))
+        .collect();
+    assert_eq!(windows[windows.len() - 18..], blocks);
     for pair in windows.windows(2) {
         let ((base, size), (next, _)) = (pair[0], pair[1]);
         assert!(u64::from(base) + u64::from(size) <= u64::from(next));
@@ -179,8 +182,11 @@ fn the_bench_peripherals_answer_the_path() {
     assert_ne!(soc, chip());
 }
 
-/// The 15 bench peripherals' bases, their slots (specs/architecture/bench-board.md, "Concepts").
-const BLOCKS: [u32; 15] = [
+/// Port A of the bench GPIO, whose six registers are its window.
+const PORTA: u32 = BENCH + 0x1_1000;
+
+/// The 18 bench peripherals' bases, their slots (specs/architecture/bench-board.md, "Concepts").
+const BLOCKS: [u32; 18] = [
     BENCH,
     BENCH + 0x1000,
     BENCH + 0x2000,
@@ -196,10 +202,13 @@ const BLOCKS: [u32; 15] = [
     BENCH + 0xC000,
     BENCH + 0xD000,
     BENCH + 0xE000,
+    BENCH + 0xF000,
+    BENCH + 0x1_0000,
+    PORTA,
 ];
 
 /// The U585's 46 peripheral windows refuse a read at their base and a write at their last word, as bus faults;
-/// each of the 15 bench peripherals answers a write and a read at its base, and `BenchCounter.UP` reads the instant
+/// each of the 18 bench peripherals answers a write and a read at its base, and `BenchCounter.UP` reads the instant
 /// (crates/sim-model-bench/src/machine.rs, "The description").
 #[test]
 fn each_dummy_window_refuses_and_the_blocks_answer() {

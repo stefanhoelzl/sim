@@ -23,6 +23,7 @@ mod plans;
 mod port;
 mod slots;
 mod timer;
+mod uarts;
 
 use sim::memory::{Bus, BusFault, Chip, Shape, Transfer, Width};
 use sim::time::{Freq, Instant};
@@ -51,10 +52,13 @@ const DMA: u32 = 0xB000;
 const FIFO2: u32 = 0xC000;
 const COUNTER2: u32 = 0xD000;
 const COUNTER3: u32 = 0xE000;
+const UART0: u32 = 0xF000;
+const UART1: u32 = 0x1_0000;
+const PORTA: u32 = 0x1_1000;
 /// The peripherals' slots, in the window's order.
-const SLOTS: [u32; 15] = [
+const SLOTS: [u32; 18] = [
     FLAG, COUNTER, FIFO, PORT, PORT2, TIM0, TIM1, TIM2, TIM3, ADC, CLK, DMA, FIFO2, COUNTER2,
-    COUNTER3,
+    COUNTER3, UART0, UART1, PORTA,
 ];
 // A timer's registers that more than one module reaches; `CTRL` and `SR` the converter's too.
 const CTRL: u32 = 0x00;
@@ -171,7 +175,7 @@ fn run(name: &str, ops: &[Op]) -> Bus<BenchMachine> {
 }
 
 /// The counts of the events on `bus`, in the order of the C model's kinds.
-fn events<C: Chip<State = BenchMachine>>(bus: &Bus<C>) -> [u64; 14] {
+fn events<C: Chip<State = BenchMachine>>(bus: &Bus<C>) -> [u64; 16] {
     bus.state().events().kinds()
 }
 
@@ -218,7 +222,7 @@ fn fault<C: Chip<State = BenchMachine>>(bus: &mut Bus<C>, offset: u32, width: Wi
 #[test]
 fn faults_and_offsets_with_no_register() {
     let mut bus = bus::<BenchMachine>();
-    fault(&mut bus, 0xF000, Width::W32);
+    fault(&mut bus, 0x1_2000, Width::W32);
     fault(&mut bus, 0x1_F000, Width::W32);
     fault(&mut bus, 0x1010, Width::W16);
     run(
@@ -365,26 +369,31 @@ fn offsets_with_no_register() {
     );
 }
 
-/// A word at the start, the end, and within each slot that no peripheral is planned for, 15 to 31: no target, a bus
-/// fault.
+/// A word at the start, the end, and within each slot that no peripheral is planned for, 18 to 31, and past the
+/// port's registers in its slot: no target, a bus fault.
 #[test]
 fn an_empty_slot_is_a_bus_fault() {
     let mut bus = bus::<BenchMachine>();
-    for slot in (15..32).map(|slot| slot * 0x1000) {
+    for slot in (18..32).map(|slot| slot * 0x1000) {
         for offset in [0, 0x8, 0x10, 0xFFC] {
             fault(&mut bus, slot + offset, Width::W32);
         }
     }
+    for offset in [0x18, 0xFFC] {
+        fault(&mut bus, PORTA + offset, Width::W32);
+    }
 }
 
-/// A byte and a halfword at each slot's base, and at any register of the slots 0 to 4: a bus fault, and nothing
+/// A byte and a halfword at each slot's base but the port's, whose reads take any width, and at any register of the slots 0 to 4: a bus fault, and nothing
 /// changes.
 #[test]
 fn a_narrow_access_is_a_bus_fault() {
     let mut bus = bus::<BenchMachine>();
     for slot in SLOTS {
-        fault(&mut bus, slot, Width::W8);
-        fault(&mut bus, slot, Width::W16);
+        if slot != PORTA {
+            fault(&mut bus, slot, Width::W8);
+            fault(&mut bus, slot, Width::W16);
+        }
     }
     for (slot, registers) in [(FLAG, 5), (COUNTER, 5), (FIFO, 5), (PORT, 8), (PORT2, 8)] {
         for register in (0..registers).map(|k| slot + 4 * k) {
@@ -395,7 +404,7 @@ fn a_narrow_access_is_a_bus_fault() {
 }
 
 /// `shape-is-the-model-s` of the bench machine: the flash's and the SRAM's shapes are their models', each of the 46
-/// dummies' an absent window's of its size (42 of 1 KB, the DMA2D's 3 KB, and 3 of 4 KB), and each of the 15 bench
+/// dummies' an absent window's of its size (42 of 1 KB, the DMA2D's 3 KB, and 3 of 4 KB), and each of the 18 bench
 /// peripherals' its view's.
 #[test]
 fn each_bench_machine_target_s_shape_is_its_model_s() {
@@ -432,6 +441,9 @@ fn each_bench_machine_target_s_shape_is_its_model_s() {
             Shape::of::<super::FifoEnd<'_, 1>>(),
             Shape::of::<super::BenchCounter>(),
             Shape::of::<super::BenchCounter>(),
+            Shape::of::<super::Uart>(),
+            Shape::of::<super::Uart>(),
+            Shape::of::<crate::gpio::Port<'_, 0>>(),
         ]
     );
 }
@@ -474,7 +486,7 @@ fn the_c_model_s_traces_replay_exactly() {
             _ => panic!("{}: not a line of a trace: {line}", place()),
         }
     }
-    assert_eq!(traces, 56);
+    assert_eq!(traces, 64);
 }
 
 /// A halfword of a Thumb encoding from `value`, which fits.

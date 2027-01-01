@@ -27,8 +27,10 @@
 #include "dma_2d.c"
 #include "fifo.c"
 #include "flag.c"
+#include "gpio.c"
 #include "port.c"
 #include "timer.c"
+#include "uart.c"
 
 #define SRAM_BASE 0x20000000u
 #define NOWHERE 0x30000000u
@@ -361,7 +363,7 @@ static void over_the_wire(void) {
 /* A source, or a target, that no beat reaches, or that the block leaves. */
 static void errors(void) {
     static const uint32_t OUT[] = {NOWHERE, SRAM_BASE + RAM_BYTES - 8, SRAM_BASE + 1, REGISTER(0xB004),
-                                   REGISTER(0xAFFC), REGISTER(0xF000), REGISTER(0x3008), SRAM_BASE - 4};
+                                   REGISTER(0xAFFC), REGISTER(0x12000), REGISTER(0x3008), SRAM_BASE - 4};
     struct setup a = {.n = below(4), .request = ONE_OF(0, 1, 5), .list = !below(3), .source = OUT[below(8)]};
     struct setup b = {.n = 4 + below(4), .request = ONE_OF(0, 3, 6), .list = !below(3), .target = OUT[below(8)]};
     one(a);

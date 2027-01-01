@@ -12,18 +12,18 @@ enum {
 
 int main(void) {
     check("faults and offsets with no register", CASE(
-        X(0, 0xF000), X(0, 0x1F000), RE(0, FLAG + 0x14, 0), W(1, FLAG + 0xFFC, 5), RE(2, CTR + UP, 2)));
+        X(0, 0x12000), X(0, 0x1F000), RE(0, FLAG + 0x14, 0), W(1, FLAG + 0xFFC, 5), RE(2, CTR + UP, 2)));
     /* beyond the table: the slots' end, unaligned offsets, and an empty slot's write, none at a cycle of its own */
     check("the slots' end and unaligned offsets", CASE(
-        X(0, 0xF000), Y(0, 0xF000, 1), Y(0, 0x1F004, 1), X(0, 0xFFFFFFFCu), X(0, CTR + UP + 2), RE(0, CTR + UP, 0)));
+        X(0, 0x12000), Y(0, 0x12000, 1), Y(0, 0x1F004, 1), X(0, 0xFFFFFFFCu), X(0, CTR + UP + 2), RE(0, CTR + UP, 0)));
     /* none refused but outside the peripherals */
     check("offsets with no register", CASE(
-        X(0, 0xF000), Y(0, 0xF000, 1), X(0, TIM0 + CNT + 2), Y(0, TIM0 + CCR + 1, 1), X(0, 0xFFFFFFFCu),
+        X(0, 0x12000), Y(0, 0x12000, 1), X(0, TIM0 + CNT + 2), Y(0, TIM0 + CCR + 1, 1), X(0, 0xFFFFFFFCu),
         RE(0, TIM0 + 0x28, 0), W(0, TIM0 + 0x28, 5), RE(0, TIM0 + 0x28, 0), RE(0, CLK + 0xFFC, 0),
         W(0, CLK + 0xFFC, 1)));
-    /* the slots 15, 16, 18, and 31, the last */
+    /* the slots 18, 19, 21, and 31, the last */
     check("the empty slots", CASE(
-        X(0, 0xF000), Y(0, 0xF008, 0x55), X(0, 0x10010), Y(0, 0x10000, 1), X(0, 0x12008), Y(0, 0x12000, 1),
+        X(0, 0x12000), Y(0, 0x12008, 0x55), X(0, 0x13010), Y(0, 0x13000, 1), X(0, 0x15008), Y(0, 0x15000, 1),
         X(0, 0x1FFFC)));
     check("one clock for every peripheral", CASE(
         W(0, FLAG + DELAY, 2), W(1, FLAG + START, 0), RE(2, PORT + OUT, 0), RE(3, PORT2 + OUT, 0),
@@ -40,7 +40,7 @@ int main(void) {
         RE(8, CTR + UP, 8), RE(8, CTR + UP, 8), W(8, FIFO + CTRL, 0x10), RE(8, FIFO + RX, 0), RE(8, FIFO + RX, 1)));
     /* refused at every peripheral, and nothing changes: the next access is at the last one's cycle */
     check("time backwards", CASE(
-        RE(10, CTR + UP, 10), T(9, CTR + UP), T(9, FLAG + STATUS), T(9, FIFO + RX), T(9, PORT + OUT), X(9, 0xF000),
+        RE(10, CTR + UP, 10), T(9, CTR + UP), T(9, FLAG + STATUS), T(9, FIFO + RX), T(9, PORT + OUT), X(9, 0x12000),
         RE(10, CTR + UP, 10)));
     check("time backwards at a timer", CASE(RE(10, TIM0 + CNT, 0), T(9, TIM0 + CNT)));
     /* the previous access's instant is the board's: refused at any other slot too */

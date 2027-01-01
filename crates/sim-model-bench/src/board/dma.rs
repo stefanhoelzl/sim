@@ -33,9 +33,10 @@ use sim::time::Instant;
 
 use super::dma_2d::Unit;
 use super::{
-    BENCH_PERIPHERALS, BenchCycle, DMA, DmaEvents, FILLED_SLOTS, LastCycle, SLOT, WHOLE_SLOT,
-    drive, register,
+    BENCH_PERIPHERALS, BenchCycle, DMA, DmaEvents, FILLED_SLOTS, LastCycle, PORTA, SLOT,
+    WHOLE_SLOT, drive, register,
 };
+use crate::gpio::Port;
 use crate::machine::MEMORIES;
 
 mod lazy;
@@ -306,7 +307,7 @@ pub(super) fn memory(addr: u32, width: Width) -> Option<Transfer> {
 }
 
 /// The transfer of a beat of `width` at `addr`: in the bench window the word of a register, in a slot that holds a
-/// peripheral other than `BenchDma`; elsewhere in a memory.
+/// peripheral other than `BenchDma`, for the port one of its six; elsewhere in a memory.
 fn reach(addr: u32, width: Width) -> Option<Transfer> {
     let offset = addr.wrapping_sub(BENCH_PERIPHERALS);
     // #[gamma::skip(relational.ge_to_gt, reason = "the address at the window's end: in no slot with a peripheral, and in no memory of the machine either")]
@@ -314,7 +315,8 @@ fn reach(addr: u32, width: Width) -> Option<Transfer> {
         return memory(addr, width);
     }
     let slot = offset / SLOT;
-    let filled = slot < FILLED_SLOTS && slot != DMA / SLOT;
+    let past_the_port = slot == PORTA / SLOT && offset - PORTA >= Port::<0>::SIZE;
+    let filled = slot < FILLED_SLOTS && slot != DMA / SLOT && !past_the_port;
     Transfer::new(addr, Width::W32).filter(|_| filled)
 }
 

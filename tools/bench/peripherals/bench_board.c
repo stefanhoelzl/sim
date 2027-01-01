@@ -13,13 +13,16 @@
 /* The slots of the window that hold a peripheral, each at its number x SLOT_SIZE from the base; those past them are
  * empty. `state` is the instance in struct bench_board. `order` decides between events at one instant, the lower first:
  * the peripherals' own, then the beats and pixels of BenchDma, which see them. The BenchFifos and the counters hear
- * nothing of each other; the converter comes before TIM0 to TIM3. `lines` of its lines, from bit 0, reach the
+ * nothing of each other; the converter comes before TIM0 to TIM3; the UARTs after the timers, which they hear nothing of.
+ * `only`, where set, has the bit n for the word n of the slot that has a register; every other word of it is refused, as
+ * in an empty slot. `lines` of its lines, from bit 0, reach the
  * interrupt controller, as the board's from `line` on. */
 #define SLOT_SIZE 0x1000u
 struct slot {
     const struct peripheral *peripheral;
     size_t state;
     int order;
+    uint32_t only;
     int line, lines;
 };
 #define STATE(member) offsetof(struct bench_board, member)
@@ -35,12 +38,23 @@ static const struct slot SLOTS[] = {
     [8] = {.peripheral = &bench_board_timer, .state = STATE(timer[3]), .order = 6},
     [9] = {.peripheral = &bench_board_converter, .state = STATE(converter), .order = 2},
     [10] = {.peripheral = &bench_board_clock_block, .state = STATE(clock_block)},
-    [11] = {.peripheral = &bench_board_dma, .state = STATE(dma), .order = 7, .line = 0, .lines = 9},
+    [11] = {.peripheral = &bench_board_dma, .state = STATE(dma), .order = 8, .line = 0, .lines = 9},
     [12] = {.peripheral = &bench_board_fifo, .state = STATE(fifo[1]), .order = 0, .line = 9, .lines = 1},
     [13] = {.peripheral = &bench_board_counter, .state = STATE(counter[1]), .order = 1},
     [14] = {.peripheral = &bench_board_counter, .state = STATE(counter[2]), .order = 1},
+    [15] = {.peripheral = &bench_board_uart, .state = STATE(uart[0]), .order = 7},
+    [16] = {.peripheral = &bench_board_uart, .state = STATE(uart[1]), .order = 7},
+    [17] = {.peripheral = &bench_board_gpio, .state = STATE(gpio), .only = 1u << 0},
 };
 enum { SLOT_COUNT = sizeof SLOTS / sizeof SLOTS[0] };
+
+/* The slot of OFFSET, a word's; -1 where it has no register there or is empty. */
+static int slot_of(uint32_t offset) {
+    uint32_t slot = offset / SLOT_SIZE, word = offset % SLOT_SIZE / 4u;
+    if ((offset & 3u) || slot >= SLOT_COUNT) return -1;
+    uint32_t only = SLOTS[slot].only;
+    return only && (word >= 32u || !(only >> word & 1u)) ? -1 : (int)slot;
+}
 
 static void *slot_state(struct bench_board *b, int slot) { return (char *)b + SLOTS[slot].state; }
 
@@ -153,11 +167,11 @@ static uint64_t cycle_of(const struct bench_board *b, uint64_t instant) {
 /* The access at OFFSET and INSTANT: 0 with its slot and its cycle, every event up to the cycle fired, or why it is
  * refused, nothing changed. */
 static int begin(struct bench_board *b, uint32_t offset, uint64_t instant, int *slot, uint64_t *t) {
-    uint32_t k = offset / SLOT_SIZE;
-    if ((offset & 3u) || k >= SLOT_COUNT) return BENCH_BOARD_UNMAPPED;
+    int k = slot_of(offset);
+    if (k < 0) return BENCH_BOARD_UNMAPPED;
     *t = cycle_of(b, instant);
     if (*t < b->now) return BENCH_BOARD_TIME;
-    *slot = (int)k;
+    *slot = k;
     go_to(b, *t);
     return 0;
 }
@@ -231,8 +245,8 @@ static int in_window(uint32_t address) { return address - BENCH_BOARD_BASE < BEN
 /* The slot of the register at ADDRESS of the window as a master reaches it: no empty one, nor the master's own; or
  * -1. */
 static int master_slot(uint32_t address) {
-    uint32_t slot = (address - BENCH_BOARD_BASE) / SLOT_SIZE;
-    return !(address & 3u) && slot < SLOT_COUNT && SLOTS[slot].peripheral != &bench_board_dma ? (int)slot : -1;
+    int slot = slot_of(address - BENCH_BOARD_BASE);
+    return slot >= 0 && SLOTS[slot].peripheral != &bench_board_dma ? slot : -1;
 }
 
 int bench_board_master_read(struct bench_board *b, uint32_t address, uint32_t size, uint32_t *value) {
@@ -258,7 +272,9 @@ int bench_board_master_write(struct bench_board *b, uint32_t address, uint32_t s
 static uint64_t reach_from(const struct bench_board *b, const struct run *run, uint32_t address, uint64_t bytes) {
     if (in_window(address)) {
         uint64_t slot_left = SLOT_SIZE - address % SLOT_SIZE;
-        if (run->memory || master_slot(address) < 0) return 0;
+        int slot = master_slot(address);
+        if (run->memory || slot < 0) return 0;
+        if (SLOTS[slot].only) slot_left = 4; /* the next word may have no register */
         return bytes < slot_left ? bytes : slot_left;
     }
     uint64_t end = address < BENCH_BOARD_BASE ? BENCH_BOARD_BASE : (uint64_t)1 << 32, side = end - address;

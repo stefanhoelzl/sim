@@ -185,12 +185,19 @@ fn a_beat_at_the_window_s_edges() {
             &own,
             &start_at(4, D, 0x509, (RAM, register(0xAFFC), 2)),
             &after,
-            &start_at(12, D1, 0x409, (RAM, register(0xF000), 1)),
+            &start_at(12, D1, 0x409, (RAM, register(0x1_2000), 1)),
             &[R(16, D1 + STATUS, 4)],
         ],
     );
-    // The last word of the last slot that holds a peripheral, and the window's last.
-    for (offset, status) in [(0xEFFC, 3), (0x1_FFFC, 4)] {
+    // The last word of `BenchCounter` 2's slot, and of `UART1`'s, the last that has one; the port's last register, and the
+    // offset after it; and the window's last word.
+    for (offset, status) in [
+        (0xEFFC, 3),
+        (0x1_0FFC, 3),
+        (0x1_1014, 3),
+        (0x1_1018, 4),
+        (0x1_FFFC, 4),
+    ] {
         check(
             "a beat at the window's last slots",
             &[

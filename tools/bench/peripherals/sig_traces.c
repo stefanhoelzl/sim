@@ -1,5 +1,5 @@
 /* The bench board's seeded traces (specs/architecture/bench-board.md, "Tests"): accesses at bench instants to the
- * timers, the converter, and the clock block over the configurations of sigbench's kernels, each read's value from the
+ * timers, the converter, the clock block, and the UARTs over the configurations of sigbench's kernels, each read's value from the
  * C model, and the event counts at the end, printed as text; sim's Rust models replay them
  * (crates/sim-model-bench/src/board/tests.rs), and tools/bench/test_sig_traces.py checks that the committed file is
  * this program's output.
@@ -11,8 +11,8 @@
  *   the next seed is tried.
  *
  * Output: per trace, `trace <scenario> <seed>`, then `W <cycle> <offset> <value>` and `R <cycle> <offset> <value>` in
- * order (offsets and values in hex, from TIM0's slot, SLOT5), then `E` and the first 14 counts of bench_board_events,
- * up to BENCH_BOARD_SWITCH. */
+ * order (offsets and values in hex, from TIM0's slot, SLOT5), then `E` and the first 16 counts of bench_board_events,
+ * up to the UARTs' bytes. */
 #include <stdio.h>
 #include <string.h>
 
@@ -25,22 +25,27 @@
 #include "dma_2d.c"
 #include "fifo.c"
 #include "flag.c"
+#include "gpio.c"
 #include "port.c"
 #include "timer.c"
+#include "uart.c"
 
 #define SLOT5 0x5000u /* TIM0's slot, from which the traces count their offsets */
 
 enum {
-    TIM0 = 0x0000, TIM1 = 0x1000, TIM2 = 0x2000, TIM3 = 0x3000, ADC = 0x4000, CLK = 0x5000,
+    TIM0 = 0x0000, TIM1 = 0x1000, TIM2 = 0x2000, TIM3 = 0x3000, ADC = 0x4000, CLK = 0x5000, UART0 = 0xA000,
+    UART1 = 0xB000, PORTA = 0xC000,
     CTRL = 0x00, PSC = 0x04, ARR = 0x08, CNT = 0x0C, SR = 0x10, EGR = 0x14, CCR = 0x18, CAPT = 0x1C, CAPN = 0x20,
     BURST = 0x24, TABLE = 0x40,
+    CR = 0x00, BRR = 0x04, TDR = 0x08, RDR = 0x0C, RXCNT = 0x14, MODE = 0x00,
     START = 0x04, DR = 0x08, COUNT = 0x0C, LVL = 0x14,
     SRC = 0x00, DIV = 0x04, CSR = 0x08, ENR = 0x0C,
 };
 
-enum { SCENARIOS = 7, TRACES = 8, ACCESSES = 160, LINES = 512, LINE = 64 };
+enum { SCENARIOS = 8, TRACES = 8, ACCESSES = 160, LINES = 512, LINE = 64 };
+/* A seed holds its scenario's number, so a new scenario comes last. */
 static const char *const NAMES[SCENARIOS] = {"periodic", "deadline", "sampling", "chain", "chain-trgen", "clocks",
-                                             "registers"};
+                                             "registers", "serial"};
 
 /* A trace in the making: its lines, and whether it reached an open rule. */
 static char lines[LINES][LINE];
@@ -254,6 +259,32 @@ static void registers(void) {
     }
 }
 
+/* Both UARTs, joined, at bits of 16 to 100 cycles, some equal: bytes from either, a change of a format or a UART off and
+ * on at any instant, and each register read. */
+static void serial(void) {
+    static const uint32_t BITS[] = {1, 16, 16, 24, 32, 40, 48, 100};
+    static const uint32_t REGS[] = {CR, BRR, TDR, RDR, SR, RXCNT, 0x18, 0x1C};
+    w(PORTA + MODE, 0xAA);
+    for (uint32_t u = UART0; u <= UART1; u += UART1 - UART0) {
+        w(u + BRR, BITS[below(8)]);
+        w(u + CR, below(2) ? 1 : 3);
+    }
+    for (int k = 0; k < ACCESSES; k++) {
+        later();
+        uint32_t u = below(2) ? UART0 : UART1;
+        switch (below(16)) {
+        case 0: case 1: case 2: case 3: w(u + TDR, below(256)); break;
+        case 4: w(u + BRR, BITS[below(8)]); break;
+        case 5: w(u + CR, below(4)); break;
+        case 6: w(u + CR, below(2) ? 1 : 3); break;
+        case 7: case 8: case 9: r(u + SR); break;
+        case 10: case 11: r(u + RXCNT); break;
+        case 12: r(u + REGS[below(8)]); break;
+        default: r(u + RDR); break;
+        }
+    }
+}
+
 int main(void) {
     board = bench_board_create();
     if (!board) return 1;
@@ -272,13 +303,14 @@ int main(void) {
             case 3: chain(0); break;
             case 4: chain(1); break;
             case 5: clocks(); break;
-            default: registers(); break;
+            case 6: registers(); break;
+            default: serial(); break;
             }
             if (dropped || nlines >= LINES) continue;
             printf("trace %s %llu\n", NAMES[s], (unsigned long long)seed);
             for (int k = 0; k < nlines; k++) printf("%s\n", lines[k]);
             printf("E");
-            for (int k = 0; k <= BENCH_BOARD_SWITCH; k++)
+            for (int k = 0; k < BENCH_BOARD_BEATS; k++)
                 printf(" %llu", (unsigned long long)bench_board_events(board, k));
             printf("\n");
             made++;
