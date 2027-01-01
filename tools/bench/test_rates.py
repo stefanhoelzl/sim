@@ -10,7 +10,6 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE))
 import build  # noqa: E402
 import common  # noqa: E402
-import core  # noqa: E402
 import rates  # noqa: E402
 import reference  # noqa: E402
 import tool.arm_gcc  # noqa: E402
@@ -32,17 +31,14 @@ class RateCommandTest(Work):
             patch = mock.patch.object(module, "path", return_value=pathlib.Path("/none/program"))
             patch.start()
             self.addCleanup(patch.stop)
-        patch = mock.patch.object(core, "symbol", return_value=0x1001)
+        patch = mock.patch.object(common, "symbol", return_value=0x1001)
         patch.start()
         self.addCleanup(patch.stop)
 
     def command(self, adapter, benchmark):
         """What fixes the bench peripherals in ADAPTER's run of BENCHMARK: QEMU's arguments, or Renode's script."""
-        run_dir = self.dir / adapter.NAME / benchmark
-        argv, _, _ = adapter.command(pathlib.Path(f"/none/{benchmark}.elf"), run_dir, 0)
-        if adapter is renode:
-            return (run_dir.with_name(run_dir.name + ".renode") / "run.resc").read_text()
-        return " ".join(map(str, argv))
+        job = adapter.job(pathlib.Path(f"/none/{benchmark}.elf"), "elf", 0)
+        return job["files"]["run.resc"] if adapter is renode else " ".join(job["argv"])
 
     def test_an_elf_of_the_bench_peripherals_runs_at_its_own_rate(self):
         table = tomllib.loads((common.ROOT / "bench/rates.toml").read_text())

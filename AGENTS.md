@@ -74,7 +74,7 @@ Each rule holds without exceptions.
 | `./x speed`, `./x docs` | the gate's speed check; the link check and Vale |
 | `./x test-tools [PATH...]` | the few tool tests, which the gate runs too; run them when you change a tool |
 | `./x bench [REF] [--write]` | the deterministic numbers of the simulator's speed, the same under any load, beside REF's; `--write` writes the file the gate checks |
-| `./x bench-reference` | wall time against QEMU with `-icount` and Renode, on a quiet machine |
+| `./x bench-reference` | wall time against QEMU with `-icount` and Renode, on a cloud machine; an ssh-runner builds what changed; any load here |
 | `./x mutants --base REF [--survivors]` | the mutation run on cargo-gamma, once per milestone; the author sorts its survivors before the last diff review |
 | `./x board build [--force] [BOARD]` | a capture board of `hardware/boards/`, the only one if none is named (`hardware/boards/lib/src/main.py` in the boards' own environment): the one command that runs every step, the simulation among them, and writes the board's `build/`; `--force` solves the pin assignment again, which it otherwise keeps; the gate runs it for each board |
 | `./x` | lists every command |

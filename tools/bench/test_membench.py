@@ -1,7 +1,7 @@
 """The verdict of a membench, irqbench, sigbench, or fpbench run (common.verdict) against its expected.txt: each test
 guards a run whose checksum lines are wrong, missing, or out of order passing, or an expected file that can't decide a
 benchmark (tooling-guidelines.md)."""
-import os, pathlib, re, sys, unittest
+import pathlib, re, sys, unittest
 from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -10,6 +10,7 @@ sys.path.insert(0, str(HERE))
 import build  # noqa: E402
 import common  # noqa: E402
 import core  # noqa: E402
+import reference  # noqa: E402
 from test_wall_time import Work  # noqa: E402
 
 KERNEL, MIX = "membench-system-queue", "membench-system"
@@ -55,12 +56,13 @@ class VerdictTest(Work):
 
 class MembenchRunTest(Work):
     def run_stub(self, output):
-        argv = [sys.executable, "-B", HERE / "testdata/stub_sim.py", "120", 0, "1", output]
-        return core.measure(argv, self.dir / "run", benchmark=KERNEL, cpus=[os.sched_getaffinity(0).pop()],
-                            iterations=build.BENCH_COREMARK_ITERATIONS)
+        argv = [sys.executable, "-B", str(HERE / "testdata/stub_sim.py"), "120", "0", "1", output]
+        job = {"argv": argv, "cores": 1, "gdb": None, "ready": None, "files": {}, "env": {}, "again": None}
+        run = core.measure(job, self.dir, self.dir / "run", core.Simulator())
+        return reference.judged(KERNEL, run, self.dir / "judged")
 
     def test_a_run_s_lines_decide_it(self):
-        """Guards: a membench run measured whose checksum differs (core.measure through the stub simulator)."""
+        """Guards: a membench run measured whose checksum differs (core.measure through the stub simulator, then reference.judged)."""
         line = f"{common.membench_lines(KERNEL)[0]}\n"
         self.run_stub(line)
         with self.assertRaises(common.RunFailed):

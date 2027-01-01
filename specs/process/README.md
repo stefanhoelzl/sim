@@ -123,7 +123,7 @@ numbers.
 ## Measuring
 Target: at most three agents per feature outside a peripheral spec.
 
-A feature that measures its own cycles runs `./x bench-reference --simulator sim` on a quiet machine before it merges:
+A feature that measures its own cycles runs `./x bench-reference --simulator sim`, which measures on a cloud machine, before it merges:
 `./x bench` sees no speedup at equal instructions, and scales its approximate real-time factor from that measurement.
 
 ## The gate

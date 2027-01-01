@@ -12,7 +12,7 @@ Read them in this order: the coding guidelines first, since the testing guidelin
 - [testing.md](testing.md): the test concept and testing guidelines: the five test layers, their oracles, coverage,
   and mutation testing
 - [benchmarks.md](benchmarks.md): the benchmark firmware and its tests, the stop protocol of the simulators,
-  `./x bench` and the gate's speed check, and `./x bench-reference` with its gates
+  `./x bench` and the gate's speed check, and `./x bench-reference` on its cloud machine
 - [bench-board.md](bench-board.md): the board of the bench machine, shared by the C model of the competitors and the
   Rust models: the window, the guest's time, the order at one instant, the lines, and the connections
 - [bench-peripherals.md](bench-peripherals.md): the bench peripherals on that board, a section each with its registers,

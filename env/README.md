@@ -46,14 +46,17 @@ documents (`sources/`). Every worktree shares it.
   .NET runtime bundled, into `native/renode-<version>`, and compile the bench board's C
   model with the host's `cc` into the library that Renode's peripheral calls, `libbench_peripherals.so` in
   `native/bench-peripherals-<hash>`, keyed by the model's hash.
-  It runs natively at normal priority, since it measures wall time: each simulator alone, one after another, pinned to the
-  same two physical cores, so nothing else should run meanwhile. No check refuses a run; the load, the temperature, and
-  the clock are recorded. Renode's GDB server listens on every address, so Renode runs in a user and network namespace of
-  its own with only the loopback (`unshare`), and GDB joins it (`nsenter`): the host must allow unprivileged user
-  namespaces. `ldd` hashes the libraries the simulators link. It runs the entries of `bench/reference/reference.json` that
-  are missing or whose key changed (the machine, the measuring code, the simulator, the ELF); the file is committed.
+  An ssh-runner builds QEMU, that library, and sim's runner, and a cloud machine measures them
+  ([benchmarks.md](../specs/architecture/benchmarks.md#the-build)); here the command builds only the ELF files, and
+  unpacks Renode and GDB. What the ssh-runner built stays in `bench-reference/parts` of the tool cache, the last three
+  used of each kind.
+- `./x bench-reference` needs four host programs that nothing pins: `cloudlift` on `PATH` with credentials for its cloud
+  provider, with the fix of its pull request 5, since an older one hangs at the upload; the client of the ssh-runner skill at
+  `~/.claude/skills/ssh-runner/ssh-runner.ts`; `node`, which runs the client; and `gh`, logged in. The ssh-runner gets
+  valgrind and the packages of QEMU's build by apt (`PACKAGES` in `tools/bench/reference.py`), the cloud machine's
+  container the libraries of QEMU, GDB, and Renode (`LIBRARIES`), in the image pinned there by its digest.
 - `./x bench` and the gate's speed check run the benchmarks under the host's valgrind (callgrind);
-  `./x bench-reference` counts with it too before it measures sim. Nothing pins it; `bench/numbers.toml` records its
+  `./x bench-reference` counts with it too, on the ssh-runner. Nothing pins it; `bench/numbers.toml` records its
   version, the Rust compiler's, and the C library, and a different one fails the speed check with "write it anew"
   (`./x bench --write`). The CPU model doesn't count: valgrind gives the measured program a synthetic CPU on every
   host with the CPU flags `bench.tools()` requires (`HOST_FLAGS`), and a host without one fails in one line.

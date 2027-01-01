@@ -18,20 +18,13 @@
                                        REF's bench/numbers.toml (the tree's without REF), and an approximate realtime
                                        factor (~) scaled from the last measured one; --write writes the file, which
                                        the gate checks; any load
-  ./x bench-reference [ARGS]           sim, QEMU with -icount, and Renode in wall time, on a quiet
-                                       machine on mains power, holding the platform profile performance for the
-                                       whole command through power-profiles-daemon (else checked): runs the entries of
-                                       bench/reference/reference.json that are missing or stale, each tried until one
-                                       run passes the gates (siblings, other threads, mains, profile; written at
-                                       once), and shows the ratios
-                                       (tools/bench/reference.py; commit it); --timeout MIN (default 60) alone ends
-                                       the attempts after gates (another failure ends its combination at once) and
-                                       names the rest; --force: every one; --simulator S,..., --benchmark B,...: only
-                                       these; --check: a second run each; --against FILE|REF: sim's times beside
-                                       another file's, running nothing; --sim-runner FILE --out FILE: sim alone with
-                                       another tree's runner of the bench machine (a tree at connections feature 6c
-                                       or later) on every benchmark, into that file; pinned to the highest-ranked
-                                       cores, as many as the simulator keeps busy; natively
+  ./x bench-reference [ARGS]           sim, QEMU with -icount, and Renode in wall time on a c8a.large of cloudlift,
+                                       what changed built on an ssh-runner: runs the entries of
+                                       bench/reference/reference.json that are missing or stale,
+                                       writes each as soon as its runs are in, and shows the ratios
+                                       (tools/bench/reference.py; commit the file); names what failed, exit 1;
+                                       --force: every one; --simulator S,..., --benchmark B,...: only these;
+                                       --against FILE|REF: sim's times beside another file's, running nothing
   ./x test-tools [PATH...]             the tool tests: every tools/ directory with tests, or the given files and dirs
   ./x mutants --base REF [--survivors] cargo-gamma per Cargo workspace on the Rust changed since REF; exit 1 on a
                                        surviving mutant; target/mutants/; --survivors: reruns the full run's listed
