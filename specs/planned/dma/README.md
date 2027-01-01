@@ -245,6 +245,13 @@ number of interceptors, models with a static window, a default result, and range
 [interceptors.md](interceptors.md) has the concept and its open questions. The features 8 to 11 build it (the human, 2026-12-30). A milestone read of the new design follows feature 8's report.
 
 ## Decisions
+The human's, 2027-01-01, at the rebase onto the floating-point milestone (e72bc3187).
+- The floating-point milestone's tool test finds its benchmarks by name and checks them behind sigbench's, not last in
+  the list, since `dmabench` follows them. Why: nothing uses the list's order, and the test's guards stay.
+- A floating-point context's 17 words compare their last word with the word's limit on a chip that lists an
+  interceptor, 4 host instructions a move, and get no limit word of their own. Why: no mechanism more, and the cost
+  falls only where a context moves.
+
 The human's, 2026-12-19.
 - DMA is a milestone of its own, in place of the backlog item `A-dma-transfers`. Why: it changes the bus's owner, the
   fast path's map, and the model API.
