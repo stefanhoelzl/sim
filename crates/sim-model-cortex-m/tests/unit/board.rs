@@ -148,7 +148,7 @@ impl sim::memory::Chip for Mcu {
 
 impl CortexMChip for Mcu {
     const CLOCK: fn(&Self) -> &Input<Digital> = |m| &m.clock;
-    const FPU: Fpu = Fpu::NONE;
+    const FPU: Fpu = Fpu::FPV5_SINGLE;
     const INTERRUPTS: u16 = 4;
     const LINES: Option<fn(&mut Self) -> &mut Lines> = Some(|m| &mut m.lines);
 }
@@ -318,6 +318,15 @@ const TOGGLE: [u16; 16] = [
 /// Interrupt 3 enabled in `NVIC_ISER0`, then a loop: ldr r1, =ISER0; movs r0, #8; str r0, [r1]; b .
 const LISTEN: [u16; 6] = [0x4901, 0x2008, 0x6008, 0xE7FE, 0xE100, 0xE000];
 
+/// CP10 and CP11 on in CPACR [DDI0553 rB.z §D1.2.14 p.1483], then 1.0 + 2.0 into r0.
+const ADD: [u16; 16] = [
+    0x4906, 0x20F0, // ldr r1, =CPACR; movs r0, #0xF0
+    0x0400, 0x6008, // lsls r0, r0, #16; str r0, [r1]
+    0xEEB7, 0x0A00, 0xEEF0, 0x0A00, // vmov.f32 s0, #1.0; vmov.f32 s1, #2.0
+    0xEE30, 0x1A20, 0xEE11, 0x0A10, // vadd.f32 s2, s0, s1; vmov r0, s2
+    BKPT, 0xBF00, 0xED88, 0xE000,
+];
+
 /// `b .`
 const LOOP: [u16; 1] = [0xE7FE];
 
@@ -477,6 +486,20 @@ fn the_chip_runs_alone() {
     let levels = [Digital::HIGH, Digital::LOW];
     assert_eq!(gpio.outs.values(), &levels.map(|level| PAD.drive(level)));
     assert_eq!((gpio.changes, core.stop()), ([0; 2], None));
+}
+
+/// A chip keeps its FPU on a board: the sum is 3.0, `0x4040_0000` in single precision, as on the chip alone. A core
+/// without an FPU takes a fault at the first FP instruction instead [DDI0553 rB.z §E2.1.242 p.2025].
+#[test]
+fn a_chip_on_a_board_keeps_its_fpu() {
+    fn sum<C: CortexMChip>(bus: Bus<C>) -> (u32, Option<u32>) {
+        let mut core = core(bus, &ADD);
+        core.run_until(at(1_000));
+        (core.state().r[0], core.stop().map(|stop| stop.pc))
+    }
+    let expected = (0x4040_0000, Some(ENTRY + 0x18));
+    assert_eq!(sum(Bus::<Mcu>::new(mcu())), expected, "alone");
+    assert_eq!(sum(toy::<false>()), expected, "on a board");
 }
 
 /// A change that reaches only models ends no run, an external model's among them, where the core's own input would.
