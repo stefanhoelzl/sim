@@ -79,9 +79,9 @@ COMMANDS = {
 # and its temporary directory under target/.
 BOARD = ROOT / "hardware/boards"
 BOARD_TARGET = ROOT / "target/boards"
-# The switch that lifts the watchdog's limits, memcheck.SWITCH (tools/memcheck/memcheck.py); every command but
-# ./x memcheck clears it.
-WATCHDOG_SWITCH = "SIM_WATCHDOG_MEMCHECK"
+# The switches that lift the watchdog's limits, memcheck.SWITCH (tools/memcheck/memcheck.py) and mutants.SWITCH
+# (tools/gate/mutants.py); x clears both for every command, and the two stages set their own for their children.
+WATCHDOG_SWITCHES = ("SIM_WATCHDOG_MEMCHECK", "SIM_WATCHDOG_MUTANTS")
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 END_TIMEOUT = 90  # seconds the stage's group has after SIGTERM before SIGKILL
 POLL = 0.05  # seconds between two looks at the stage's group
@@ -106,9 +106,10 @@ def stop(proc):
 
 
 def main():
-    # Only memcheck.py lifts the watchdog's limits, in its own runs' environment: no other command's tests, the gate's
-    # and the check's included, can run without them.
-    os.environ.pop(WATCHDOG_SWITCH, None)
+    # Only memcheck.py and mutants.py lift the watchdog's limits, each in its own runs' environment: no other command's
+    # tests, the gate's and the check's included, can run without them.
+    for switch in WATCHDOG_SWITCHES:
+        os.environ.pop(switch, None)
     args = sys.argv[1:]
     if not args or args[0] in ("-h", "--help"):
         print(__doc__)

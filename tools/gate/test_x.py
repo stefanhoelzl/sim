@@ -1,7 +1,7 @@
 """x, the dispatcher. Without a terminal, a SIGTERM to x stops the stage and its children, also a tool test's child in
 a session of its own; from a terminal, x execs the stage, which reads the terminal, and ^C ends it and its children.
-Guards: a stopped `x` that leaves its stage's processes running (AGENTS.md rule 7), and an `x` between the terminal
-and the stage."""
+Guards: a stopped `x` that leaves its stage's processes running (AGENTS.md rule 7), an `x` between the terminal and the
+stage, and a shell's switch that lifts the watchdog's limits in a command's tests."""
 import contextlib, fcntl, os, pathlib, shutil, signal, subprocess, termios, time, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -147,6 +147,15 @@ class Dispatch(unittest.TestCase):
         os.write(master, b"\x03")
         proc.wait(timeout=WAIT)
         self.assert_ended(group)
+
+    def test_the_stage_gets_no_switch_that_lifts_the_watchdogs_limits(self):
+        x = self.copy_x()
+        (x.parent / "tools/cargo/cargo.py").write_text(
+            "import os\nprint(*sorted(k for k in os.environ if k.startswith('SIM_WATCHDOG_')))\n")
+        switches = {"SIM_WATCHDOG_MEMCHECK": "1", "SIM_WATCHDOG_MUTANTS": "1"}
+        out = subprocess.run([x, "cargo"], env={**os.environ, **switches, "SIM_WATCHDOG_MARKS": "kept"},
+                             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=WAIT, check=True).stdout
+        self.assertEqual(out.split(), ["SIM_WATCHDOG_MARKS"])
 
 
 if __name__ == "__main__":

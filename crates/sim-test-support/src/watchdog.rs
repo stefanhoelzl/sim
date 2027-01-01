@@ -15,8 +15,11 @@
 //! Where `SIM_WATCHDOG_MARKS` names a directory, the constructor writes an empty file named after the binary there:
 //! the gate fails a unit-test binary without its mark.
 //!
-//! Where `SIM_WATCHDOG_MEMCHECK` is set, the binary's limits are [`UNLIMITED`] ([`limits`]), which no thread reaches.
-//! `./x memcheck` sets it, and only it (testing.md, "Memcheck").
+//! Where one of two switches is set, the binary's limits are [`UNLIMITED`] ([`limits`]), which no thread reaches:
+//! - `SIM_WATCHDOG_MEMCHECK`, which only `./x memcheck` sets (testing.md, "Memcheck"). It also means "under
+//!   valgrind" to the tests that relax a comparison there.
+//! - `SIM_WATCHDOG_MUTANTS`, which only `./x mutants` sets (testing.md, "Mutation testing"). Only the watchdog reads
+//!   it, so every test judges a mutant in full.
 
 #[cfg(test)]
 mod tests;
@@ -33,8 +36,10 @@ use std::time::Duration;
 
 /// The variable that names the directory of the marks.
 const MARKS: &str = "SIM_WATCHDOG_MARKS";
-/// The variable that lifts the limits, set by `./x memcheck` only.
+/// The variable that lifts the limits under valgrind, set by `./x memcheck` only; tests read it too.
 const MEMCHECK: &str = "SIM_WATCHDOG_MEMCHECK";
+/// The variable that lifts the limits in the mutation run, set by `./x mutants` only; nothing else reads it.
+const MUTANTS: &str = "SIM_WATCHDOG_MUTANTS";
 /// The interval between two reads.
 const POLL: Duration = Duration::from_millis(2);
 /// The milliseconds of a clock tick of `/proc/*/stat`: `USER_HZ` is 100 on every Linux architecture.
@@ -58,15 +63,17 @@ pub(crate) const LIMITS: Limits = Limits {
     wall: Duration::from_secs(30),
 };
 
-/// The limits under `./x memcheck`, which no thread reaches.
+/// The limits under `./x memcheck` and `./x mutants`, which no thread reaches.
 pub(crate) const UNLIMITED: Limits = Limits {
     cpu: Duration::MAX,
     wall: Duration::MAX,
 };
 
-/// The limits of this binary's tests: [`LIMITS`], [`UNLIMITED`] where `memcheck`, the value of [`MEMCHECK`], is set.
-pub(crate) fn limits(memcheck: Option<&OsStr>) -> Limits {
-    if memcheck.is_none() {
+/// The limits of this binary's tests: [`LIMITS`], [`UNLIMITED`] where `memcheck`, the value of [`MEMCHECK`], or
+/// `mutants`, the value of [`MUTANTS`], is set. `./x memcheck` sets the first and `./x mutants` the second; only the
+/// first also means "under valgrind" to the tests that read it.
+pub(crate) fn limits(memcheck: Option<&OsStr>, mutants: Option<&OsStr>) -> Limits {
+    if memcheck.or(mutants).is_none() {
         LIMITS
     } else {
         UNLIMITED
@@ -285,7 +292,10 @@ fn start() {
     mark(std::env::var_os(MARKS).as_deref());
     install();
     let main = tid();
-    let limits = limits(std::env::var_os(MEMCHECK).as_deref());
+    let limits = limits(
+        std::env::var_os(MEMCHECK).as_deref(),
+        std::env::var_os(MUTANTS).as_deref(),
+    );
     #[expect(
         clippy::expect_used,
         reason = "invariant-not-enforced: a test binary starts its threads (a test binary that can't start a thread \
