@@ -24,7 +24,7 @@ code takes effect at the next instruction with no test after any access.
                  call read::<I, C, FORM> or write::<I, C, FORM> (the helper) ──► route ──► target
                     │ changed translated code
                     ▼
-                 patch_exit: jmp exit over the instruction's end, CPUID ──► leaves with CodeChanged
+                 patch_exit: jmp exit over the instruction's end, IRETQ ──► leaves with CodeChanged
 ```
 
 - The memories are the chip's plain ranges of 64 KiB or more; the site tests the first that the access may take
@@ -213,7 +213,7 @@ code follows the instruction, as after a load of the pc.
 Where the helper finds that its access changed translated code, the bus's code takes a fresh key and its ranges
 empty ([memory](memory.md)), then `patch_exit`:
 - with an exit, it reads the instruction's end from the never-run `jmp`'s displacement, writes `jmp exit` over the 5
-  bytes there through the arena's write map, and runs `CPUID`, since the engine writes the code at another address
+  bytes there through the arena's write map, and runs `IRETQ`, since the engine writes the code at another address
   than it runs at. The instruction completes its other transfers, reaches the jump, and leaves
   with `ExitReason::CodeChanged`; the key check flushes the block;
 - with 0, it empties the indirect table instead: the instruction ends in a branch, or is a load that wrote no exit. The
@@ -234,7 +234,7 @@ code](../../crates/sim-arch-armv8m/src/translate/mod.rs)), so the exit's give-ba
 - A store into translated code takes effect at the next instruction, also inside a store of several words, whose
   other words the instruction completes first.
 - The map, the limits, and the routines are functions of the chip, the core, its code, and the interceptors' ranges; a
-  patch and its `CPUID` are invisible to firmware.
+  patch and its `IRETQ` are invisible to firmware.
 - On a chip that lists an interceptor, an access of the core that meets a range set before its instruction calls the
   interceptor first, but for the [limits](#limits).
 
@@ -343,7 +343,7 @@ code](../../crates/sim-arch-armv8m/src/translate/mod.rs)), so the exit's give-ba
 - The map leaves out a range plain for writes alone; no model has one.
 - The tree's weights, 64 KiB and 16, come from measurements on U585-like maps, not on a chip of many targets of
   callbacks beside plain ones.
-- The inline shape, the routines, and the patch are x86-64's. `CPUID` traps in a virtual machine
+- The inline shape, the routines, and the patch are x86-64's. `IRETQ` needs a thread without a user shadow stack
   ([native.rs](../../crates/sim-engine/src/native.rs)).
 - A chip with more than 8 memories serves the rest through the routines.
 - A load that changes code by an output host code left pending (`Bus::state_mut`), on a chip whose loads write no exit,
