@@ -28,7 +28,7 @@ And:
 - the generated code of every benchmark is the same, and no stored cycle, trace, expected line, or ELF changes;
 - `./x gate` passes, and `./x memcheck -p sim-engine -p sim-model-cortex-m` where [question 2](#questions-for-the-human)
   takes the pointer;
-- the milestone's mutation run is done: `./x mutants --base a2689f746`, its survivors sorted by the author, fixed, and
+- the milestone's mutation run is done: `./x mutants --base e72bc3187`, after the rebase onto the floating-point milestone (a2689f746 before it), its survivors sorted by the author, fixed, and
   run again by `--survivors`, before the diff read.
 
 ## What the profile shows
