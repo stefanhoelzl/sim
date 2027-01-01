@@ -212,3 +212,31 @@ fn an_fp_context_compares_its_last_word_with_the_word_s_limit() {
         assert!(!holds(&other, &by_word), "{key:?}: {other:02x?}");
     }
 }
+
+/// On a chip whose one memory is read-only, a flash, the save block and an entry's frame have no memory to store in, in
+/// the code: each word is the engine's access, which the flash refuses. A return loads both frames from it in place.
+#[test]
+fn a_read_only_memory_takes_a_context_s_loads_and_no_store() {
+    let arch = arch().with_fpu(Fpu::FPV5_SINGLE);
+    let only_flash = |layout: Layout| Layout {
+        map: vec![FLASH_MEMORY],
+        ..layout
+    };
+    let base = FLASH_MEMORY.base.wrapping_neg().cast_signed();
+    let context = x64(|a| dynasm!(a ; .arch x64 ; add ecx, base));
+    let frame = offset(FLASH_MEMORY, SP);
+    let returning = BlockKey {
+        pc: 0xFFFF_FFA8,
+        ..RETURN
+    };
+    for layout in [listed(), layout()] {
+        let save = block_of(&arch, SAVE_KEY, only_flash(layout.clone()));
+        assert!(!holds(&save, &context), "{save:02x?}");
+        let entry = block_of(&arch, EXCEPTION_KEY, only_flash(layout.clone()));
+        assert!(!holds(&entry, &context), "{entry:02x?}");
+        assert!(!holds(&entry, &frame), "{entry:02x?}");
+        let loads = block_of(&arch, returning, only_flash(layout));
+        assert!(holds(&loads, &context), "{loads:02x?}");
+        assert!(holds(&loads, &frame), "{loads:02x?}");
+    }
+}
