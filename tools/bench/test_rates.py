@@ -17,7 +17,7 @@ import tool.arm_gcc  # noqa: E402
 import tool.bench_peripherals  # noqa: E402
 import tool.qemu  # noqa: E402
 import tool.renode  # noqa: E402
-from sims import qemu, qemu_icount, renode, sim, unicorn  # noqa: E402
+from sims import qemu, renode, sim  # noqa: E402
 from test_wall_time import Work  # noqa: E402
 
 UNRATED = ["coremark", "irqbench", "empty"]
@@ -49,16 +49,15 @@ class RateCommandTest(Work):
         self.assertEqual(list(table), [*build.MEMBENCH_REGISTERS, *build.SIGBENCH, *build.DMABENCH])
         for name in table:
             cycles, instructions = table[name]["cycles"] - table[name]["idle"], table[name]["instructions"]
-            for adapter in (qemu, qemu_icount):
-                with self.subTest(name, adapter=adapter.NAME):
-                    self.assertIn(f"-device bench-peripherals,cycles={cycles},instructions={instructions} ",
-                                  self.command(adapter, name))
+            with self.subTest(name, adapter=qemu.NAME):
+                self.assertIn(f"-device bench-peripherals,cycles={cycles},instructions={instructions} ",
+                              self.command(qemu, name))
             with self.subTest(name, adapter=renode.NAME):
                 self.assertIn(f"{{ cycles: {cycles}; instructions: {instructions} }}", self.command(renode, name))
 
     def test_another_elf_runs_without_a_rate(self):
         for name in UNRATED:
-            for adapter in (qemu, qemu_icount, renode):
+            for adapter in (qemu, renode):
                 with self.subTest(name, adapter=adapter.NAME):
                     command = self.command(adapter, name)
                     self.assertRegex(command, r"(?i)bench-?peripherals")
@@ -82,7 +81,7 @@ class RateKeyTest(Work):
             return reference.entry_key({"cpu": "CPU 7"}, adapter, {"files": {}}, elf, 1)
 
     def test_a_key_differs_with_the_rate(self):
-        for adapter in (qemu_icount, renode):
+        for adapter in (qemu, renode):
             with self.subTest(adapter.NAME):
                 first = self.key(adapter, "sigbench-chain")
                 self.assertEqual(first, self.key(adapter, "sigbench-chain"))
@@ -96,8 +95,8 @@ class RateKeyTest(Work):
     def test_a_key_without_a_rate_has_no_part_of_it(self):
         """Guards: a new part in every key, which would make every entry stale."""
         parts = {"machine", "measuring", "adapter", "simulator", "elf", "runs"}
-        for adapter, benchmark in [*((a, b) for a in (qemu, qemu_icount, renode) for b in UNRATED),
-                                   (sim, "sigbench-chain"), (sim, "coremark"), (unicorn, "coremark")]:
+        for adapter, benchmark in [*((a, b) for a in (qemu, renode) for b in UNRATED),
+                                   (sim, "sigbench-chain"), (sim, "coremark")]:
             with self.subTest(benchmark, adapter=adapter.NAME):
                 self.assertEqual(set(self.key(adapter, benchmark)), parts)
 

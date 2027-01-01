@@ -161,7 +161,6 @@ An exchange of 60 or 404 bytes over the wire costs the host two events, one per 
     (`AddPreOpcodeExecutionHook`, on their 16-bit encodings) schedules one empty event an instruction after it, which
     ends the first skip; each later one ends at an event that raises a line. A core that's awake costs nothing,
     whatever its lines. QEMU needs no guard: it looks at the interrupts before it halts the core.
-- **Unicorn:** `tools/bench/unicorn/run.c` maps no bench window: an access there finds no memory and ends the run.
 
 ## The probe
 `bench/firmware/dmaprobe/` is the test of the two hosts: whether each raises the lines at their instants, lets the
@@ -212,8 +211,7 @@ PRIMASK masks doesn't end it without SEVONPEND (DDI0553 rB.z §B2.1.1 p.63).
 - One C model for every competitor; Renode calls it through P/Invoke, with no C# copy of the behavior. Why: one model
   of the behavior on the competitors, and the Rust models are the independent check.
 - One QEMU device, `bench-peripherals`, over the window and the one board, in a tree keyed by the device's and the
-  model's hash, built in a throwaway tree; without `-icount` the window answers a bus error, and `./x bench-reference`
-  checks that once per command, never a tool test. Why: a kept tree is state that can go stale, and a worktree with
+  model's hash, built in a throwaway tree; without `-icount` the window answers a bus error. Why: a kept tree is state that can go stale, and a worktree with
   another device never rebuilds the tree of another worktree in the shared cache; both competitors, QEMU and Renode,
   then have one shape, and no tool test runs a competitor.
 - Renode's guard is an event at each `WFI` and `WFE`, not one every 10 instructions while a line is high. Why: without a

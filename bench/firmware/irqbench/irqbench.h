@@ -75,7 +75,7 @@ static inline void irqbench_systick_start(uint32_t reload) {
 }
 
 /* SysTick's stop, in the handler of a call's last tick: the timer first, then the pending state of a tick that landed
- * inside the handler (plain QEMU's SysTick follows host time), so a call takes an exact count of ticks. */
+ * inside the handler (QEMU's SysTick without -icount follows host time), so a call takes an exact count of ticks. */
 static inline void irqbench_systick_stop(void) {
     IRQBENCH_SYST_CSR = 0;
     IRQBENCH_ICSR = IRQBENCH_ICSR_PENDSTCLR;

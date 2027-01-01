@@ -3,7 +3,7 @@
 # requires-python = ">=3.13"
 # dependencies = ["jeepney==0.9.0"]  # pinned: the D-Bus client of the platform profile's hold (pure Python)
 # ///
-"""`./x bench-reference`: our simulator, sim, against QEMU, QEMU with -icount, Renode, and Unicorn in wall time,
+"""`./x bench-reference`: our simulator, sim, against QEMU with -icount and Renode in wall time,
 on a quiet machine (specs/architecture/benchmarks.md, "./x bench-reference"). The measurement and its gates are core.py's.
 
   tools/bench/reference.py [--force] [--simulator S,...] [--benchmark B,...] [--check] [--timeout MIN]
@@ -26,8 +26,7 @@ CHECK_LIMIT. --against compares sim's entries with those of FILE or of REF's com
 --sim-runner measures sim alone with another tree's runner on every benchmark whose ELF equals that of the reference
 file's sim entry, into the --out file, without instruction counts; the runner must run the bench machine, as a tree at
 connections feature 6c or later builds it (an earlier tree's runs the CPU-only machine, where membench-registers fails
-its run). Before any run, one call of sigbench's K1 on plain QEMU must stop at its first access to the bench peripherals'
-window (sig_guard). A failure is one line on stderr and exit 1.
+its run). A failure is one line on stderr and exit 1.
 """
 import argparse, contextlib, datetime, json, os, pathlib, re, signal, statistics, sys, time, types
 
@@ -38,30 +37,18 @@ import build  # noqa: E402
 import common  # noqa: E402
 import core  # noqa: E402
 from common import BENCHMARKS, CLOCK_HZ, BenchError, RunFailed, best  # noqa: E402
-from sims import qemu, qemu_icount, renode, sim, unicorn  # noqa: E402
+from sims import qemu, renode, sim  # noqa: E402
 from tool import mold  # noqa: E402
 from tool.install import ToolError  # noqa: E402
 
-SIMULATORS = {a.NAME: a for a in (sim, qemu, qemu_icount, renode, unicorn)}
+SIMULATORS = {a.NAME: a for a in (sim, qemu, renode)}
 RUNS = 1  # an entry's: the first run that passes the gates
 # The limits below are the human's (2026-12-07); their evidence: the runs of bench/reference/reference.json (core.py).
 TIMEOUT_MIN = 60  # the whole command, the only end of the attempts. Every combination's best quiet window adds up to
-#   10.5 min (sim 0.4, qemu 1.2, qemu-icount 1.6, renode 3.0, unicorn 4.2), with a start and a pre-check each. The
+#   5 min (sim 0.4, qemu-icount 1.6, renode 3.0), with a start and a pre-check each. The
 #   gates of 2026-12-11 accept 119 of the 124 real attempts of that day (core.py), so a refused attempt is rare.
 CHECK_LIMIT = 0.08  # --check: two consecutive quiet runs of sim (2026-12-07, windows of 50 ms or more, 233 pairs
 #   under the gates) differ by 1.5 % in the median, 7.8 % in nine of ten, 64.8 % at worst; the competitors' 4.6 %.
-
-
-def simulators_of(benchmark):
-    """The simulators that run BENCHMARK: all but Unicorn for irqbench's and for fpbench's switch kernel, since it has
-    no exception model (specs/architecture/benchmarks.md, "irqbench"); sim, QEMU -icount, and Renode for irqbench's
-    SysTick kernels, since plain QEMU's ticks are host time (specs/architecture/benchmarks.md, "Decisions"), and for
-    membench-registers', sigbench's, and dmabench's, since plain QEMU and Unicorn have no instant for the bench
-    peripherals (specs/architecture/bench-board.md, "The guest's time")."""
-    if benchmark in [*build.IRQBENCH_SYSTICK, *build.BENCH_BOARD]:
-        return [s for s in SIMULATORS if s in (sim.NAME, qemu_icount.NAME, renode.NAME)]
-    exceptions = [*build.IRQBENCH, *build.IRQBENCH_PENDSV, "fpbench-switch"]
-    return [s for s in SIMULATORS if not (s == unicorn.NAME and benchmark in exceptions)]
 
 
 PATH = common.REFERENCE
@@ -277,7 +264,7 @@ def table(entries, why):
     for b in BENCHMARKS:
         ours = entries.get((sim.NAME, b))
         our_time = common.ratio_time(ours["runs"]) if ours else None
-        for s in simulators_of(b):
+        for s in SIMULATORS:
             if (e := entries.get((s, b))) is None:
                 lines.append(f"{b if s == sim.NAME else '':<15} {s:<11} {'-':>8}  not measured")
                 continue
@@ -460,56 +447,6 @@ def same_elfs(reference, keys, benchmarks, where):
                              f"{b}: no sim entry in {where} to compare its ELF with")
 
 
-# The guard of the bench peripherals on plain QEMU (specs/architecture/bench-competitors.md, "Decisions"): plain QEMU's
-#   time is the host's, so its bench-peripherals device answers every access to their window with a bus error, and
-#   an ELF that uses them stops at its first access, after its start trigger, with no output. One call of K1 for the an505
-#   shows it, once per command, before any run; a device that answers would let them print host-time lines.
-SIG_GUARD = "sigbench-periodic"
-SIG_GUARD_FAULT = f"{SIG_GUARD}: stops 1f, not 120"  # common.verdict's message for that stop
-
-
-def sig_guard_elf(elf):
-    """ELF: one call of sigbench's K1, built for plain QEMU's platform layer. Raises BuildError or OSError."""
-    fw, target = build.FW, qemu.TARGET
-    build.link(elf, target, [fw / "common/startup.c", fw / "common/bench.c", fw / "targets" / target / "trigger.c",
-                             fw / "membench/main_kernel.c", fw / "sigbench/periodic.c",
-                             fw / "membench/membench_common.c"],
-               [], [fw / "sigbench", fw / "membench", fw / "common"],
-               ["-DMEMBENCH_SCALE=1", f"-DMEMBENCH_ELF={build.SIGBENCH[SIG_GUARD][0]}", "-DMEMBENCH_CALLS=1"])
-
-
-def faults_on_plain_qemu(run, run_dir):
-    """BenchError unless RUN(), the guard's run on plain QEMU in RUN_DIR, stops at its first access to the bench
-    window: RunFailed with SIG_GUARD_FAULT, and nothing in RUN_DIR's out.bin."""
-    try:
-        run()
-    except RunFailed as e:
-        output = (run_dir / "out.bin").read_text(errors="replace") if (run_dir / "out.bin").exists() else ""
-        if str(e) == SIG_GUARD_FAULT and not output:
-            return
-        found = f"{e}" + (f", its output {output[:200]!r}" if output else "")
-    else:
-        found = "it passed its verdict"
-    raise BenchError(f"plain QEMU: one call of {SIG_GUARD} did not fault at its first access to the bench window "
-                     f"({found}); its bench-peripherals device would give the bench board the host's time")
-
-
-def sig_guard(out, cpus):
-    """The guard of sigbench on plain QEMU (faults_on_plain_qemu), its ELF built and run in OUT, pinned to CPUS."""
-    out.mkdir(parents=True, exist_ok=True)
-    elf, run_dir = out / f"{SIG_GUARD}.elf", out / qemu.NAME
-    try:
-        sig_guard_elf(elf)
-    except (build.BuildError, OSError) as e:
-        raise BenchError(f"bench build: {e}") from None
-
-    def run():
-        argv, gdb, env = qemu.command(elf, run_dir, 0)
-        core.measure(argv, run_dir, benchmark=SIG_GUARD, cpus=cpus, iterations=build.BENCH_COREMARK_ITERATIONS,
-                     gdb=gdb, env=env)
-    faults_on_plain_qemu(run, run_dir)
-
-
 def runner_adapter(runner):
     """sim's adapter with RUNNER, the runner of another tree's build, on the bench machine: its key's simulator part is
     the hash of that runner and of its libraries."""
@@ -527,8 +464,7 @@ def runner_adapter(runner):
 class Context:
     """The CPUs by an adapter's cores, the ELFs, sim's runner (RUNNER: another tree's, sim alone, no instruction count),
     every entry's key (its machine part of the CPUs its simulator runs on), the gates' monitor, and the overall
-    timeout's STOP_AT (monotonic, set by main); run_one, an attempt, and numbers, the tree's of `./x bench`. With
-    QEMU among its adapters, the guard of sigbench on plain QEMU (sig_guard) passes first."""
+    timeout's STOP_AT (monotonic, set by main); run_one, an attempt, and numbers, the tree's of `./x bench`."""
     stop_at = None
 
     def __init__(self, runner=None, hold=ProfileHold):
@@ -551,12 +487,9 @@ class Context:
             sim.build_runner()
         with self.hold.attempt():  # the key records the EPP of the runs, which the held profile sets
             machines = {n: core.machine_key(cpus) for n, cpus in self.cpus.items()}
-        parts = {s: a.key_parts() for s, a in self.adapters.items()}  # builds QEMU, which the guard runs
-        if qemu.NAME in self.adapters:
-            sig_guard(OUT / "sig-guard", self.cpus[qemu.CORES])
+        parts = {s: a.key_parts() for s, a in self.adapters.items()}
         self.keys = {(s, b): entry_key(machines[a.CORES], a, parts[s], self.elfs[a.TARGET] / f"{b}.elf", RUNS)
-                     for b in BENCHMARKS for s, a in self.adapters.items()
-                     if s in simulators_of(b)}
+                     for b in BENCHMARKS for s, a in self.adapters.items()}
         self.index = iter(range(1, 1 << 30))
         self.monitor = core.Monitor(sorted(set().union(*self.cpus.values())), profile_quiet=not self.hold.daemon)
 

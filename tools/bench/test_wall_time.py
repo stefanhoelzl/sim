@@ -12,7 +12,7 @@ import core  # noqa: E402
 import reference  # noqa: E402
 
 WORK = HERE.parents[1] / "target/test-bench"
-SIMS = ("sim", "qemu", "qemu-icount", "renode", "unicorn")
+SIMS = ("sim", "qemu-icount", "renode")
 MACHINE = {"cpu": "CPU 7", "kernel": "7.2", "cmdline": "rw", "amd_pstate": "active", "epp": {"14": "performance"},
            "platform_profile": "balanced", "smt": "on"}
 
@@ -42,13 +42,14 @@ class RatioTest(unittest.TestCase):
 
     def test_the_ratio_is_a_rival_s_run_over_ours(self):
         """Guards: the ratio upside down, or the realtime factor of another time."""
-        row = self.rows({("sim", "embench-crc32"): [2.0], ("qemu", "embench-crc32"): [5.0]})["qemu"]
+        row = self.rows({("sim", "embench-crc32"): [2.0], ("qemu-icount", "embench-crc32"): [5.0]})["qemu-icount"]
         self.assertEqual(row.split()[1:4], ["2.50", "5.000", "2.00"])  # 10 s of guest time in 5 s
 
     def test_an_entry_of_six_runs_keeps_its_best_of_runs_1_3_and_5(self):
         """Guards: an entry from before the gates read with its check runs 2, 4, and 6 (here faster) in the ratio."""
-        times = {("sim", "embench-crc32"): [2.0, 1.95, 2.1, 1.96, 2.2, 1.97], ("qemu", "embench-crc32"): [5.0, 4.0, 4.5]}
-        row = self.rows(times)["qemu"]
+        times = {("sim", "embench-crc32"): [2.0, 1.95, 2.1, 1.96, 2.2, 1.97],
+                 ("qemu-icount", "embench-crc32"): [5.0, 4.0, 4.5]}
+        row = self.rows(times)["qemu-icount"]
         self.assertEqual(row.split()[1], "2.00")
         self.assertEqual(row.split()[2:4], ["4.000", "2.50"])  # 10 s of guest time in 4 s
 

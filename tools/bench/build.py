@@ -55,7 +55,7 @@ EMBENCH_DEFINES = {"CPU_MHZ": 1, "WARMUP_HEAT": 1}
 # The competitor benchmark's build (specs/architecture/benchmarks.md, "Decisions"): QEMU's shortest window about 0.54 s.
 BENCH_COREMARK_ITERATIONS = 3000
 BENCH_EMBENCH_DEFINES = {"CPU_MHZ": 600, "WARMUP_HEAT": 1}
-BENCH_TARGETS = ["sim", "qemu-an505", "renode-l552", "unicorn"]
+BENCH_TARGETS = ["sim", "qemu-an505", "renode-l552"]
 # Embench's kernels: {the benchmark's name, embench-<kernel>: the kernel's directory in Embench's src/}.
 EMBENCH_KERNELS = {f"embench-{k}": k for k in [
     "aha-mont64", "crc32", "cubic", "edn", "huffbench", "matmult-int", "minver", "nbody", "nettle-aes", "nettle-sha256",
@@ -121,9 +121,9 @@ IRQBENCH_SYSTICK = {"irqbench-systick-poll": ("irqbench_systick_poll", 5, 300),
 # systick-report.md at f1260dc14, "The reloads"); the wfi kernel's 1 600 are guest time that fixes no work.
 IRQBENCH_TICKS = {"irqbench-systick-poll": (160_000, 91_415), "irqbench-systick-wfi": (1600, 1600),
                   "irqbench-systick-preempt": (1600, 1143)}
-# Per platform layer, SysTick's count in instructions, None where it is a cycle (sim, and Unicorn's layer, built as
-# sim's), and what a period has over the reload: 1 count, but none on Renode (measured, the same report).
-SYSTICK_COUNTS = {"sim": (None, 1), "qemu-an505": (50, 1), "renode-l552": (100, 0), "unicorn": (None, 1)}
+# Per platform layer, SysTick's count in instructions, None where it is a cycle (sim), and what a period has over the
+# reload: 1 count, but none on Renode (measured, the same report).
+SYSTICK_COUNTS = {"sim": (None, 1), "qemu-an505": (50, 1), "renode-l552": (100, 0)}
 # sigbench (specs/architecture/benchmarks.md, "sigbench"; bench/firmware/sigbench/): its six kernels, each built
 # from membench/main_kernel.c with {its name: (its entry points' prefix in sigbench.h, its calls per unit of its
 # MEMBENCH_SCALE)}, then their mix, built from main_sigbench.c with the repeat counts of its source
@@ -139,7 +139,6 @@ SIGBENCH = {**{f"sigbench-{k}": (f"sigbench_{k}", calls)
 # MEMBENCH_SCALE in the competitor build)}, as IRQBENCH_PENDSV's. The calls size a window in the gate's build to about
 # 4 M instructions, the scales to 0.5 s or more on QEMU (specs/planned/floating-point/fpbench-report.md at c819a1fab).
 # In common.BENCHMARKS, after sigbench's; common.verdict checks their lines, of bench/firmware/fpbench/expected.txt.
-# Unicorn runs all but the switch kernel, as it takes no exception.
 FPBENCH = {"fpbench-filter": ("fpbench_filter", 475, 80),
            "fpbench-control": ("fpbench_control", 830, 70),
            "fpbench-matrix": ("fpbench_matrix", 278, 180),
@@ -161,7 +160,7 @@ DMABENCH = {**{f"dmabench-{k}": (f"dmabench_{k.replace('-', '_')}", calls, scale
 # tick follow from the rate of the ELF (systick_reload).
 DMABENCH_TICKS = {"dmabench-message-irq": 8000, "dmabench-periph": 8000, "dmabench-head": 48_000}
 # The ELFs that use the bench peripherals (specs/architecture/bench-board.md), whose time is the guest's: only sim, QEMU
-# -icount, and Renode run them (reference.simulators_of).
+# -icount, and Renode run them.
 BENCH_BOARD = [*MEMBENCH_REGISTERS, *SIGBENCH, *DMABENCH]
 # Their rates on the competitors (bench_rate): sim's cycles, those of them without an instruction, and instructions of
 # each ELF's window, by rates.py.
@@ -439,9 +438,7 @@ def build(stage, coremark, embench, build_sizes):
     fp, incs = FW / "fpbench", [FW / "fpbench", irq, membench, FW / "common"]
     for name, (prefix, calls, _) in FPBENCH.items():
         defs = [f"-DMEMBENCH_SCALE={build_sizes['fpbench'][name]}", f"-DMEMBENCH_ELF={prefix}",
-                f"-DMEMBENCH_CALLS={calls}"]
-        if target != "unicorn":  # it starts with the FPU on, and its runner maps no CPACR
-            defs.append("-DBENCH_FPU")
+                f"-DMEMBENCH_CALLS={calls}", "-DBENCH_FPU"]
         srcs = [membench / "main_kernel.c", fp / f"{name.removeprefix('fpbench-')}.c", membench / "membench_common.c"]
         link(stage / f"{name}.elf", target, [*common, *srcs], [], incs, defs, cflags=FP_CFLAGS)
     build_dmabench(stage, build_sizes)

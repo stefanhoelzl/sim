@@ -7,7 +7,7 @@ board](bench-board.md)
 The benchmarks measure the simulator's speed, with two tools that each answer one question. `./x bench` answers
 what changed in sim between two commits: it counts host instructions under callgrind, the same numbers under any
 machine load, and the gate's speed check runs the same measurement. `./x bench-reference` answers how sim compares
-with QEMU, QEMU with `-icount`, Renode, and Unicorn as a user feels it: wall time, on a quiet machine. Both run the
+with QEMU with `-icount` and Renode as a user feels it: wall time, on a quiet machine. Both run the
 same benchmark firmware, which also runs as the `bench` test class, where each benchmark checks its own result.
 
 ```text
@@ -55,7 +55,7 @@ build runs on sim's machines: the test class `bench` runs it, and so do `./x ben
   halting debug, at `Trigger_Handler`, and every other exception vector at one handler that ends the run as a failure.
   The entries of `SVCall`, `PendSV`, and `SysTick` are weak aliases of that handler, `SVC_Handler`, `PendSV_Handler`,
   and `SysTick_Handler`, which a kernel of `irqbench` or `dmabench`, or `fpbench`'s switch kernel, replaces with its
-  own. For `fpbench`'s ELF files alone, and on every target but Unicorn, it first turns the FPU on.
+  own. For `fpbench`'s ELF files alone, it first turns the FPU on.
 - **The two builds:** `tools/bench/build.py` builds with the pinned `arm-none-eabi-gcc`, CoreMark and Embench at
   the commits of `sources/manifest.toml`, into the tool cache under a key of `bench/firmware/`, the script, both
   commits, the compiler's version, and the build's target and sizes, SysTick's reloads among them.
@@ -186,7 +186,6 @@ the exception's entry and return, not the service, the bulk of the window.
 - **In the build**, `IRQBENCH` lists each kernel with its entry points' prefix and its calls per unit of the scale,
   sized to `membench`'s gate window on QEMU with `-icount`, and the mix; the scale is 1 in both builds. Its ELFs are in
   `common.BENCHMARKS`, and their expected file is `bench/firmware/irqbench/expected.txt`.
-- **Unicorn**, which has no exception model, runs no `irqbench` benchmark (`reference.py`).
 
 ### `irqbench`'s interrupt kernels
 Four kernels beside the three SVC kernels and their mix, each a benchmark of its own and a pattern of open firmware,
@@ -203,7 +202,7 @@ each file and line).
 - **A call is whole:** it starts and ends in privileged Thread mode on the main stack, with PRIMASK 0, SysTick off,
   and no exception pending, so the triggers run as in every other ELF.
 - **A call takes an exact count of ticks:** the handler of the call's last tick stops SysTick and clears its pending
-  state. Why: plain QEMU's SysTick follows host time, so a tick lands anywhere.
+  state. Why: without `-icount`, QEMU's SysTick follows host time, so a tick lands anywhere.
 - **What a kernel prints** are values that the counts fix: the threads' values after their switches, the ticks, the
   nested entries. Never SYST_CVR, how many polls or sleeps a tick took, or a value that depends on the platform. Its
   self-check computes the same values without the exception path, and that the call was whole. A tick lost or
@@ -275,8 +274,6 @@ instructions each kernel runs).
 - **The switch kernel's second thread** starts without an EXC_RETURN of its own: the handler gives it the LR of the
   call's first entry with FType 1. Why: a constant names a security state, and QEMU's AN505 runs Secure where Renode's
   L552 has no Security Extension.
-- **Who runs them:** sim, QEMU, QEMU with `-icount`, and Renode run all four; Unicorn runs all but the switch kernel,
-  as it takes no exception.
 - **The list:** `build.FPBENCH`, in `common.BENCHMARKS` behind `sigbench`'s. sim runs the arithmetic in SSE behind a guard,
   and the soft float where the guard refuses.
 ## `dmabench`
@@ -411,10 +408,8 @@ other stop. Then it waits for one byte on `go`. At `0` and `f` it has written th
 | Simulator | How it stops at a `BKPT` |
 |---|---|
 | sim | the runner (`examples/shared/bench.rs` of `sim-model-bench`) runs with halting debug on, so `BKPT` halts the core; it resumes past `#1` and `#2` with `CortexM::resume`, and prints the guest cycles between the triggers |
-| QEMU (`mps2-an505`) | without halting debug a `BKPT` escalates to HardFault; QEMU's `Trigger_Handler` speaks the protocol through semihosting files, moves the stacked `pc` past the `BKPT`, and returns; QEMU runs without a debugger |
-| QEMU with `-icount` | QEMU's command with `-icount shift=0,align=off,sleep=off`: guest time is the instructions executed |
+| QEMU with `-icount` (`mps2-an505`) | guest time is the instructions executed (`-icount shift=0,align=off,sleep=off`); without halting debug a `BKPT` escalates to HardFault; QEMU's `Trigger_Handler` speaks the protocol through semihosting files, moves the stacked `pc` past the `BKPT`, and returns; QEMU runs without a debugger |
 | Renode (STM32L552) | `BKPT` is DebugMonitor; `Trigger_Handler` sits alone on the last 4 KB page of the flash, where the one breakpoint of `gdb` reads the stacked `BKPT` and speaks the protocol; Renode runs with `SetGlobalAdvanceImmediately true`, in network isolation |
-| Unicorn | the runner `tools/bench/unicorn/run.c` hooks every exception and speaks the protocol at a `BKPT` |
 
 The guest time of a window is sim's cycles between the triggers at 160 MHz, for every simulator, so the tools compare
 each one on the same work. A `membench-registers`, `sigbench`, or `dmabench` window ends at events of its bench
@@ -480,12 +475,7 @@ holds the window's instructions of the gate build at that measurement. A benchma
 ## `./x bench-reference`
 `./x bench-reference` measures wall time outside the container, each simulator alone on its own cores, and keeps one
 entry per simulator and benchmark in `bench/reference/reference.json`. sim's runner is the example `bench` of
-`sim-model-bench`, on the bench machine. `reference.simulators_of` leaves out Unicorn for [`irqbench`](#irqbench) and
-for `fpbench-switch`, since it has no exception model; plain QEMU too for `irqbench`'s SysTick kernels, since its ticks
-are host time; and plain QEMU and Unicorn for `membench-registers`, `sigbench`, and `dmabench`
-([the guest's time](bench-board.md#the-guests-time)). Before any run, the command checks once that one call of
-`sigbench`'s K1 on plain QEMU stops at its first access to the bench window (`reference.sig_guard`). `./x` lists the
-options.
+`sim-model-bench`, on the bench machine. Every simulator runs every benchmark. `./x` lists the options.
 
 ### Entries and keys
 An entry holds its key, its date, its accepted run with what the gates saw, and for sim the guest cycles and the
@@ -634,8 +624,7 @@ The human decided each of these but the ones marked as the lead's.
 - A tick of `irqbench`'s SysTick kernels holds the same work on every simulator, the instructions that sim executes
   in one. Not every simulator's tick in its own units: sim's wall time on the poll kernel would then be of about 0.6
   times the competitors' work. Why: a window is the same work on every simulator, as for every other benchmark.
-- Plain QEMU runs the three SysTick kernels for their lines alone and isn't compared on them in wall time. Why: its
-  ticks are host time.
+- The competitors are QEMU with `-icount` and Renode. QEMU without `-icount` and Unicorn aren't compared.
 - `sigbench` and `dmabench` run in `./x bench` and in the benchmark tests on sim, and in `./x bench-reference` on sim,
   QEMU with `-icount`, and Renode. Why: their bench peripherals take their instants from the guest's time ([the bench
   board](bench-board.md#decisions)).

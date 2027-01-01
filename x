@@ -18,7 +18,7 @@
                                        REF's bench/numbers.toml (the tree's without REF), and an approximate realtime
                                        factor (~) scaled from the last measured one; --write writes the file, which
                                        the gate checks; any load
-  ./x bench-reference [ARGS]           sim, QEMU, QEMU with -icount, Renode, and Unicorn in wall time, on a quiet
+  ./x bench-reference [ARGS]           sim, QEMU with -icount, and Renode in wall time, on a quiet
                                        machine on mains power, holding the platform profile performance for the
                                        whole command through power-profiles-daemon (else checked): runs the entries of
                                        bench/reference/reference.json that are missing or stale, each tried until one
