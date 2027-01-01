@@ -1,11 +1,11 @@
-//! The author's tests of the lazy save of the FP context (specs/planned/floating-point/fp-context.md, "Tests that
-//! decide done"), on a core with `Fpv5Single`: a save that succeeds, each fault of one with each outcome, from a block,
-//! a stepping version, an IT block, and before a cold copy, with stores that end the run, change code, or both, and
-//! beside another exception. Each program runs whole, cut at every cycle, and split in two at each cycle, and ends
-//! alike. Every expected value is worked out by hand from the pseudocode of DDI0553 rB.z, never taken from a run of the
-//! code: `PreserveFPState` [§E2.1.331 p.2058-2060], `TakePreserveFPException` [§E2.1.401 p.2079-2080], `UpdateFPCCR`
-//! [§E2.1.418 p.2086-2087], and `PushStack` [§E2.1.335 p.2061-2062]. The cycles are the test's cost classes: SVC, BKPT,
-//! and a raise 3, an entry 12, a return 10, one that loads an FP context 35, BX 3, the save 17, others 1.
+//! The author's tests of the lazy save of the FP context (specs/architecture/floating-point.md), on a core with
+//! `Fpv5Single`: a save that succeeds, each fault of one with each outcome, from a block, a stepping version, an IT
+//! block, and before a cold copy, with stores that end the run, change code, or both, and beside another exception.
+//! Each program runs whole, cut at every cycle, and split in two at each cycle, and ends alike. Every expected value is
+//! worked out by hand from the pseudocode of DDI0553 rB.z, never taken from a run of the code: `PreserveFPState`
+//! [§E2.1.331 p.2058-2060], `TakePreserveFPException` [§E2.1.401 p.2079-2080], `UpdateFPCCR` [§E2.1.418 p.2086-2087],
+//! and `PushStack` [§E2.1.335 p.2061-2062]. The cycles are the test's cost classes: SVC, BKPT, and a raise 3, an entry
+//! 12, a return 10, one that loads an FP context 35, BX 3, the save 17, others 1.
 
 use super::fp::{built, on};
 use super::{

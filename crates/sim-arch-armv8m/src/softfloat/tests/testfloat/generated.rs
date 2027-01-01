@@ -1,7 +1,7 @@
-//! `TestFloat`'s cases through the code of the instructions (specs/planned/floating-point/native-paths.md, "Tests that
-//! decide done"): on the core, in the native paths' forms, IXC set, without which a path that can be inexact leaves
-//! every case to the soft float; and FMA's four signs, of which the soft float's own tests run one. A test is one
-//! instruction in one rounding mode, form, and FZ.
+//! `TestFloat`'s cases through the code of the instructions (specs/architecture/floating-point.md): on the core, in the
+//! native paths' forms, IXC set, without which a path that can be inexact leaves every case to the soft float; and
+//! FMA's four signs, of which the soft float's own tests run one. A test is one instruction in one rounding mode, form,
+//! and FZ.
 
 use sim::FpForm;
 

@@ -5,9 +5,9 @@
 //! return block through the indirect table; an exception decided where the engine asks what the core does
 //! (`Translate::execution`) reaches the exception block by the state's key.
 //!
-//! With an FP context active the frame has room for it (specs/planned/floating-point/fp-context.md): the entry goes to
-//! code behind the block's, which the FPU writes, and the return's key, whose `FType` names the frame, has the code
-//! that loads it.
+//! With an FP context active the frame has room for it (specs/architecture/floating-point.md): the entry goes to code
+//! behind the block's, which the FPU writes, and the return's key, whose `FType` names the frame, has the code that
+//! loads it.
 //!
 //! ```text
 //!  raise ──► exception block: SVCall, or take_exception's decision ──► PushStack ──► ExceptionTaken ──► handler

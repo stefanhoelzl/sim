@@ -1,8 +1,8 @@
-//! The FPU's programs by hand (specs/planned/floating-point/fp-programs.md, "The programs"), each with its claim: its
-//! end, every word of its log, its faults, and what the FPU holds at the end. Each value is worked out from the manual at
-//! the citations of the statements that the program shows, never taken from a run on the board or on sim, but for three
-//! claims, which follow the board where the manual permits its outcome: `bfrdy-alone`, `ufrdy-alone`, and `refused-below`
-//! (specs/planned/floating-point/fp-programs-report.md, "The claims that changed after the recording").
+//! The FPU's programs by hand (specs/architecture/board-programs.md), each with its claim: its end, every word of its
+//! log, its faults, and what the FPU holds at the end. Each value is worked out from the manual at the citations of the
+//! statements that the program shows, never taken from a run on the board or on sim, but for three claims, which follow
+//! the board where the manual permits its outcome: `bfrdy-alone`, `ufrdy-alone`, and `refused-below`
+//! (specs/planned/floating-point/fp-programs-report.md at c819a1fab, "The claims that changed after the recording").
 //!
 //! ```text
 //!  access    who may run FP instructions, and what makes a context

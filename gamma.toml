@@ -4,6 +4,8 @@ packages = ["sim", "sim-arch-armv8m", "sim-engine", "sim-model-cortex-m", "sim-v
             "sim-model-bench"]
 test-packages = ["sim", "sim-arch-armv8m", "sim-engine", "sim-model-cortex-m", "sim-vectors", "sim-vectors-format",
                  "sim-model-bench"]
+# A test module (`#[cfg(test)]` where it is declared) that cargo-gamma takes for product code.
+exclude-files = ["crates/sim-vectors/src/rules/fp.rs"]
 # Optimized with debug assertions (Cargo.toml's [profile.mutants]): in the dev profile the watchdog aborts tests the
 # load slows, and cargo-gamma counts every failure as a kill.
 profile = "mutants"

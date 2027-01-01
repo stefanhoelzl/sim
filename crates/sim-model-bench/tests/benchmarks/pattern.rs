@@ -192,7 +192,7 @@ fn each_benchmark_split_into_slices_with_the_fast_path_off_ends_as_one_run_with_
 }
 
 /// The FP kernels, whose verdict and stored cycles hold in every form of the FP operations
-/// (specs/planned/floating-point/native-paths.md, "Tests that decide done").
+/// (specs/architecture/floating-point.md).
 fn each_fp_kernel(check: fn(&'static str, [u64; 3])) {
     let mut kernels = list::entries();
     kernels.retain(|(name, _)| name.starts_with("fpbench"));

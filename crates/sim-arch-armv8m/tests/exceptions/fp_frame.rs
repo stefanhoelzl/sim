@@ -1,13 +1,13 @@
-//! The author's tests of an exception's entry and return with an FP frame (specs/planned/floating-point/fp-context.md,
-//! "Tests that decide done"), on a core with `Fpv5Single`: the context stored at once, what an entry records for the
-//! lazy save, the derived exceptions of an entry and the faults of a return, CLRONRET, and two contexts that a switch
-//! and an interrupt keep. Each program runs whole, cut at every cycle, and, where its test says no other, split in two
-//! at each cycle, and ends alike. Every expected value is worked out by hand from the pseudocode of DDI0553 rB.z, never
-//! taken from a run of the code: `PushStack` [§E2.1.335 p.2061-2062], `UpdateFPCCR` [§E2.1.418 p.2086-2087],
-//! `ExceptionReturn` [§E2.1.121 p.1972-1973], `PopStack` [§E2.1.330 p.2056-2058], and `HandleExceptionTransitions`
-//! [§E2.1.196 p.2011-2013]. The cycles are the test's cost classes: SVC, BKPT, and a raise 3, an entry 12, one that
-//! stores an FP context 40, a return 10, one that loads one 35, BX 3, the lazy save 17, others 1. The encodings were
-//! checked with the pinned `arm-none-eabi-as`.
+//! The author's tests of an exception's entry and return with an FP frame (specs/architecture/floating-point.md), on a
+//! core with `Fpv5Single`: the context stored at once, what an entry records for the lazy save, the derived exceptions
+//! of an entry and the faults of a return, CLRONRET, and two contexts that a switch and an interrupt keep. Each program
+//! runs whole, cut at every cycle, and, where its test says no other, split in two at each cycle, and ends alike. Every
+//! expected value is worked out by hand from the pseudocode of DDI0553 rB.z, never taken from a run of the code:
+//! `PushStack` [§E2.1.335 p.2061-2062], `UpdateFPCCR` [§E2.1.418 p.2086-2087], `ExceptionReturn` [§E2.1.121
+//! p.1972-1973], `PopStack` [§E2.1.330 p.2056-2058], and `HandleExceptionTransitions` [§E2.1.196 p.2011-2013]. The
+//! cycles are the test's cost classes: SVC, BKPT, and a raise 3, an entry 12, one that stores an FP context 40, a
+//! return 10, one that loads one 35, BX 3, the lazy save 17, others 1. The encodings were checked with the pinned
+//! `arm-none-eabi-as`.
 
 use super::below_scs::{self, BELOW, BELOW_SIZE};
 use super::fp::{built, halted, on};

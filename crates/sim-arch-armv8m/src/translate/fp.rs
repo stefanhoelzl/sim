@@ -1,9 +1,9 @@
-//! The FP registers and the FP check in the generated code (specs/planned/floating-point/fp-state.md, "How"): only this
-//! module knows their offsets (`field!` refuses `fp`). The check tests the state's word `ready` and calls
-//! [`execute_fp_check`] where it is 0, on a cold path, which raises NOCP where the word is 0 after it too. The emitter
-//! tracks that the check holds, so the FP instructions behind it have no test, until a writer of what the word mirrors,
-//! a boundary of a stepping version, or a path that joins without it. The code of an instruction that rounds, compares,
-//! or converts is `translate::native`'s.
+//! The FP registers and the FP check in the generated code (specs/architecture/floating-point.md): only this module
+//! knows their offsets (`field!` refuses `fp`). The check tests the state's word `ready` and calls [`execute_fp_check`]
+//! where it is 0, on a cold path, which raises NOCP where the word is 0 after it too. The emitter tracks that the check
+//! holds, so the FP instructions behind it have no test, until a writer of what the word mirrors, a boundary of a
+//! stepping version, or a path that joins without it. The code of an instruction that rounds, compares, or converts is
+//! `translate::native`'s.
 //!
 //! ```text
 //!        cmp [ready], 0 ; je cold       the first FP instruction of a block
@@ -12,9 +12,9 @@
 //! ```
 //!
 //! And the moves of an interrupted FP context, S0 to S15 and FPSCR, 17 words
-//! (specs/planned/floating-point/fp-context.md, "How"): those of an entry's and a return's frame, which
-//! `translate::exception` places, and the lazy save's, a block of its own at [`SAVE_KEY`], which the FP check leaves to
-//! and which goes back to the instruction, whose check runs again.
+//! (specs/architecture/floating-point.md): those of an entry's and a return's frame, which `translate::exception`
+//! places, and the lazy save's, a block of its own at [`SAVE_KEY`], which the FP check leaves to and which goes back to
+//! the instruction, whose check runs again.
 //!
 //! ```text
 //!  save block:  a fault in `derived`? ──yes──► take_preserve_fp_exception ──► taken | locked up | pended ──► the engine

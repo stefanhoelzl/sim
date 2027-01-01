@@ -1,7 +1,7 @@
-//! Tests of the FP instructions' translation that need the crate's own items (specs/planned/floating-point/fp-state.md,
-//! "Tests that decide done"): each instance against its effects and its cold paths, as each core instance's are in
-//! encodings.rs; the check of every word of CP10 and CP11; the state function of the check; the bound of a block; and
-//! that code for a core without an FPU holds nothing of the check.
+//! Tests of the FP instructions' translation that need the crate's own items (specs/architecture/floating-point.md):
+//! each instance against its effects and its cold paths, as each core instance's are in encodings.rs; the check of
+//! every word of CP10 and CP11; the state function of the check; the bound of a block; and that code for a core without
+//! an FPU holds nothing of the check.
 
 use super::*;
 use crate::fpu::{Fpu, execute_fp_check, is_fp};
@@ -40,9 +40,9 @@ fn lazy([hw1, hw2]: [u16; 2]) -> bool {
     hw1 & 0xFFA0 == 0xEC20 && hw2 & 0x0F00 == 0x0A00
 }
 
-/// The words that the board ran with CP10 off (specs/planned/floating-point/spikes/fp-vectors.md, "The differences"):
-/// every first halfword of the coprocessor space with its low four bits 0, or any where they are part of the opcode,
-/// with each of the second's bits 8 and 7:4.
+/// The words that the board ran with CP10 off (specs/planned/floating-point/spikes/fp-vectors.md at c819a1fab, "The
+/// differences"): every first halfword of the coprocessor space with its low four bits 0, or any where they are part of
+/// the opcode, with each of the second's bits 8 and 7:4.
 fn on_the_board() -> impl Iterator<Item = [u16; 2]> {
     let first = (0xEC00..=0xEFFF_u16).chain(0xFC00..=0xFFFF);
     let opcode = |hw1: u16| hw1 & 0x0FB0 == 0x0EB0 || hw1 & 0x0FE0 == 0x0EE0;
@@ -56,7 +56,7 @@ fn on_the_board() -> impl Iterator<Item = [u16; 2]> {
 /// VLLDM and VLSTM, UNDEFINED before their check of CP10 [DDI0553 rB.z §C2.4.367 p.1174-1175], have no instance, nor has
 /// any other word that the encoding tables of Armv8.0-M don't allocate, whose decode checks no coprocessor. The board
 /// raised UNDEFINSTR with CP10 off for 3 824 of its 6 976 words besides those two
-/// (specs/planned/floating-point/spikes/fp-vectors.md, "The differences"), for all of `1111110x`.
+/// (specs/planned/floating-point/spikes/fp-vectors.md at c819a1fab, "The differences"), for all of `1111110x`.
 #[test]
 fn vlldm_and_vlstm_and_the_unallocated_words_have_no_instance() {
     for hw1 in [0xEC20, 0xEC3F, 0xEC60, 0xEC7E] {

@@ -1,6 +1,5 @@
-//! The native paths of the FP operations (specs/planned/floating-point/native-paths.md, "How"): an SSE operation behind
-//! a guard, which keeps a result only where it and FPSCR equal the soft float's bit for bit, and the soft float behind
-//! the guard.
+//! The native paths of the FP operations (specs/architecture/floating-point.md): an SSE operation behind a guard, which
+//! keeps a result only where it and FPSCR equal the soft float's bit for bit, and the soft float behind the guard.
 //!
 //! ```text
 //!  hot    FPSCR & bits == IXC ? ──no──► fpscr

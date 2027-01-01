@@ -1,7 +1,7 @@
-//! Programs of FP instructions in each form of the FP operations (specs/planned/floating-point/native-paths.md, "Tests
-//! that decide done"): operations of ordinary values and of those at the borders of the guard, in and outside IT blocks,
-//! among writes of FPSCR, moves of its flags, and accesses, which the native paths and the soft float end alike, in one
-//! run and cut at every cycle. A program is drawn from the numbers of its index, so every run has the same ones.
+//! Programs of FP instructions in each form of the FP operations (specs/architecture/floating-point.md): operations of
+//! ordinary values and of those at the borders of the guard, in and outside IT blocks, among writes of FPSCR, moves of
+//! its flags, and accesses, which the native paths and the soft float end alike, in one run and cut at every cycle. A
+//! program is drawn from the numbers of its index, so every run has the same ones.
 
 use sim::FpForm;
 use sim_engine::__private::with_fp_form;

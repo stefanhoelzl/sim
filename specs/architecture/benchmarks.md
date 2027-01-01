@@ -102,8 +102,8 @@ each file and line).
 
 ### `fpbench`
 Four hard-float kernels, each with an ELF file of its own and a pattern of open firmware, cited at its source in the
-kernel's file ([the report](../planned/floating-point/fpbench-report.md) has each file and line, and the FP instructions
-each kernel runs).
+kernel's file (`specs/planned/floating-point/fpbench-report.md` at `c819a1fab` has each file and line, and the FP
+instructions each kernel runs).
 
 | Kernel | Pattern |
 |---|---|

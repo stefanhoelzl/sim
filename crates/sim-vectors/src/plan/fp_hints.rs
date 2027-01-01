@@ -1,6 +1,6 @@
 //! The hints of the FPU's encodings: the values of the S registers of a conversion, whose numbers and integers have
 //! borders of their own; the corners of a multiply-accumulate; the counts of a list; and the words of the spike on the
-//! board that no row of the plan shows (specs/planned/floating-point/spikes/fp-vectors.md, "The words").
+//! board that no row of the plan shows (specs/planned/floating-point/spikes/fp-vectors.md at c819a1fab, "The words").
 
 use super::fp::{FIXED_POINT, Fixed, HALVES, INTEGERS, TO_INTEGERS};
 use super::hints::{Corner, Hint, h};

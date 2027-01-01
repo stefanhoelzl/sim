@@ -72,11 +72,11 @@ register (SHPR), which waits for an SCB model; the Security Extension's stack ch
   holds each answer with its rows. `ViolatesSPLim` [§E2.1.432] with CCR.STKOFHFNMIGN 0 from reset.
 - **The entry's limit:** `PushStack` [§E2.1.335 p.2061] checks the frame's address; below the limit, SP is set to the
   limit, the stores below it are skipped, and STKOF is the derived exception, through the same rare path. Of the words
-  at or above the limit the return address and the xPSR are stored, and no other.
-  **Decision** (the human, 2026-12-31): sim follows the board there, whose programs show it
-  ([feature 5 of the floating-point milestone](../floating-point/fp-programs-report.md)). Until then an entry below the
-  limit stored no word. Where a store of the two faults, CFSR has STKERR beside STKOF, whose UsageFault stays the one
-  derived exception: the simulator's choice.
+  at or above the limit the return address and the xPSR are stored, and no other. **Decision** (the human,
+  2026-12-31): sim follows the board there, whose programs show it (feature 5 of the floating-point milestone,
+  `specs/planned/floating-point/fp-programs-report.md` at `c819a1fab`). Until then an entry below the limit stored no
+  word. Where a store of the two faults, CFSR has STKERR beside STKOF, whose UsageFault stays the one derived
+  exception: the simulator's choice.
 - **IMPLEMENTATION DEFINED, the board's answers taken** (above); the ones no vector shows, each recorded with its choice
   and reason: whether a store's fault and STKOF of a faulting entry merge (`PushStack` [§E2.1.335 p.2062 lines 94-96],
   `MergeExcInfo`); the accesses at or above the limit of a faulting instruction [§B3.21 p.117]; VECTTBL with or without
@@ -127,22 +127,7 @@ lockup the pseudocode gives:
   limit writes the larger in the same step, and no writer can reach a limit without it. Its exit: a state the
   generated code reaches through typed accessors. The tests that check it from outside: `limits::` of
   tests/exceptions, the seam's setters, reset, MSR to each limit, and a lowered limit at the next write of SP.
-- **`fp-ready`** (specs/planned/floating-point/fp-state.md, "How"; fp-context.md): the state's word `ready` is 1 only
-  where CPACR.CP10 lets the current privilege run FP instructions, no FP context is to be saved, FPCCR.LSPACT 0, and none
-  is to be made, FPCCR.ASPEN 0 or CONTROL.FPCA 1. In Rust a type carries it for CPACR and FPCCR: `FpState`'s fields are
-  private, and their setters clear the word; the end of a lazy save (`FpState::saved`) finds it 0. No type
-  carries it for the mode and for CONTROL, whose words stay among the state's own. Their writers clear it: MSR CONTROL
-  (`write_control`); an entry with an FP context, which may also set LSPACT, in Rust before its stores
-  (`reserve_fp_frame`); a tail chain and a return's fault in Rust (`exception_return`, `return_fault`); a return in the generated code (`Emitter::restore`); and the reset, which builds the
-  state anew. An entry without an FP context, FPCA 0, leaves the word, for two reasons: by the invariant, 1 with
-  FPCA 0 implies ASPEN 0, so the handler has no context to make either; and the privilege only rises at an entry, so
-  CP10, allowed to the code before, is allowed to the handler. In the generated code LSPACT is set by no block, and
-  cleared by the save block and by a return whose registers still hold the context, both with the word 0. `field!`
-  refuses `fp`, and only `translate::fp` reads the offsets. Its exit: a type that holds IPSR and CONTROL behind
-  setters, if another writer of either appears. The tests that check it from outside: in tests/exceptions/fp.rs, those
-  whose names end in `check_again` or `clears_the_check`, and
-  `an_unprivileged_thread_raises_nocp_behind_a_handler_that_ran_an_fp_instruction`; and the saves of
-  tests/exceptions/lazy.rs, which the check starts.
+- **`fp-ready`**, the word of the FP check: [floating point](../../architecture/floating-point.md#invariants-not-enforced-by-types).
 
 ## Risks
 - The limit check adds code before PUSH's and POP's accesses, which the windows measure.

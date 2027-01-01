@@ -1,7 +1,7 @@
-//! The FPU of a core, and its state (specs/planned/floating-point/fp-state.md): the FPUs a chip can pick ([`Fpu`]),
-//! what each does ([`Unit`]), the registers S0 to S31, FPSCR, and those of the System Control Space ([`FpState`]), and
-//! the FP check ([`execute_fp_check`]), whose result the state's word `ready` holds until something it depends on
-//! changes. And the record of an interrupted FP context in FPCCR and FPCAR (fp-context.md), which an entry makes
+//! The FPU of a core, and its state (specs/architecture/floating-point.md): the FPUs a chip can pick ([`Fpu`]), what
+//! each does ([`Unit`]), the registers S0 to S31, FPSCR, and those of the System Control Space ([`FpState`]), and the
+//! FP check ([`execute_fp_check`]), whose result the state's word `ready` holds until something it depends on changes.
+//! And the record of an interrupted FP context in FPCCR and FPCAR, which an entry makes
 //! ([`reserve_fp_frame`]) and by which the check starts the lazy save.
 //!
 //! ```text

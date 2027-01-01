@@ -48,7 +48,7 @@ pub const fn m33(case: Unpredictable) -> Resolution {
         // instructions without a condition, VSEL among them, execute as conditional in an IT block [100230 r1p0-08 §C.7
         // p.123-124]. A VCVT of 16 bits of fixed point with a negative count of fraction bits, which the TRM doesn't
         // name, converts them with 32 less `imm4:i` fraction bits on the board, for each of the 15 counts in each of the
-        // four forms (specs/planned/floating-point/spikes/fp-vectors.md, "The differences").
+        // four forms (specs/planned/floating-point/spikes/fp-vectors.md at c819a1fab, "The differences").
         Unpredictable::OneRegister
         | Unpredictable::BaseInList
         | Unpredictable::BaseIsTransfer

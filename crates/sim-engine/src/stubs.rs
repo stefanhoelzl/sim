@@ -9,9 +9,9 @@
 //! program its FP paths are wrong. A run reads them once, at its start ([`crate::native::has_default_mxcsr`]), and enters
 //! every time through one of two stubs: with the default, through the entry stub, which has no test; with other ones,
 //! through the holding stub, which loads the default, calls the entry stub, and puts the word back when that call returns
-//! (specs/planned/floating-point/native-paths.md, "How"). Nothing between two entries of a run changes the bits: the
-//! engine's Rust writes no MXCSR, and a chip's callback, a nested run among them, keeps them, as Rust and the System V ABI
-//! ask of every function.
+//! (specs/architecture/floating-point.md). Nothing between two entries of a run changes the bits: the engine's Rust
+//! writes no MXCSR, and a chip's callback, a nested run among them, keeps them, as Rust and the System V ABI ask of
+//! every function.
 //!
 //! ```text
 //!  the run's start: control bits the default? ──yes──► entry stub ──► code ──► exit stub ──► the run

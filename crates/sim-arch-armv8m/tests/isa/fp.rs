@@ -1,7 +1,7 @@
 //! The FP classes in more ways than each class's own tests in [`super::RUN`] run them, against the board's outcomes: in
 //! the stepping version of the block; in each form of the FP operations; and with FPSCR.IXC set, with which the
-//! operations take their native paths (specs/planned/floating-point/native-paths.md). Then every input's word on a core
-//! without an FPU, the self-test's cases of the board's oracle, and a run whose FP registers aren't the outcome's.
+//! operations take their native paths (specs/architecture/floating-point.md). Then every input's word on a core without
+//! an FPU, the self-test's cases of the board's oracle, and a run whose FP registers aren't the outcome's.
 
 use super::{
     CostClass, Cycles1, Expected, Memory, Outcome, Ran, Runner, Vector, Windows, assert_none,

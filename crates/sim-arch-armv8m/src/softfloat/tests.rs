@@ -1,6 +1,5 @@
 //! The soft float's own rules, each expected value worked out by hand from the pseudocode cited at the operation
-//! (specs/planned/floating-point/soft-float.md, "Tests that decide done"), and, in [`testfloat`], its agreement with
-//! Berkeley `TestFloat`.
+//! (specs/architecture/floating-point.md), and, in [`testfloat`], its agreement with Berkeley `TestFloat`.
 
 use super::*;
 

@@ -280,7 +280,7 @@ impl<'t, T: Target> Board<'t, T> {
         }
         // Halting debug off: the runner steps or escalates each run alone; the host polls the header. A run whose pattern
         // isn't the one before it fills the windows anew, which takes the runner 1.5 to 1.9 ms
-        // (specs/planned/floating-point/spikes/fp-vectors.md, "Repeats and time").
+        // (specs/planned/floating-point/spikes/fp-vectors.md at c819a1fab, "Repeats and time").
         self.d.w32(DHCSR, DBGKEY)?;
         let limit = Duration::from_millis(30 + 5 * batch.records.len() as u64);
         let t = Deadline::after(limit);

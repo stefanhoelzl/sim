@@ -22,6 +22,8 @@ Read them in this order: the coding guidelines first, since the testing guidelin
 - [interrupts.md](interrupts.md): interrupts across crates: the exception taken where the engine asks, the core's
   own registers of the SCB, the NVIC, and SysTick, the interrupt lines as the core's inputs, SysTick on the core's
   cycles, and waking
+- [floating-point.md](floating-point.md): the FPU across crates: the check before an FP instruction, the native paths
+  and the soft float behind them, the context across exceptions with the lazy save, and MXCSR
 - [board-programs.md](board-programs.md): the board's programs across crates: a program and its rules, the debugger
   alone on the board, the outcome, what the plan covers, and the replay
 - [route.md](route.md): the bus's route across crates: the page table per chip type, the helpers' tables of

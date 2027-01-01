@@ -639,7 +639,7 @@ pub struct Layout {
 /// How the translator writes an FP operation, by what it asks of the host's CPU, the most first.
 ///
 /// A native path is an SSE operation behind a guard, with the architecture's soft float behind the guard
-/// (specs/planned/floating-point/native-paths.md).
+/// (specs/architecture/floating-point.md).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FpForm {
     /// Native, with FMA and F16C.

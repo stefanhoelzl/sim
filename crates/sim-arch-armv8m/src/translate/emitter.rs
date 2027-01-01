@@ -326,8 +326,8 @@ impl<'o> Emitter<'o> {
     /// whatever the condition, UNDEFINSTR after the condition test [DDI0553 rB.z §E2.1.229 p.2020] (also an UNDEFINED
     /// encoding), or a NOP. Where it makes the FP check, a raise is behind CP10's alone, since the word doesn't execute,
     /// and a NOP behind the whole one, a pending save included: the M33's empty VLDM and VSTM make a context
-    /// [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`, specs/planned/floating-point/spikes/fp-vectors.md, "The
-    /// differences"].
+    /// [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`, specs/planned/floating-point/spikes/fp-vectors.md at c819a1fab,
+    /// "The differences", number 3].
     pub(crate) fn resolved(&mut self, resolution: Resolution, effects: &Effects, site: &Site) {
         self.begin(site);
         let check = |x: &mut Self| {

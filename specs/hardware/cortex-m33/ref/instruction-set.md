@@ -259,4 +259,4 @@ Harness rule: avoid or flag every encoding below (compare against the M33 rule o
   first [DDI0553 rB.z §E2.1.46 p.1941]; TRM C.1 says UNDEFINSTR without stating the order [100230 r1p0-08 §C.1 p.121].
   The board raises NOCP first for every word that the encoding tables of Armv8.0-M allocate, the double-precision forms
   among them, and UNDEFINSTR for every other word of CP10 and CP11 (tests/vectors/results/undefined-fp.txt;
-  [the spike's differences](../../../planned/floating-point/spikes/fp-vectors.md#the-differences)).
+  `specs/planned/floating-point/spikes/fp-vectors.md` at `c819a1fab`, "The differences").

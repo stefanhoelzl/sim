@@ -1,7 +1,7 @@
 //! The author's test of an interrupt line that a store of the FP context's lazy save moves
-//! (specs/planned/floating-point/fp-context.md, "Tests that decide done"), on a toy chip whose device raises the line
-//! at any store. The expected values are worked out by hand from the rules of DDI0553 rB.z, cited at the test, never
-//! taken from a run of the code. The encodings were checked with the pinned `arm-none-eabi-as`.
+//! (specs/architecture/floating-point.md), on a toy chip whose device raises the line at any store. The expected values
+//! are worked out by hand from the rules of DDI0553 rB.z, cited at the test, never taken from a run of the code. The
+//! encodings were checked with the pinned `arm-none-eabi-as`.
 
 use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Chip, Connection, MemoryView, Model, Shape, Target, View,

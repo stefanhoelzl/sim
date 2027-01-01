@@ -132,9 +132,9 @@ SIGBENCH = {**{f"sigbench-{k}": (f"sigbench_{k}", calls)
 # fpbench (specs/architecture/benchmarks.md, bench/firmware/fpbench/): the hard-float kernels, each built with FP_CFLAGS
 # from membench/main_kernel.c with {its name: (its entry points' prefix in fpbench.h, its calls in the gate's build, its
 # MEMBENCH_SCALE in the competitor build)}, as IRQBENCH_PENDSV's. The calls size a window in the gate's build to about
-# 4 M instructions, the scales to 0.5 s or more on QEMU (specs/planned/floating-point/fpbench-report.md). In
-# common.BENCHMARKS, last; common.verdict checks their lines, of bench/firmware/fpbench/expected.txt. Unicorn runs all
-# but the switch kernel, as it takes no exception.
+# 4 M instructions, the scales to 0.5 s or more on QEMU (specs/planned/floating-point/fpbench-report.md at c819a1fab).
+# In common.BENCHMARKS, last; common.verdict checks their lines, of bench/firmware/fpbench/expected.txt. Unicorn runs
+# all but the switch kernel, as it takes no exception.
 FPBENCH = {"fpbench-filter": ("fpbench_filter", 475, 80),
            "fpbench-control": ("fpbench_control", 830, 70),
            "fpbench-matrix": ("fpbench_matrix", 278, 180),

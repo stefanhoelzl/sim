@@ -4,8 +4,8 @@
 # (tools/bench/common.py).
 #
 # The values QEMU, QEMU -icount, Renode, and Unicorn agree on in the competitor build, the switch kernel's without
-# Unicorn, and a host build of the three arithmetic kernels (specs/planned/floating-point/fpbench-report.md); a call's
-# result doesn't depend on the calls before it, so the gate's build prints the same lines.
+# Unicorn, and a host build of the three arithmetic kernels (specs/planned/floating-point/fpbench-report.md at
+# c819a1fab); a call's result doesn't depend on the calls before it, so the gate's build prints the same lines.
 fpbench-filter checksum: 0x863da32f
 fpbench-control checksum: 0x796cbabb
 fpbench-matrix checksum: 0x8e30ab60
