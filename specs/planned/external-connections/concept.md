@@ -123,8 +123,8 @@ The external model that answers sees the clock line ahead, and publishes its wor
 by bit at the shifting edges. Where the clock line is a `Hold`, it publishes one `Hold` at each shifting edge. Where the
 clock line changes in a frame, it publishes the rest of its word anew. A model whose next word depends on the word it
 received, as a flash's does on its command, decides at the last sampling edge, before the shifting edge that follows.
-The controller reads the answer with the same decoder, and the clock line through an input as every reader does, since
-its output keeps no earlier value.
+The controller reads the answer with the same decoder, which keeps its own copy of the clock's signal, since an output
+keeps no earlier value.
 
 ### Pads and nets
 ```rust
@@ -220,8 +220,8 @@ Measured by the spikes of [signals](spike-report.md) and of [pads](pads-report.m
 - **A bit-banged edge** through a net with two readers costs 1 181 host instructions on the guest, and a write that
   changes 16 pins 9 091. The human relaxed the target to 1 200 and 9 200 ([targets](../targets.md), pattern E). At 2.5
   edges per bit, an estimated 2.6 to 3.9 times real time for an SPI bit-banged at 1 MHz, and real time at about 3
-  to 4 MHz, on the machine of `./x bench-reference`. A peripheral's byte costs about a seventh of the same byte by
-  writes.
+  to 4 MHz, on the machine of `./x bench-reference`. A byte exchanged by the peripheral costs half
+  of the same byte by writes, 16 955 against 33 444 with both ends decoding, where the signals alone cost a seventh.
 - **A read of GPIO's `IDR`** is a callback that computes the levels of the pins that moved: 290 where all pins hold,
   above the target of a flag poll (pattern A). A clock that nobody reads costs nothing, where storing the byte at each
   of its edges costs 4 426 per microsecond at 1 MHz.

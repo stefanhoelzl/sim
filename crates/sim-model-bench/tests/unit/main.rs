@@ -15,6 +15,7 @@ mod count;
 mod cpu_only;
 mod gpio;
 mod holding;
+mod link;
 mod models;
 mod path;
 

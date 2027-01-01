@@ -1,7 +1,7 @@
 # Milestone: external-connections
 
 Status: planning; the [concept](concept.md) agreed with the human (2026-12-30), the milestone review done and its
-findings settled below, the spike done ([report](spike-report.md)) and decided, features 1, 3, and 4 done.
+findings settled below, the spike done ([report](spike-report.md)) and decided, features 1, 3, 4, and 5 done.
 
 ## Goal
 Models outside the MCU connect to its pins: a flash, a sensor, a display, a test partner. Every digital
@@ -30,7 +30,7 @@ Proposed; each design note may split or merge them.
 | 2 | The delivery that visits only the outputs that were set | | in feature 1 |
 | 3 | [Boards](boards.md): the chip's lists over the board's state, merged with the board's; models with a name in place of a target, a model of several targets, connections made from their two ends, and one external model | 1 | done; the spike's [report](board-report.md) |
 | 4 | [Pads and nets](pads.md): supplies, thresholds, and pulls, with a bench GPIO model of two ports and its mux; outputs of two value types in one model | 3 | spike done ([report](pads-report.md)) and decided; done |
-| 5 | The bench protocol: a bench peripheral that shifts a word out and in by a select, a clock, and two data lines, an external model that answers, and the decoder of both; the same exchange by GPIO writes, cut at every edge | 4 | open |
+| 5 | [The bench protocol](link.md): a bench peripheral that shifts a word out and in by a clock and two data lines, with a GPIO as select, an external model that answers, and the decoder of both; the same exchange by GPIO writes, cut at every edge | 4 | done |
 | 6 | A bench UART with its decoder, and `sigbench`'s kernel K3 `serial` | 4 | open |
 | 7 | An external model that replays a list of edges, and K5's pin matrix | 4 | open |
 | 8 | `Waveform` and `Analog`, its conversion by the pad's thresholds, and the first model that reads or drives a voltage | 4 | open |
@@ -95,3 +95,8 @@ The human's, 2026-12-31, on the spike of pads and nets:
 - A net is a model of its own, not a step of the bus's delivery.
 - `IDR` has a read callback, not bytes that a guard protects. Why: it is simple, and needs nothing from the framework.
 - A model's signals and pads are in one list of outputs.
+
+The human's, 2027-01-01, on the bench protocol:
+- A byte exchanged by the peripheral at 16 662 host instructions, both ends included, is fast enough for now: by
+  estimate 3.6 to 5.3 times real time at 1 MHz, and 0.4 to 0.6 at 10 MHz without a pause. A decoder that reads a whole
+  word at once waits for a real peripheral that needs it.

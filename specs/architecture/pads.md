@@ -9,8 +9,10 @@ pin, which converts between the model's digital signals and what the net carries
 joins what its pads do to one signal. The connections and the waves of the [wiring](signals.md) deliver both ways.
 
 ```text
- pad's model: drive or release ──► PadOutput ──► net: first driver, first pull, board's pull, or its level ──► PadInput
-              sample, edge, signal ◄── Pad: is the supply above the threshold? ◄──────────────────────────────────┘
+ pad's model ── drive, release ──► PadOutput ──► net: the first driver, the first pull,
+   ▲                                             the board's pull, or its own level
+   │ sample, edge, signal                                         │
+   └───── Pad: is the supply above the threshold? ◄── PadInput ◄──┘
 ```
 
 ## Concepts
@@ -18,6 +20,7 @@ joins what its pads do to one signal. The connections and the waves of the [wiri
 - **Pad** (`Pad`): the converter between a model's digital signals and a net, the same at both ends, with a supply and a
   threshold. What it does to the net is a `PadOutput`, and what the net gives it a `PadInput`.
 - **Outputs of two kinds** (`PinOutputs`): the outputs of a model with pins ([signals](signals.md#concepts)).
+- **Decoder**: a type that a model owns to read a protocol from digital signals. It knows nothing of who drives them.
 
 ## How it works
 - **What a pad does** is one value, `Pad::drive` of a signal or `Pad::release` with a `Pull`, each with the pad's
@@ -43,6 +46,30 @@ joins what its pads do to one signal. The connections and the waves of the [wiri
   bit in the mask, and a read samples the pins in the mask alone and takes out those that hold their level. A clock that
   nobody reads so costs nothing.
 
+### Decoders
+A protocol's decoder, such as `Reader` of `sim-model-bench` (module `link`), reads the lines of a clocked protocol. Its
+model tells it of every change of a line at `t`. It first takes the sampling edges up to `t`, by the signals before the
+change, then the edge that the change itself makes; each takes the data line's level just before it. It keeps a copy of
+the clock alone, since an input or a pad still answers for the instants up to its last change. So the order in which a
+model takes two lines' changes at one instant changes no word.
+
+```text
+ change of a line at t ──► edges up to t ──► the change's own edge ──► the word, or its last edge
+                                 ▲                     ▲                            │
+                                 └── the data line, ───┘                            ▼
+                                     just before each                        the model's slot
+```
+
+- **One wake-up per word.** The decoder finds the word's last fall by the number of the rise before it
+  (`Digital::rises`), where a clock tells it ahead, and the model puts that instant into its slot. On a clock of
+  irregular rises, or one so fast that a rise and a fall may share an instant, it walks the edges. A clock that firmware
+  toggles tells none, and each of its edges is a change. A frame of a peripheral and the same levels written pin by pin
+  so give equal words at equal instants.
+- **An answer** goes out ahead on the clock's rises (`Digital::rises`), to the word's end or the clock's last rise. On a
+  clock that firmware toggles the model sets one level at each rise, and on one of irregular rises it wakes at each.
+- **A frame** starts at the rise of select, and an edge counts where select is high just before it. While select is low, the
+  external model has no wake-up and walks no edges, so a clock that runs on costs it nothing.
+
 ## Guarantees
 - A pad past its net's count doesn't compile.
 - A pad reads the same whichever of a wave's reactions runs first.
@@ -51,6 +78,9 @@ joins what its pads do to one signal. The connections and the waves of the [wiri
 - On a guest's store into the GPIO model of `sim-model-bench`, with a net and two reading pads per pin, three waves, in
   host instructions: 1 181 for a store that changes one pin, and 9 091 for one that changes 16. A load of the input
   register and a test of a bit of it cost 290 while all pins hold.
+- A byte exchanged with the external model of `sim-model-bench`'s module `link`, by accesses on the bus, both ends
+  included, in host instructions: 16 955 by the peripheral, a write and a read of `DATA`, of which the steps along
+  the clock's edges are 6 696; and 33 444 by 16 writes of GPIO's registers and 8 reads of the input register.
 
 ## Limits
 - A net carries a digital signal and a supply, no analog value.

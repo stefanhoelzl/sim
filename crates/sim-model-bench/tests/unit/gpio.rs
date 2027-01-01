@@ -13,7 +13,7 @@ use sim_test_support::allocations;
 
 use Level::{High, Low};
 
-mod desk;
+pub(crate) mod desk;
 
 use desk::{
     BARE, BIT, CLOCK, DATA, Desk, FLASH, HALF, Mcu, PAD, PORT, Probe, RAM, REVERSED, SHIFTER, WIRED,
