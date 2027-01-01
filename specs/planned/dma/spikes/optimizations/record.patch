@@ -1,0 +1,48 @@
+--- a/crates/sim/src/memory.rs
++++ b/crates/sim/src/memory.rs
+@@ -2751,11 +2751,11 @@
+ >(
+     QuickRead(leaf): QuickRead<'_, C, A, BY_CALL>,
+ ) -> Result<Read, General> {
+-    let (state, agenda) = (leaf.parts.state, leaf.parts.agenda);
+-    *leaf.parts.changed = 0..0;
++    let (state, agenda, record) = (leaf.parts.state, leaf.parts.agenda, leaf.parts.changed);
+     let answers = Pick::<QuickRead<'_, C, A, BY_CALL>, I>::ANSWERS;
+     if (agenda.moved | is_own::<C, I>(agenda)) || !answers(state, Leaf::<C, I>::COUNT, (leaf.at)())
+     {
++        *record = 0..0;
+         return Err(General::Whole);
+     }
+     let target = &Leaf::<C, I>::TARGET;
+@@ -2766,6 +2766,9 @@
+         return Err(General::Delivery(Undelivered::of(done)));
+     }
+     after_callback::<C, I>(agenda, access);
++    if done.is_err() {
++        *record = 0..0;
++    }
+     Ok(done.map(|value| (value, None)))
+ }
+ 
+@@ -2815,9 +2818,9 @@
+ fn write_quick_watched<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+     QuickWrite(leaf): QuickWrite<'_, C, A>,
+ ) -> Result<Written, General> {
+-    let (state, agenda) = (leaf.parts.state, leaf.parts.agenda);
+-    *leaf.parts.changed = 0..0;
++    let (state, agenda, record) = (leaf.parts.state, leaf.parts.agenda, leaf.parts.changed);
+     if agenda.moved | is_own::<C, I>(agenda) {
++        *record = 0..0;
+         return Err(General::Whole);
+     }
+     let target = &Leaf::<C, I>::TARGET;
+@@ -2828,6 +2831,9 @@
+         return Err(General::Delivery(Undelivered::of(done.map(|()| 0))));
+     }
+     after_callback::<C, I>(agenda, access);
++    if done.is_err() {
++        *record = 0..0;
++    }
+     Ok(done.map(|()| None))
+ }
+ 

@@ -108,6 +108,7 @@ instruction in place of one: `cmp ecx, [rsp + D + limit] ; jae cold`, for reads 
         │
         ▼
  Translator::run: another count, or another code key? ──► the free bytes of each memory (Bus::free) ──► the words
+        │                                            └──► the bus's page table (Bus::routes) ──► the helpers' pointer
         ▼
  the site: below its word: inline
            at or above it: the cold path ──► the helper ──► a marked page? ──► the walk
@@ -127,6 +128,10 @@ instruction in place of one: `cmp ecx, [rsp + D + limit] ; jae cold`, for reads 
 - **When the engine writes them:** where a run starts, if the count of changes or the code key is another than the
   words are of; and at each key check that takes another code key, as after a lowering. The engine flushes, patches,
   and compiles no block for a set or a release.
+- **The page table's pointer** (`Context::routes`), by which the helpers read the route
+  ([the helpers](route.md#the-helpers)): the engine takes it at the same run's start, since a first range gives the bus a
+  table of its own, and anew after each access of a cold path that may change the ranges (`table-is-the-bus-s`,
+  [below](#invariants-not-enforced-by-types)).
 - **A set ends the core's run** after its instruction ([agenda](agenda.md#the-check-on-the-callback-path)), so the range
   holds from the next instruction on. A release ends nothing: the limits stay low until the next run, which costs time
   and changes no result.
@@ -168,8 +173,8 @@ at the translator's creation, never wrong code.
 
 ### The refresh
 At an entry where the bus or its code key differs from the last, the engine writes the context's memory words from
-the region's address (`Map::refresh`) and writes the routines' table entries that changed into the arena
-(`Map::write_table`). The region doesn't move while a run borrows the bus; another region comes only with another bus
+the region's address (`Map::refresh`), takes the pointer to the bus's page table, and writes the routines' table entries
+that changed into the arena (`Map::write_table`). The region doesn't move while a run borrows the bus; another region comes only with another bus
 or a fresh key, which the refresh sees.
 
 ### The write limits and the lowering
@@ -301,6 +306,21 @@ code](../../crates/sim-arch-armv8m/src/translate/mod.rs)), so the exit's give-ba
   limit of the context leaves its access inside the memory's bytes: at most their number less the access's plus 1, and 0
   before the first run. No type carries it: the words bound a host access of machine code. Exit: a host access outside the
   bus's region. Tests: `sim-engine`'s `words`, and `./x memcheck`.
+- **`table-is-the-bus-s`** (`sim-engine` native.rs, `route`, which reads by the pointer; `refresh`, `Engine::follow`
+  (lib.rs), and `Context::reroute` in `read_general`, `write_general`, `split_read`, `split_write`, and `undelivered`,
+  which take it): the context's `routes` comes from a reference to the page table that the run's bus holds, and nothing
+  wrote the table since. The chip type's is never freed or written. A bus's own lives as long as the bus, which the run
+  borrows, and a set and a release of a range write its marks; the first range gives the bus this table in place of the
+  type's. Inside a run only an access that leaves the quick path changes a range: a callback of a master with an
+  interceptor takes the general path while a range stands, and one that sets the first leaves its delivery to
+  `undelivered`. What changes one between two runs changes the count that a run's start compares, and another bus, a
+  clone, and a bus changed through `TrackedBus::bus_mut` have another code key. No type carries it: the pointer crosses
+  generated code, as `space-is-the-bus`'s does, and a reference would borrow the bus for the run. Exit: undefined
+  behavior, a read of an unmapped table or through a pointer that a write of the table ended, of which memcheck sees
+  the first alone; or an access that misses its catch-up, stale bytes. Tests: `sim-model-cortex-m`'s
+  `interceptors::table` (a release in a callback before accesses of the same run, a second range set by the first word
+  of an `STM`, a bus dropped before another run on its translator, a clone, buses in turns, two translators on one bus),
+  and `./x memcheck`.
 - **`routine-carry`** (`sim-engine` routine.rs, the leaves and the gap leaves; the site's `jb`): a routine sets CF
   exactly where it served the access and leaves eax and edx as they came where it didn't. No type carries it:
   generated code. Exit: a missed access taken as served returns garbage, or a served one happens twice. Tests:

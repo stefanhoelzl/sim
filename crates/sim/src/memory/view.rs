@@ -228,12 +228,13 @@ impl<'a> View<'a> {
     }
 
     /// The instant of the next wake-up of the view's model, its slot in the chip's agenda; `None` where it has none,
-    /// or where the view holds no slot.
+    /// or where the view holds no slot. A wake-up at the last instant that an `Instant` holds never comes, and
+    /// `View::wake` answers none for it.
     #[must_use]
     pub fn wake(&self) -> Option<Instant> {
         match &self.slot {
             Slot::None => None,
-            Slot::Test(slot) => **slot,
+            Slot::Test(slot) => slot.filter(|&at| at < Instant::MAX),
             Slot::Agenda(slots, model) => slots.get(*model),
         }
     }
@@ -243,7 +244,8 @@ impl<'a> View<'a> {
     /// does a callback of a model's target; one of a master's target may set its own instant ([`Master`]). A slot moved
     /// before the end of the core's run ends that run at the boundary after the access's instruction. A view that
     /// holds no slot keeps nothing, and a debug build panics: the model is missing from [`Chip::MODELS`], or the master
-    /// from [`Chip::MASTERS`].
+    /// from [`Chip::MASTERS`]. A wake-up at the last instant that an `Instant` holds never comes, and `View::wake` answers
+    /// none for it.
     ///
     /// [`Chip::MODELS`]: super::Chip::MODELS
     /// [`Chip::MASTERS`]: super::Chip::MASTERS

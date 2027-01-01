@@ -1,0 +1,115 @@
+--- a/crates/sim/src/memory.rs
++++ b/crates/sim/src/memory.rs
+@@ -427,6 +427,9 @@
+     /// The counts that the callbacks of the chip's targets ask at an access, at most one per target, none by default. A
+     /// base that no target has, or two entries of one target, don't compile.
+     const COUNTS: &'static [Counted<Self::State>] = &[];
++
++    /// The common reads of its targets' callbacks, none by default, at most one per target ([`Common`]).
++    const COMMON: &'static [Common<Self::State>] = &[];
+     /// The chip's interceptors, none by default, in the order in which an access meets them. One whose `target` isn't
+     /// the target of a master, and two of one target, don't compile.
+     const INTERCEPTORS: &'static [Interceptor<Self::State>] = &[];
+@@ -465,6 +468,16 @@
+     pub edges: fn(&mut S) -> &mut Edges,
+ }
+ 
++/// The reads of a target that need no more than its model's state: `read` answers one, with every effect that the target's read
++/// callback has there, or `None`, having done nothing, where the callback makes it. It sets no output.
++#[derive(Debug)]
++pub struct Common<S> {
++    /// The base of the target in [`Chip::TARGETS`].
++    pub target: u32,
++    /// The common read.
++    pub read: for<'a> fn(&mut S, Access<'a>) -> Option<u32>,
++}
++
+ // Clone, Copy, and Debug by hand, with no bound on `S`, as `Connection`'s: the debug output names the target.
+ impl<S> Clone for Counted<S> {
+     fn clone(&self) -> Self {
+@@ -2262,6 +2275,17 @@
+     const MASTER: bool = Self::MODEL != NO_MODEL && Self::MODEL as usize >= C::MODELS.len();
+     /// The count the target's callbacks ask at an access, where the chip lists one.
+     const COUNT: Option<fn(&mut C::State) -> &mut Edges> = All::<C>::COUNTS[I];
++    /// The target's common read, where the chip lists one.
++    const COMMON: Option<for<'a> fn(&mut C::State, Access<'a>) -> Option<u32>> = {
++        let (mut k, mut common) = (0, None);
++        while k < C::COMMON.len() {
++            if C::COMMON[k].target == Self::TARGET.base {
++                common = Some(C::COMMON[k].read);
++            }
++            k += 1;
++        }
++        common
++    };
+     /// Whether an access compares the agenda's head with its instant before its callback and checks for an end of the
+     /// run after it: on a chip whose accesses may end the run ([`Bus::ENDS_RUNS`]), a target with a model or a
+     /// master, with connections, or that consumes a connection; a leaf without, picked by the compiler, on every other.
+@@ -2753,6 +2777,16 @@
+ ) -> Result<Read, General> {
+     let (state, agenda) = (leaf.parts.state, leaf.parts.agenda);
+     *leaf.parts.changed = 0..0;
++    if let (false, Some(common)) = (BY_CALL, Leaf::<C, I>::COMMON) {
++        if agenda.moved | is_own::<C, I>(agenda) {
++            return Err(General::Whole);
++        }
++        let access = access_at(&Leaf::<C, I>::TARGET, leaf.transfer, &leaf.at);
++        return match common(state, access) {
++            Some(value) => Ok(Ok((value & mask(access.width()), None))),
++            None => Err(General::Whole),
++        };
++    }
+     let answers = Pick::<QuickRead<'_, C, A, BY_CALL>, I>::ANSWERS;
+     if (agenda.moved | is_own::<C, I>(agenda)) || !answers(state, Leaf::<C, I>::COUNT, (leaf.at)())
+     {
+@@ -3886,7 +3920,8 @@
+     #[doc(hidden)]
+     #[must_use]
+     pub const fn reads_by_call<const I: usize>() -> bool {
+-        Leaf::<C, I>::QUICK_WATCHED && Leaf::<C, I>::COUNT.is_some()
++        Leaf::<C, I>::QUICK_WATCHED
++            && (Leaf::<C, I>::COUNT.is_some() || Leaf::<C, I>::COMMON.is_some())
+     }
+ 
+     /// [`Bus::read_quick`] at the target `I` of `C`'s description, whose window holds the transfer's page: its leaf, with
+--- a/crates/sim-model-bench/src/board/fifo.rs
++++ b/crates/sim-model-bench/src/board/fifo.rs
+@@ -394,6 +394,16 @@
+     }
+ }
+ 
++impl Fifos {
++    /// The read of the end `I` while its `READY` is 1, a mode without time.
++    #[inline(always)]
++    pub(crate) fn common<const I: usize>(&mut self, access: Access<'_>) -> Option<u32> {
++        let end = &mut self.ends[I];
++        let reg = register(&access).ok().filter(|_| end.is_ready())?;
++        Some(end.read_ready(reg))
++    }
++}
++
+ /// `BenchFifo` `I` as the bus sees it: one callback range over its slot, both ways, and no bytes.
+ pub(crate) struct FifoEnd<'a, const I: usize>(pub(crate) &'a mut Fifos);
+ 
+--- a/crates/sim-model-bench/src/machine.rs
++++ b/crates/sim-model-bench/src/machine.rs
+@@ -49,7 +49,7 @@
+ use core::marker::PhantomData;
+ 
+ use sim::memory::{
+-    Access, BusFault, Chip, Connect, Connection, Counted, Interceptor, Master, Model, Shape,
++    Access, BusFault, Chip, Common, Connect, Connection, Counted, Interceptor, Master, Model, Shape,
+     Target, View,
+ };
+ use sim::signal::{Change, Input, Level, Output, Pulses};
+@@ -973,6 +973,10 @@
+     const MASTERS: &'static [Master<Self>] = &MASTERS;
+     const COUNTS: &'static [Counted<Self>] = &COUNTS;
+     const INTERCEPTORS: &'static [Interceptor<Self>] = &INTERCEPTORS;
++    const COMMON: &'static [Common<Self>] = &[
++        Common { target: FIFO_BASE[0], read: |m, access| m.board.fifo.common::<0>(access) },
++        Common { target: FIFO_BASE[1], read: |m, access| m.board.fifo.common::<1>(access) },
++    ];
+ }
+ 
+ impl CortexMChip for BenchMachine {

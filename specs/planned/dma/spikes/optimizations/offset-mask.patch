@@ -1,0 +1,20 @@
+diff --git a/crates/sim/src/memory.rs b/crates/sim/src/memory.rs
+index d5e94ce87..dd3bdc0e7 100644
+--- a/crates/sim/src/memory.rs
++++ b/crates/sim/src/memory.rs
+@@ -3316,7 +3316,14 @@ fn access_at<'m, S>(
+ ) -> Access<'m> {
+     // invariant-not-enforced: page-in-window (specs/architecture/route.md): a route names a window only for a page
+     // wholly inside it, so the offset lies in the window.
+-    let offset = transfer.addr.wrapping_sub(target.base);
++    // A window of a power of two bytes at a multiple of it: the offset is the address's low bits, so that the compiler
++    // knows it lies below the size and drops the compare with the end of a callback range that ends there.
++    let size = target.shape.size;
++    let offset = if size.is_power_of_two() && target.base.is_multiple_of(size) {
++        transfer.addr & (size - 1)
++    } else {
++        transfer.addr.wrapping_sub(target.base)
++    };
+     Access {
+         at: at(),
+         offset,

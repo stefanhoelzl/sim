@@ -419,6 +419,12 @@ form.
 - Two harnesses of feature 9's tests change with `View::is_intercepted`'s deletion (the human, 2026-12-31): the
   enumeration's test DMA in `cells.rs` and `Copier::can_be_lazy` in `seeds/copiers.rs` go through `Transfers`, their
   cells, seeds, expected values, and assertions unchanged.
+- On the built code (the human, 2026-12-31): `dmabench`'s own windows rise by 0.28 to 1.71 % with none listed, since
+  `BenchDma` itself changed, where the target said 0.25 % for a chip that lists none, accepted, and feature 12
+  profiles it; a `Transfers` of more than 64 channels doesn't compile; `Edges::count_at`'s `#[inline(never)]` stays
+  until feature 12; `Interceptor::catch_up`'s text gets a sentence on the bound at the master's own wake-up, in
+  feature 12; the public text of `Transfers` and `Transfers::start` as built; the text of `specs/architecture/` as
+  built.
 - The described form, (b) of question 1 (the human, 2026-12-31). Why: how far a catch-up goes is right in one place
   for every author, also by a clock whose edges don't lie on whole picoseconds; up to 1 % more in the eager kernels
   and 2.7 % in the lazy ones is accepted.

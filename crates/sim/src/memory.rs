@@ -131,7 +131,7 @@ use intercept::{Place, Places};
 use packed::Packed;
 use table::Table;
 #[doc(hidden)]
-pub use table::{ROUTES, SHARED};
+pub use table::{ROUTES, Routes, SHARED, route_in};
 
 /// The most targets a chip's description has: the routes of the bus's page table, the ids, and the core's ranges.
 pub const MAX_TARGETS: usize = 512;
@@ -3316,7 +3316,15 @@ fn access_at<'m, S>(
 ) -> Access<'m> {
     // invariant-not-enforced: page-in-window (specs/architecture/route.md): a route names a window only for a page
     // wholly inside it, so the offset lies in the window.
-    let offset = transfer.addr.wrapping_sub(target.base);
+    let size = target.shape.size;
+    // In a window of a power of two bytes at a multiple of it, the offset is the address's low bits. The compiler then
+    // knows that it lies below the size, and drops the compare with the end of a callback range that ends there.
+    // #[gamma::skip(cond.always_false, reason = "the subtraction gives the same offset, and only costs")]
+    let offset = if size.is_power_of_two() && target.base.is_multiple_of(size) {
+        transfer.addr & (size - 1)
+    } else {
+        transfer.addr.wrapping_sub(target.base)
+    };
     Access {
         at: at(),
         offset,
@@ -3870,14 +3878,19 @@ impl<C: Chip> Bus<C> {
         table::find::<C, _>(route, QuickWrite(leaf))
     }
 
-    /// The route of `addr` in the bus's page table: 0 for no window, `1 + i` for the target `i` of `C`'s description,
-    /// whose window holds the address's whole page, [`SHARED`] for a page that a window edge splits; [`ROUTES`] more on
-    /// a page that a range of an interceptor touches, whose access takes the general path. The engine's helpers reach
-    /// their target by it, through a table of functions. A crate interface.
+    /// The page table that the bus routes by: the chip type's, or from its first range of an interceptor on one of its own,
+    /// which the bus frees and whose marks each set and each release of a range writes. The engine's helpers read it by
+    /// [`route_in`] and reach their target by the route, through a table of functions. A crate interface.
     #[doc(hidden)]
     #[inline]
     #[must_use]
-    pub fn route(&self, addr: u32) -> usize {
+    pub fn routes(&self) -> &Routes {
+        self.agenda.table.routes()
+    }
+
+    /// The route of `addr` in the bus's page table ([`route_in`]).
+    #[inline]
+    fn route(&self, addr: u32) -> usize {
         All::<C>::route(&self.agenda.table, addr)
     }
 

@@ -97,7 +97,8 @@ their states, bytes, agenda slots, and `Bus::now` are; the windows are the type'
 ### A transfer at its target
 - **The route** leads the transfer to its target's leaf, whose base, shape, functions, id, and offset in the region are
   constants ([route](route.md#the-buss-own-routes)). The leaf makes the `Access`: the offset with no compare, since the
-  page lies in the window (`page-in-window`, [route](route.md#invariants-not-enforced-by-types)).
+  page lies in the window (`page-in-window`, [route](route.md#invariants-not-enforced-by-types)), and by the address's low
+  bits where the window is a power of two bytes at a multiple of it.
 - **The view.** The leaf's view is the whole layout with the target's bytes at their constant offset, so that the offset
   folds into the load's address. A target that backs bytes compares the region's length, read in place, with the
   layout's size (`region-is-the-layout`); a target of none compares nothing.

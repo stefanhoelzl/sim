@@ -8,8 +8,8 @@ page table per chip type: an entry per 1 KB page of the 32-bit space, and a tabl
 the target's leaf. A bus whose interceptors configured a range has a table of its own, with the marks of the ranges'
 pages ([a bus's own table](#a-buss-own-table)). Its cost is the same for every chip of the Cortex-M class, whatever
 its number of windows: a shift, one load, and an indirect jump, where a comparison tree pays its depth on every
-access. A chip that lists an interceptor adds a load, a compare, and the mark's test, the same for every such chip.
-The engine's access helpers and the bus's own accesses take the same route.
+access. A chip that lists an interceptor adds the mark's test, the same for every such chip. The engine's access helpers
+and the bus's own accesses take the same route.
 
 ```text
  read::<I, C, FORM> ──► before stored ──► route = table[addr >> 10] ──► jmp Reads::<I, C, FORM>::TO[route]
@@ -72,11 +72,14 @@ The engine's access helpers and the bus's own accesses take the same route.
   keep their messages.
 
 ### A bus's own table
-The table lies in the bus's agenda, which every leaf and every view with a slot reaches. A chip that lists no
-interceptor reads the chip type's table, by a constant of the chip.
+The table lies in the bus's agenda, which every leaf and every view with a slot reaches. On a chip that lists
+no interceptor the bus's own accesses read the chip type's table, by a constant of the chip. The engine's helpers read by
+the context's pointer on every chip ([the helpers](#the-helpers)).
 - **On a chip that lists one,** the bus holds either the chip type's table or, from its first range on, an anonymous
-  mapping of its own, which it frees. An access reads either by the same two loads, and compares the length of the
-  mapping: with the test of the mark, three host instructions more than on a chip that lists none.
+  mapping of its own, which it frees. An access of the bus's own (`Table::marked`) reads either by the same two loads,
+  and compares the length of the mapping, a value (`Table::held`); a mapping of another length, which nothing makes,
+  reads as a table with the mark on every page. A helper of the engine compares none: it has the table by a pointer
+  ([the helpers](#the-helpers)).
 - **At its first range** the bus maps its table and writes the routes of its windows, as the build does, so that the
   host backs only those pages. A clone of a bus with ranges builds its own from them.
 - **A set of a range** marks its pages. A release takes the marks away and marks again the pages that another range
@@ -87,8 +90,11 @@ interceptor reads the chip type's table, by a constant of the chip.
 
 ### The helpers
 - **`read::<I, C, FORM>`**, the load the generated code calls for its form, stores the context's `before`, the sum of
-  the budget and the access word from which the access's instant follows, reads the route (`Bus::route`), and jumps to
-  `Reads::<I, C, FORM>::TO[route & (ROUTES - 1)]` with its own five arguments. The callee's signature is the helper's,
+  the budget and the access word from which the access's instant follows, reads the route (`route_in`, the one reading
+  of a table) by the pointer to the bus's page table that the context holds (`Context::routes`), and jumps to
+  `Reads::<I, C, FORM>::TO[route & (ROUTES - 1)]` with its own five arguments. The engine takes the pointer where a run
+  starts and after each access that may change the table (`table-is-the-bus-s`,
+  [access site](access-site.md#invariants-not-enforced-by-types)). The callee's signature is the helper's,
   so the call is a sibling call, which LLVM emits as a `jmp`, and the helper keeps no frame. `write` does the same
   through `Writes`.
 - **The rows** are `read_at::<I, C, FORM, R, BY_CALL>` and `write_at`, the helper's body for one route `R` (`Route`):
@@ -145,9 +151,11 @@ reach theirs the same way, by the visitor `StepLeaf`; each reads the route in th
 the call before it counts ([agenda](agenda.md#masters)).
 
 - **No window check in the read and write leaves.** A page whose route names a window lies wholly in it, and a
-  `Transfer` is naturally aligned and at most 4 bytes, so it never crosses a page: `access_at` takes the offset,
-  `addr - base`, with no compare (`page-in-window`). The fetch keeps its check in `fetch_at`, which also refuses bytes
-  a read callback computes.
+  `Transfer` is naturally aligned and at most 4 bytes, so it never crosses a page: `access_at` takes the offset with no
+  compare (`page-in-window`): `addr - base`, or, in a window of a power of two bytes at a multiple of it, the address's
+  low bits, which the compiler knows to lie below the window's size, so that it drops the compare with the end of a
+  callback range that ends there. The fetch keeps its check in `fetch_at`, which also refuses bytes a read callback
+  computes.
 - **A gap.** The route 0 answers a bus fault. On a chip with connections it empties the record of changed bytes first
   (`unrouted`), so that the core, which tests a faulted access's record for a reaction's stores, finds none; on any
   other chip it keeps the record.
@@ -166,7 +174,8 @@ isn't built.
 
 ## Guarantees
 - An access's route costs the same on every page a window holds whole, whatever the number of windows: a shift, a
-  load, a mask, and an indirect jump; on a chip that lists an interceptor also a load, a compare, and the mark's test.
+  load, a mask, and an indirect jump; on a chip that lists an interceptor also the mark's test, and for an access of the
+  bus's own the length's compare.
 - The route answers what a linear scan of the windows answers, at every access, on every chip: `sim`'s route.rs, on
   descriptions made for each case whose targets record their index, and `sim_test_support::test_routes!`, beside
   every other description outside the oracle tests, compare each access around the windows' ends with the scan.
@@ -179,7 +188,9 @@ isn't built.
 - **`page-in-window`** (`sim` memory.rs, `access_at`): a route names a window only for a page that lies wholly inside
   it. No type carries a range relation of a table's contents: the build makes the route from the same constants as the
   window. Exit: an access past its window's end would reach its target at an offset past its size, whose view answers
-  a bus fault or whose callback sees an offset it never sees on the board. Tests: the linear scans of `route.rs` and
+  a bus fault or whose callback sees an offset it never sees on the board; in a window of a power of two bytes at a
+  multiple of it, a wrong route lands inside the window, at the offset of the address's low bits. Tests: the linear scans
+  of `route.rs`, `offsets.rs`, and
   `tree.rs` over chips of 1 to 9 windows and of 512, at each base, the byte below, the last byte, a gap, and each
   16 MB boundary; `pages.rs`'s chips of the worst window shapes of Cortex-M class chips, every access of
   `sim_test_support::routes::accesses` and the `sweep` over each 256 MB of the space; `holding.rs`'s
@@ -248,12 +259,14 @@ isn't built.
 - The bus's own visitors through a table of `fn(V)`. Why: one mechanism of routes for the helpers and the bus.
 - One table per chip type in a registry, kept to the process's end, not one per bus. Why: a bus's clone stays free of
   an 8 MB copy, and `TargetId::holding` needs no bus. **Reversed for a bus with a range of an interceptor,** which has
-  a table of its own. Why: the marks are a bus's; a mark in the entry costs an access three host instructions, the
-  length's compare included, where a bus's own bitmap of marks costs eleven; and a clone builds its table from the
-  ranges, with no copy.
-- A bus's own table is an anonymous mapping that the bus owns, whose length each access compares. Why: safe code gets
-  no reference of a fixed size beside its owner. Not taken: a pool of tables never freed, a crate that holds an owner
-  beside its reference, a type of `sim`'s own with `unsafe`.
+  a table of its own. Why: the marks are a bus's; a mark in the entry costs an access its test alone, where a bus's own
+  bitmap of marks costs eleven host instructions; and a clone builds its table from the ranges, with no copy.
+- A bus's own table is an anonymous mapping that the bus owns, whose length `Bus::read` and `Bus::write`, the masters'
+  transfers, and the walk compare. Why: safe code gets no reference of a fixed size beside its owner. Not taken: a pool
+  of tables never freed, a crate that holds an owner beside its reference, a type of `sim`'s own with `unsafe`.
+- The engine's helpers read the table by a pointer in the context, with no compare. Why: it's the one form that brings a
+  helper back to its cost before the interceptors, the engine holds the memories' host addresses so already, and `sim`
+  stays without `unsafe`; the compare cost the mix of `membench-registers` 2.9 % and that of `membench-code` 2.8 %.
 - A thread keeps its last table beside the registry. Why: tests on many threads of one process contended for the lock
   past the unit tests' watchdog.
 - The table in an anonymous mapping by memmap2, not a zeroed allocation. Why: the coding guidelines' runtime hygiene

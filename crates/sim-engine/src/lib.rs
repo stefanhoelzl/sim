@@ -797,8 +797,8 @@ impl<I: Translate> Engine<I> {
     }
 
     /// At the start of a run on `tracked`, where its chip lists an interceptor: if its ranges changed since the last run,
-    /// or it is another bus, takes the free bytes below them and writes the context's words
-    /// (`limits-below-the-ranges`, specs/architecture/access-site.md).
+    /// or it is another bus, takes the free bytes below them, writes the context's words (`limits-below-the-ranges`,
+    /// specs/architecture/access-site.md), and takes the bus's page table (`table-is-the-bus-s`).
     #[inline]
     fn follow<C: Chip>(&mut self, tracked: &Tracked<Bus<C>>) {
         let seen = (tracked.code.key(), tracked.bus.range_changes());
@@ -806,6 +806,9 @@ impl<I: Translate> Engine<I> {
         if Bus::<C>::INTERCEPTS && self.followed != Some(seen) {
             self.followed = Some(seen);
             self.chipset.map.take_free(&tracked.bus);
+            // invariant-not-enforced: table-is-the-bus-s (specs/architecture/access-site.md): the bus's table as the
+            // changes since the last run left it, or another bus's.
+            self.stack.context_mut().routes = tracked.bus.routes();
             self.write_words();
         }
     }

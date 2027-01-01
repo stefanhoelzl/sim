@@ -495,8 +495,6 @@ impl Edges {
     }
 
     /// The count at the instant `t`.
-    // Measured: built into `count_by_value`, its registers cost each count by the constants too, sigbench-periodic +0.2 %.
-    #[inline(never)]
     fn count_at(&self, t: Instant) -> u64 {
         self.counted + (first_after(self.clock, t) - self.first).get()
     }
@@ -513,6 +511,10 @@ impl Edges {
         {
             self.constants.count(at.cycle())
         } else {
+            // By its instant goes an access before the bus made the constants of its stretch, one where the clocks' pair
+            // has none, and one at an `Instant`, a master's transfer or host code's, which never has any. Measured: without the hint, sigbench-periodic +0.2 %, by the registers of a count so.
+            // #[gamma::skip(stmt.delete_call, reason = "a hint to the compiler: it only costs")]
+            core::hint::cold_path();
             self.count_at(at.into())
         }
     }

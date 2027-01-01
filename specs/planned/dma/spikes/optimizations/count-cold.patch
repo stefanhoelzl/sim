@@ -1,0 +1,19 @@
+--- a/crates/sim/src/signal.rs
++++ b/crates/sim/src/signal.rs
+@@ -496,7 +496,6 @@
+ 
+     /// The count at the instant `t`.
+     // Measured: built into `count_by_value`, its registers cost each count by the constants too, sigbench-periodic +0.2 %.
+-    #[inline(never)]
+     fn count_at(&self, t: Instant) -> u64 {
+         self.counted + (first_after(self.clock, t) - self.first).get()
+     }
+@@ -513,6 +512,8 @@
+         {
+             self.constants.count(at.cycle())
+         } else {
++            // An access goes by its instant only until the bus made the constants of its stretch, or where a ratio has none.
++            core::hint::cold_path();
+             self.count_at(at.into())
+         }
+     }

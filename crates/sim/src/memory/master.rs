@@ -6,9 +6,9 @@ use core::marker::PhantomData;
 
 use super::table;
 use super::{
-    AddressRange, All, BusFault, Chip, Delivered, Hull, Leaf, MAX_TARGETS, ROUTES, Reach, Slot,
-    Transfer, View, Width, Wired, Woke, access_at, delivered, due, intercepting, mask, model_at,
-    set_of, walk, watched_general,
+    Access, AddressRange, All, BusFault, Chip, Delivered, Hull, Leaf, MAX_TARGETS, ROUTES, Reach,
+    Slot, Transfer, View, Width, Wired, Woke, access_at, delivered, due, intercepting, mask,
+    model_at, set_of, walk, watched_general,
 };
 use crate::time::Instant;
 
@@ -358,8 +358,22 @@ struct Answered {
     core: bool,
 }
 
-/// A transfer of a master at `at`, at its target's leaf: always the general one ([`watched_general`]), so that a core's
-/// leaves keep their code. It makes no constants of a listed count, which an access at an [`Instant`] never has.
+impl Answered {
+    /// The answer `done`, of a transfer that changed an input of the core where `core`.
+    #[inline]
+    fn of(done: Result<u32, BusFault>, core: bool) -> Self {
+        Self {
+            // #[gamma::skip(literal.int_increment, reason = "the value of a refused transfer, which `made` doesn't read")]
+            value: done.unwrap_or(0),
+            refused: done.is_err(),
+            core,
+        }
+    }
+}
+
+/// A transfer of a master at `at`, at its target's leaf: the general one ([`step_watched`]), so that a core's leaves keep
+/// their code, or, where nothing watches the target, one with the target's function alone ([`step_plain`]). It makes no
+/// constants of a listed count, which an access at an [`Instant`] never has.
 struct StepLeaf<'a, C: Chip> {
     parts: Wired<'a, C::State>,
     step: Step,
@@ -380,27 +394,91 @@ impl<C: Chip> table::Visit<C> for StepLeaf<'_, C> {
         let transfer = step.transfer();
         let mask = mask(transfer.width);
         let access = access_at(target, transfer, &|| at.into());
-        let (answer, core) =
-            watched_general::<C, I, _, false>(parts, (access, step.is_write()), |state, view| {
-                match step {
-                    Step::Read(_) => (target.read)(state, view, access).map(|value| value & mask),
-                    Step::Write(_, value) => {
-                        (target.write)(state, view, access, value & mask).map(|()| 0)
-                    }
-                }
-            });
-        Answered {
-            value: answer.map_or(0, |(value, _)| value),
-            refused: answer.is_err(),
-            core,
-        }
+        step_at::<C, _, I>(parts, (access, step.is_write()), |state, view| match step {
+            Step::Read(_) => (target.read)(state, view, access).map(|value| value & mask),
+            Step::Write(_, value) => (target.write)(state, view, access, value & mask).map(|()| 0),
+        })
     }
 
     fn none(self) -> Self::Out {
-        Answered {
-            value: 0,
-            refused: true,
-            core: false,
-        }
+        Answered::of(Err(BusFault(())), false)
     }
+}
+
+/// A master's transfer at the leaf of a target, from its access, whether it is a write, and what runs the target's
+/// function.
+type StepAt<C, F> =
+    for<'a, 'm> fn(Wired<'a, <C as Chip>::State>, (Access<'m>, bool), F) -> Answered;
+
+/// The leaf `I` of a master's transfer whose target's function an `F` runs, picked by the compiler.
+struct StepOf<C, F, const I: usize>(PhantomData<(C, F)>);
+
+impl<C, F, const I: usize> StepOf<C, F, I>
+where
+    C: Chip,
+    F: FnOnce(&mut C::State, &mut View<'_>) -> Result<u32, BusFault>,
+{
+    /// The general leaf where a model, a master, or a connection has the target ([`Leaf::WATCHED`], since a chip with a
+    /// master ends runs), else the plain one.
+    const LEAF: StepAt<C, F> = if Leaf::<C, I>::WATCHED {
+        step_watched::<C, F, I>
+    } else {
+        step_plain::<C, F, I>
+    };
+}
+
+/// The leaf [`StepOf::LEAF`], for a `call` whose type only the compiler names.
+#[inline]
+fn step_at<C, F, const I: usize>(
+    parts: Wired<'_, C::State>,
+    access: (Access<'_>, bool),
+    call: F,
+) -> Answered
+where
+    C: Chip,
+    F: FnOnce(&mut C::State, &mut View<'_>) -> Result<u32, BusFault>,
+{
+    (StepOf::<C, F, I>::LEAF)(parts, access, call)
+}
+
+/// A master's transfer to a target that a model, a master, or a connection has: [`watched_general`]'s.
+#[inline]
+fn step_watched<C, F, const I: usize>(
+    parts: Wired<'_, C::State>,
+    access: (Access<'_>, bool),
+    call: F,
+) -> Answered
+where
+    C: Chip,
+    F: FnOnce(&mut C::State, &mut View<'_>) -> Result<u32, BusFault>,
+{
+    let (answer, core) = watched_general::<C, I, _, false>(parts, access, call);
+    Answered::of(answer.map(|(value, _)| value), core)
+}
+
+/// A master's transfer to a target that no model, no master, and no connection has, such as a memory: the target's
+/// function and the record of what it stored, also where it refused. Nothing there wakes, delivers, or ends a run.
+#[inline]
+fn step_plain<C, F, const I: usize>(
+    parts: Wired<'_, C::State>,
+    _: (Access<'_>, bool),
+    call: F,
+) -> Answered
+where
+    C: Chip,
+    F: FnOnce(&mut C::State, &mut View<'_>) -> Result<u32, BusFault>,
+{
+    let Wired {
+        state,
+        region,
+        changed,
+        ..
+    } = parts;
+    let mut view = View::in_region(region, Leaf::<C, I>::AT, Leaf::<C, I>::LEN);
+    let done = call(state, &mut view);
+    // The record is empty before a step's transfer, and stays so where it stored nothing.
+    if let Some(own) = view.changed() {
+        *changed = Hull::of(Leaf::<C, I>::TARGET.base, Some(own)).range();
+    }
+    Answered::of(done, false)
 }

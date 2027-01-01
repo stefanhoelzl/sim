@@ -1,0 +1,66 @@
+--- a/crates/sim/src/memory/agenda.rs
++++ b/crates/sim/src/memory/agenda.rs
+@@ -45,6 +45,12 @@
+ }
+ 
+ impl Slots<'_> {
++    /// The same slots, for a shorter time.
++    #[inline]
++    pub(super) const fn again(&mut self) -> Slots<'_> {
++        Slots { agenda: self.agenda }
++    }
++
+     /// The ranges of the chip's interceptors.
+     pub(super) const fn ranges(&self) -> &Ranges {
+         &self.agenda.ranges
+--- a/crates/sim/src/memory/view.rs
++++ b/crates/sim/src/memory/view.rs
+@@ -227,6 +227,28 @@
+         view
+     }
+ 
++    /// Runs `rare` with a view of its own of the same bytes and slot, and joins its record: for work that a callback seldom does,
++    /// so that the callback's own view needs no place on the stack, and an access that does without the work keeps no frame.
++    #[inline(always)]
++    pub fn apart<T>(&mut self, rare: impl FnOnce(&mut View<'_>) -> T) -> T {
++        let slot = match &mut self.slot {
++            Slot::None => Slot::None,
++            Slot::Test(slot) => Slot::Test(slot),
++            Slot::Agenda(slots, model) => Slot::Agenda(slots.again(), *model),
++        };
++        let mut own = View {
++            region: &mut *self.region,
++            at: self.at,
++            len: self.len,
++            lo: self.lo,
++            hi: self.hi,
++            slot,
++        };
++        let done = rare(&mut own);
++        (self.lo, self.hi) = (own.lo, own.hi);
++        done
++    }
++
+     /// The instant of the next wake-up of the view's model, its slot in the chip's agenda; `None` where it has none,
+     /// or where the view holds no slot.
+     #[must_use]
+--- a/crates/sim-model-bench/src/board/fifo.rs
++++ b/crates/sim-model-bench/src/board/fifo.rs
+@@ -408,7 +408,7 @@
+         if end.is_ready() {
+             return Ok(end.read_ready(reg));
+         }
+-        Ok(self.0.read_timed(I, reg, view, access.instant().into()))
++        Ok(view.apart(|view| self.0.read_timed(I, reg, view, access.instant().into())))
+     }
+ 
+     /// While `READY`, only `CTRL` and `PERIOD` take a write, `PERIOD` with no effect on a line.
+@@ -427,7 +427,7 @@
+             }
+             return Ok(());
+         }
+-        self.0.write(I, (reg, value), view, access.instant().into());
++        view.apart(|view| self.0.write(I, (reg, value), view, access.instant().into()));
+         Ok(())
+     }
+ }
