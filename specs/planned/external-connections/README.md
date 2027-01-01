@@ -1,7 +1,7 @@
 # Milestone: external-connections
 
 Status: planning; the [concept](concept.md) agreed with the human (2026-12-30), the milestone review done and its
-findings settled below, the spike done ([report](spike-report.md)) and decided, features 1 and 3 to 7 done.
+findings settled below, the spike done ([report](spike-report.md)) and decided, features 1 and 3 to 8 done.
 
 ## Goal
 Models outside the MCU connect to its pins: a flash, a sensor, a display, a test partner. Every digital
@@ -33,7 +33,7 @@ Proposed; each design note may split or merge them.
 | 5 | [The bench protocol](link.md): a bench peripheral that shifts a word out and in by a clock and two data lines, with a GPIO as select, an external model that answers, and the decoder of both; the same exchange by GPIO writes, cut at every edge | 4 | done |
 | 6 | [The bench UART](uart.md) with its decoder, and `sigbench`'s kernel K3 `serial` | 4 | done |
 | 7 | [The keyboard](keys.md), an external model that replays a list of key changes, and K5's pin matrix; the mix with K3 and the new K5 | 4 | done |
-| 8 | `Waveform` and `Analog`, its conversion by the pad's thresholds, and the first model that reads or drives a voltage | 4 | open |
+| 8 | [A voltage on a net](analog.md): `Waveform` and `Analog`, its conversion by the pad's threshold, a source that drives a voltage, and an ADC that reads it | 4 | done |
 
 Features 6 and 7 add their models to the C model that QEMU and Renode run, too.
 
@@ -104,3 +104,9 @@ The human's, 2027-01-01, on the bench protocol:
 The human's, 2027-01-01, on the bench UART:
 - The mix `sigbench` takes K3 in with feature 7, when K5's pin matrix changes its shares too. Why: its numbers then
   change once.
+
+The human's, 2027-01-01, on a voltage on a net:
+- A write of the guest that changes 16 pins may cost 9 900 host instructions, in place of 9 200. Why: a net then carries
+  a voltage too, such a write is rare, and one pin stays within 1 200. It costs 9 834; the 9 800 agreed first came from
+  numbers of the bus access alone.
+- A pad has one threshold, not two. Why: with two, a level depends on the past, and so on the order of the connections.

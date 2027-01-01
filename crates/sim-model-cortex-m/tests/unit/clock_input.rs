@@ -14,7 +14,7 @@ use sim::memory::{
     Producer, Shape, Target, View,
 };
 use sim::signal::{Digital, Input, Level, Outputs, Word};
-use sim::time::{Clock, Freq, Instant};
+use sim::time::{Clock, CycleAt, Freq, Instant};
 use sim_arch_armv8m::{Fpu, Stop as Reason};
 use sim_engine::Translator;
 use sim_model_bench::memory::Ram;
@@ -592,6 +592,34 @@ fn a_clock_with_one_rise_in_the_range_leaves_the_core_at_the_run_s_end() {
         let until = Instant::from_ps(until);
         assert_eq!((core.run_until(until), core.cycles().get()), (until, 1));
     }
+}
+
+/// A core whose clock has one rise in all, at 1 000 ps, starts at it, as on any clock.
+#[test]
+fn a_clock_of_one_rise_starts_the_core_at_it() {
+    let once = Digital::pulse(clock(FAST, 1_000), CycleAt::ZERO);
+    let mut core = core_on::<Hosted>(once, &program());
+    let rise = Instant::from_ps(1_000);
+    assert_eq!(
+        (core.run_until(Instant::from_ps(0)), core.cycles().get()),
+        (rise, 0)
+    );
+}
+
+/// A core that waits on a level, and gets a clock of one rise, at 20 000 ps: its one instruction, the BKPT, halts it
+/// there.
+#[test]
+fn a_switch_to_a_clock_of_one_rise_takes_the_core_to_it() {
+    let mut core = core_on::<Hosted>(Digital::LOW, &[BKPT]);
+    core.run_until(Instant::from_ps(10_000));
+    let once = Digital::pulse(clock(FAST, 20_000), CycleAt::ZERO);
+    core.drive(|c| c.source.set(0, once));
+    core.run_until(Instant::from_ps(50_000));
+    let stop = core.stop().expect("the core halted at the BKPT");
+    assert_eq!(
+        (stop.reason, stop.at),
+        (Reason::Halted, Instant::from_ps(20_000))
+    );
 }
 
 /// The chip whose recorder's store of [`SWITCH`] has its model start 48 MHz `AFTER` ps later, the core's clock left as it

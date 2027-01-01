@@ -178,6 +178,7 @@ impl Reader {
     /// Past the clock's last period it is an instant that no edge follows. `None` where the walk tells the fall: no
     /// clock has the rises, the fall comes before the rise after the next one, or the rises lie so close that a rise
     /// and a fall may share an instant, an edge that `next_edge` leaves out.
+    // #[gamma::skip(fn_value.none, parameter.default_shadow, reason = "a shortcut left out: the walk gives the same fall")]
     fn last_rise(&self, left: u8) -> Option<Instant> {
         let Rises::Clock { clock, .. } = self.clock.rises() else {
             return None;
@@ -190,6 +191,7 @@ impl Reader {
             .edge(first)
             .zip(clock.edge(first + CycleCount::new(steps)));
         // An instant is rounded up by less than 1 ps, so a longer span than 2 ps per period is no shorter period's.
+        // #[gamma::skip(literal.int_increment, reason = "a shortcut left out: the walk gives the same fall")]
         let apart = rises.filter(|&(next, last)| (last - next).as_ps() > 2 * steps);
         apart.map(|rises| rises.1)
     }
@@ -255,6 +257,7 @@ impl Sender {
     pub fn wake(&mut self, view: &mut View<'_>, at: Instant) {
         if let Some(byte) = self.reader.advance(at, |t| self.answer.sample(t)) {
             let _ = view.store(DATA, Width::W32, byte.into());
+            // #[gamma::skip(expr.decrement, reason = "the word one byte lower: that byte is the top one of DATA, which the store before it made 0")]
             let _ = view.store(STATUS, Width::W32, 0);
         }
     }
@@ -472,6 +475,7 @@ impl Responder {
             _ => None,
         };
         let rise = rise.map(|edge| edge.0);
+        // #[gamma::skip(collection.reverse_array, reason = "the earliest of two in either order")]
         view.wake_at([self.reader.completes(), rise].into_iter().flatten().min());
     }
 
@@ -482,10 +486,14 @@ impl Responder {
             return now.into();
         };
         let first = clock.first_at_or_after(at + SimDuration::from_ps(1));
+        // #[gamma::skip(expr.decrement, reason = "either is past 8 bits")]
         let left = count.map_or(u64::MAX, |count| {
             u64::from(count.get()).saturating_sub(first.get())
         });
-        let bits = u8::try_from(left).unwrap_or(BITS).min(BITS - next);
+        // #[gamma::skip(expr.increment, reason = "the bits left of the word are 8 at most")]
+        let left = u8::try_from(left).unwrap_or(BITS);
+        let bits = left.min(BITS - next);
+        // #[gamma::skip(literal.int_increment, reason = "past the word, the signal has no bit to take it from")]
         let word = self.word.checked_shr(next.into()).unwrap_or(0);
         shifted(clock.renumbered(first), ONE, (word, bits), now)
     }

@@ -19,6 +19,7 @@ mod keyboard;
 mod link;
 mod models;
 mod path;
+mod voltage;
 
 use sim::Transfers;
 use sim::memory::{Bus, BusFault, Change, Chip, Width};

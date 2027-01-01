@@ -3,10 +3,11 @@
 
 use core::num::NonZeroU32;
 
-use sim::signal::{Digital, Level, Word};
+use sim::memory::View;
+use sim::signal::{Digital, Input, Level, Word};
 use sim::time::{Clock, Instant};
 
-use super::{Format, Receiver, Symbol};
+use super::{Format, Receiver, Symbol, Uart};
 use crate::cpu_only::CLOCK;
 
 /// The instant of the bench cycle `c`.
@@ -320,4 +321,18 @@ fn the_idle_line_is_taken_once() {
     receiver.advance(at(300));
     let taken = [411, 412, 412].map(|c| receiver.take_idle(at(c)));
     assert_eq!(taken, [false, true, false]);
+}
+
+/// A change of the receive line at the stop sample, 252, before the UART's own wake-up there, as host code may make one:
+/// the sample sees the 1 before it, and the reaction keeps the byte that it completes.
+#[test]
+fn a_change_at_the_stop_sample_keeps_the_byte() {
+    let mut uart = Uart {
+        receiver: receiver_of_a_frame(),
+        rx: Input::new(Digital::LOW),
+        ..Uart::default()
+    };
+    let mut slot = None;
+    uart.on_rx(&mut View::with_wake(&mut [], &mut slot), at(252));
+    assert_eq!((uart.bytes(), uart.received.pop()), (1, Some(0x55)));
 }

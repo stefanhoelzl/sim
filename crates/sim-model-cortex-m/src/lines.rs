@@ -125,6 +125,7 @@ impl Lines {
             *word |= bit;
         }
         // The earliest one moved on: a search over the lines that have one.
+        // #[gamma::skip(cond.always_true, logical.and_remove_left, logical.and_remove_right, logical.and_to_or, relational.gt_to_ge, reason = "a shortcut: the search finds the earliest wherever it runs")]
         if before == self.next && next > before {
             self.next = lines_of(self.ahead)
                 .fold(Instant::MAX, |next, n| next.min(self.edges[usize::from(n)]));
@@ -137,6 +138,7 @@ impl Lines {
     #[inline(never)]
     fn pass_all(&mut self, now: Instant) {
         for n in lines_of(self.ahead) {
+            // #[gamma::skip(cond.always_true, reason = "a shortcut: a later edge isn't noted, and the look ahead finds it again")]
             if self.edges[usize::from(n)] <= now {
                 let signal = self.inputs[usize::from(n)].value();
                 self.pass(n, &signal, now);
@@ -161,6 +163,7 @@ impl Lines {
     /// instant for none.
     #[inline]
     pub(crate) fn hand_over(&mut self, now: Instant, input: &mut dyn FnMut(u32, Moved)) -> Instant {
+        // #[gamma::skip(cond.always_true, reason = "a shortcut: with no edge due, the pass notes none")]
         if self.next <= now {
             self.pass_all(now);
         }
@@ -439,5 +442,66 @@ mod tests {
         lines.take(5, &change(10, Digital::HIGH, twice));
         lines.hand_over(Instant::from_ps(45), &mut |n, moved| seen.push((n, moved)));
         assert_eq!(seen, [(5, Moved::Rose), (5, Moved::Pulsed)]);
+    }
+
+    /// A high line that falls at 20 ps, rises at 30, and is changed to low at 30: the rise at the change's own instant is
+    /// noted, so the line has pulsed.
+    #[test]
+    fn a_rise_at_the_instant_of_a_change_to_low_is_noted() {
+        let one = NonZeroU32::MIN;
+        let dip = Digital::periodic(ticks(20), one, one, Some(one), Level::High);
+        let mut lines = Lines::new();
+        let change = |at, before, after| Change {
+            at: Instant::from_ps(at),
+            before,
+            after,
+        };
+        *lines.input(5) = Input::new(dip);
+        lines.take(5, &change(10, Digital::LOW, dip));
+        let mut seen = Vec::new();
+        lines.hand_over(Instant::from_ps(11), &mut |n, moved| seen.push((n, moved)));
+        *lines.input(5) = Input::new(Digital::LOW);
+        lines.take(5, &change(30, dip, Digital::LOW));
+        lines.hand_over(Instant::from_ps(50), &mut |n, moved| seen.push((n, moved)));
+        assert_eq!(seen, [(5, Moved::Rose), (5, Moved::Pulsed)]);
+    }
+
+    /// Pulses ahead on lines of one word, its first line among them, and on the first line of the next word, which no
+    /// change follows: each is handed over by its own number, and the earliest edge left is where the run ends. Past
+    /// its last edge a line has none, also at the last instant.
+    #[test]
+    fn each_line_s_edges_ahead_are_its_own() {
+        let mut lines = Lines::new();
+        for (n, start) in [(0, 20), (5, 40), (7, 20), (32, 20)] {
+            let pulse = Digital::pulse(ticks(start), CycleAt::ZERO);
+            *lines.input(n) = Input::new(pulse);
+            let (at, before) = (Instant::from_ps(10), Digital::LOW);
+            lines.take(
+                n,
+                &Change {
+                    at,
+                    before,
+                    after: pulse,
+                },
+            );
+        }
+        let mut seen = Vec::new();
+        for (now, next) in [(25, 30), (30, 40), (60, u64::MAX), (u64::MAX, u64::MAX)] {
+            let end = lines.hand_over(Instant::from_ps(now), &mut |n, moved| {
+                seen.push((now, n, moved));
+            });
+            assert_eq!(end, Instant::from_ps(next), "after {now}");
+        }
+        let (rose, fell) = (Moved::Rose, Moved::Fell);
+        let expected = [
+            (25, 0, rose),
+            (25, 7, rose),
+            (25, 32, rose),
+            (30, 0, fell),
+            (30, 7, fell),
+            (30, 32, fell),
+            (60, 5, Moved::Pulsed),
+        ];
+        assert_eq!(seen, expected);
     }
 }

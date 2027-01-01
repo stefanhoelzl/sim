@@ -626,6 +626,26 @@ fn an_endless_clock_costs_nothing_while_select_is_low_and_a_wake_up_per_word_els
     assert_eq!(edges[..4], first);
 }
 
+/// An endless clock, and select up before its first rise: the whole opening goes ahead on the clock, its last bit, high
+/// after a low one, at the eighth rise, 17 us.
+#[test]
+fn an_endless_clock_carries_a_whole_word_from_its_first_rise() {
+    let mut rig = Rig::<false>::new(0);
+    rig.drive(CLOCK, Digital::clock(mhz(START)), BIT);
+    rig.drive(SELECT, Digital::HIGH, SELECTED);
+    let edges = [
+        (SELECTED, High),
+        (11 * BIT, Low),
+        (12 * BIT, High),
+        (13 * BIT, Low),
+        (15 * BIT, High),
+        (16 * BIT, Low),
+        (17 * BIT, High),
+    ];
+    rig.0.wake(ps(17 * BIT));
+    assert_eq!(rig.line(ANSWER).edges()[..7], edges);
+}
+
 /// A line that changes bit by bit on a clock known ahead: each fall takes the level just before it, though the line
 /// changed again since. The peripheral takes the answer so, and the external model the data line.
 #[test]

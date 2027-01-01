@@ -504,6 +504,7 @@ impl Clock {
     /// number, that one, which has no instant. Below a period of 2 ps, a fall rounds up to its edge's own instant where
     /// `u` is half a period or more; each edge of a period of 1 ps falls at its instant, so `u` is 0.
     pub(crate) fn shown_rise(self, n: CycleAt) -> CycleAt {
+        // #[gamma::skip(logical.or_remove_right, reason = "with a period of 1 ps, no edge is short of its instant, so the count below is 0")]
         if self.whole > 1 || self.rem == 0 {
             return n;
         }

@@ -7,7 +7,7 @@
 //! one wave, one after the other, and one after the other backward: all six give the same.
 
 use sim::memory::Bus;
-use sim::signal::{Digital, Level, MicroVolts, Pad, PadOutput, Pull};
+use sim::signal::{Digital, Level, MicroVolts, Pad, PadOutput, Pull, Waveform};
 use sim::time::{Clock, Freq, Instant, SimDuration};
 use sim_model_bench::keyboard::KeyChange;
 use sim_test_support::allocations;
@@ -475,11 +475,11 @@ fn a_column_is_driven_high_or_released_and_a_weak_row_is_low() {
     bus.drive(|b| b.host.set(0, weak.drive(HIGH)));
     drive(&mut bus, 10 * US, &[(PLAY, HIGH)]);
     bus.wake(ps(12 * US));
-    assert_eq!(column(&bus), (LOW, BOARD));
+    assert_eq!(column(&bus), (Waveform::Digital(LOW), BOARD));
     drive(&mut bus, 12 * US, &[(0, HIGH)]);
-    assert_eq!(column(&bus), (HIGH, VDD));
+    assert_eq!(column(&bus), (Waveform::Digital(HIGH), VDD));
     bus.wake(ps(15 * US));
-    assert_eq!(column(&bus), (LOW, BOARD));
+    assert_eq!(column(&bus), (Waveform::Digital(LOW), BOARD));
 }
 
 // ---- against a reference that looks at every picosecond ----

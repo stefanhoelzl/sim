@@ -405,6 +405,7 @@ impl Uart {
     /// The slot: the end of the frame on the transmit line, or the receiver's next instant.
     fn schedule(&self, view: &mut View<'_>) {
         let end = self.end.map(BenchCycle::instant);
+        // #[gamma::skip(collection.reverse_array, reason = "the earliest of two in either order")]
         let next = [end, self.receiver.completes()];
         view.wake_at(next.into_iter().flatten().min());
     }
@@ -441,6 +442,7 @@ impl Uart {
         let Some(byte) = self.to_send.pop() else {
             return;
         };
+        // #[gamma::skip(logical.and_remove_left, reason = "without parity, bit 9 is the stop bit, which is 1 anyway")]
         let parity = u32::from(format.parity && byte.count_ones() % 2 == 1);
         let bits = byte << 1 | parity << 9 | 1 << (format.bits() - 1);
         let width = NonZeroU32::MIN.saturating_add(format.bit - 1);
@@ -472,8 +474,10 @@ impl Uart {
     /// The flags at `at`; the read clears the idle line's and the lost byte's.
     fn flags(&mut self, at: Instant) -> u32 {
         self.hear(at);
+        // #[gamma::skip(collection.reverse_array, reason = "a sum of flags, none of which reads what another one clears")]
         let flags = [
             (!self.to_send.is_full(), TXE),
+            // #[gamma::skip(logical.and_remove_left, reason = "a byte waits only while a frame is on the line, whose end is set")]
             (self.to_send.count == 0 && self.end.is_none(), TC),
             (self.receiver.take_idle(at), IDLE),
             (core::mem::take(&mut self.lost), OVR),

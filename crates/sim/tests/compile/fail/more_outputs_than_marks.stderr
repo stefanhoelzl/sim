@@ -23,7 +23,7 @@ note: erroneous constant encountered
   | |         }
   | |_________^
 
-note: the above error was encountered while instantiating `fn Outputs::<Digital, 65>::new`
+note: the above error was encountered while instantiating `fn Outputs::<sim::signal::Digital, 65>::new`
  --> tests/compile/fail/more_outputs_than_marks.rs:7:13
   |
 7 |     let _ = Outputs::<Digital, 65>::new([Digital::LOW; 65]);

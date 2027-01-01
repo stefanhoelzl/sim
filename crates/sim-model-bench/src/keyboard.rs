@@ -125,6 +125,7 @@ impl Keyboard {
             if row.level_from(at) == Level::High {
                 columns |= down;
             }
+            // #[gamma::skip(collection.reverse_array, reason = "the earliest of two in either order")]
             edge = [edge, row.next_edge(at).map(|edge| edge.0)]
                 .into_iter()
                 .flatten()
@@ -138,6 +139,7 @@ impl Keyboard {
             };
             self.outs.set(column, output);
         }
+        // #[gamma::skip(collection.reverse_array, reason = "the earliest of two in either order")]
         view.wake_at([change, edge].into_iter().flatten().min());
     }
 

@@ -15,7 +15,8 @@
 //! A consumer of a clock counts its rises with [`Edges`], and wakes at them through its slot in the chip's agenda.
 //!
 //! A pin of the chip and a pin of an external model meet at a [`Net`], each by a [`Pad`]: it turns a model's digital
-//! signal into what the pin does to the net, and what the net carries into a level.
+//! signal into what the pin does to the net, and what the net carries, a digital signal or a voltage ([`Waveform`]), into
+//! a level.
 //!
 //! A sample at an instant sees the level from just before it, as a flop samples the value from before its edge: a
 //! change at `t` is seen from `t + 1 ps` on, so that the order in which models run at one instant changes no result.
@@ -42,6 +43,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod analog;
 mod digital;
 mod pad;
 
@@ -50,6 +52,7 @@ use core::hash::{Hash, Hasher};
 use core::num::NonZeroU64;
 use core::ops::Not;
 
+pub use analog::{Analog, Waveform};
 pub use digital::{Digital, Rises, Word};
 pub use pad::{MicroVolts, Net, Pad, PadInput, PadOutput, Pull};
 
@@ -172,6 +175,7 @@ impl Marks<'_> {
 
     /// The marked lines of `mask` in word `word`, whose marks go.
     pub(crate) fn take(&mut self, word: usize, mask: u64) -> u64 {
+        // #[gamma::skip(literal.int_increment, reason = "the bus takes no word past the marks: a connection's line is one of the outputs")]
         self.0.get_mut(word).map_or(0, |marks| {
             let taken = *marks & mask;
             *marks ^= taken;
@@ -180,7 +184,9 @@ impl Marks<'_> {
     }
 
     /// Every mark goes.
+    // #[gamma::skip(fn_value.unit, reason = "a stale mark commits an input that didn't change, which delivers nothing")]
     pub(crate) fn clear(&mut self) {
+        // #[gamma::skip(stmt.delete_call, reason = "a stale mark commits an input that didn't change, which delivers nothing")]
         self.0.fill(0);
     }
 

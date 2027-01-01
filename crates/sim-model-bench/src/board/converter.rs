@@ -244,7 +244,9 @@ impl Converter {
     /// The reaction to `TIM0`'s update: in mode 1, a conversion at its instant.
     pub(crate) fn on_trigger(&mut self, view: &mut View<'_>, change: Change<Digital>) {
         let rose = change.edge() == Some(Level::High);
-        if rose && self.ctrl & EN != 0 && self.mode() == BY_TIM0 {
+        let starts = self.ctrl & EN != 0 && self.mode() == BY_TIM0;
+        // #[gamma::skip(logical.and_remove_left, reason = "the update line carries pulses alone, each set at its rise, so each change of it is a rise")]
+        if rose && starts {
             self.start(BenchCycle::of(change.at));
             self.schedule(view);
         }

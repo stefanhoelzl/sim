@@ -12,6 +12,7 @@ mod access_instants;
 mod agenda;
 mod alignment;
 mod allocations;
+mod analog;
 mod answers;
 mod apart;
 mod asleep;
