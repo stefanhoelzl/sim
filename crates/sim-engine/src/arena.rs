@@ -20,7 +20,7 @@
 //! cold code at that address, which the decoder corrected on every pass, in some runs for a whole benchmark's window
 //! (`specs/planned/memory-access/nop-exit.md` at `53b89502d`, the spike). The engine patches from Rust, after the run
 //! has left the generated code, and a run's entry holds the memory by `&mut`, so no code runs while it writes and the
-//! 5-byte write needs no atomicity; the write marks the memory written, and the next entry runs `CPUID` before the
+//! 5-byte write needs no atomicity; the write marks the memory written, and the next entry serializes before the
 //! changed code ([`crate::native::enter`]).
 //!
 //! # Invariants not enforced by types

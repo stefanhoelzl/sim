@@ -8,7 +8,7 @@
 //! that no address is writable and executable at once and writing code makes no system call. A port to another host
 //! adds one implementation of it: a write at an offset, the address the code runs at, and the changes made visible. Its
 //! limits:
-//! - `CPUID` traps in a virtual machine, at a microsecond or more for each entry after a write.
+//! - The `IRETQ` that serializes needs a thread without a user shadow stack, which Linux gives only on request.
 //! - A thread moved to another core during a run, on a host that returns by `ERETU` (FRED), meets no serializing
 //!   instruction: `ERETU` orders instructions as `SYSRET` does (Intel SDM 325462-093, vol. 3A §8.4.2.4, §8.5.2). Stale
 //!   code then needs the other core to have fetched the address before the write; the risk is accepted.
@@ -50,7 +50,6 @@ compile_error!(
 );
 
 use core::arch::asm;
-use core::arch::x86_64::__cpuid;
 use core::ffi::CStr;
 use core::marker::PhantomData;
 use core::mem::offset_of;
@@ -372,7 +371,7 @@ const NAME: &CStr = c"sim-arena";
 ///
 /// A write goes to an address other than the one the code runs at. Intel asks for a serializing instruction between
 /// such a write and the run of the changed code, since it checks prefetched instructions by linear address (Intel SDM
-/// 325462-093, vol. 3A §14.6 and vol. 3B §25.29.1; `CPUID` serializes, vol. 3A §11.3). AMD checks by physical address
+/// 325462-093, vol. 3A §14.6 and vol. 3B §25.29.1; [`serialize`]). AMD checks by physical address
 /// and needs none on the writing thread (24593 rev. 3.46 §7.6.1). [`enter`] runs it after a write, and at the first
 /// entry of a run, since the thread may have moved between runs, on every host.
 #[derive(Debug)]
@@ -482,7 +481,7 @@ impl CodeMemory {
     }
 
     /// Whether the memory was written, or a run started, since the generated code was last entered: the test seam of
-    /// the `CPUID`.
+    /// the serializing instruction.
     #[cfg(test)]
     pub(crate) const fn written(&self) -> bool {
         self.written
@@ -553,12 +552,37 @@ pub(crate) fn has_default_mxcsr() -> bool {
     word & !stubs::STICKY == stubs::MXCSR
 }
 
+/// Serializes the host's instruction stream by `IRETQ` to the next instruction, at the same privilege level (Intel SDM
+/// 325462-093, vol. 3A §11.3). Not `CPUID`, which serializes too but leaves a virtual machine to its hypervisor.
+fn serialize() {
+    // SAFETY: the five words pushed are the frame of `IRETQ`, SS, RSP, RFLAGS, CS, and RIP, each the thread's own but
+    // RIP, the block's end: it returns there with the stack pointer, the flags, and the segments it had. The pushes go
+    // below the stack pointer, where a block without `nostack` may write.
+    unsafe {
+        let () = asm!(
+            "mov {sp}, rsp",
+            "mov {word:e}, ss",
+            "push {word}",
+            "push {sp}",
+            "pushfq",
+            "mov {word:e}, cs",
+            "push {word}",
+            "lea {word}, [rip + 2f]",
+            "push {word}",
+            "iretq",
+            "2:",
+            sp = out(reg) _,
+            word = out(reg) _,
+        );
+    }
+}
+
 /// Runs the generated code at host address `code`, which `memory` holds, through the entry stub at `entry`, on `stack`
 /// with its context; first, after a write or at a run's first entry, makes what was written to `memory` visible to the
 /// instruction fetch.
 pub(crate) fn enter(memory: &mut CodeMemory, entry: *const u8, stack: &mut CodeStack, code: usize) {
     if core::mem::take(&mut memory.written) {
-        __cpuid(0);
+        serialize();
     }
     // SAFETY: `entry` is the entry stub or the holding stub that the engine assembled at the start of its arena, which
     // follows the System V ABI of this signature: it saves the callee-saved registers and returns through the exit stub
@@ -573,11 +597,11 @@ pub(crate) fn enter(memory: &mut CodeMemory, entry: *const u8, stack: &mut CodeS
     // code runs, since writes take the memory by `&mut`, which this call holds, but for one patch (`patched-exit`): an
     // access that changed translated code writes, on this thread, between its call and its return, `jmp` to the exit
     // the context names over the 5 bytes at the end of that exit's instruction, which the running code reaches only
-    // after the return, then runs `CPUID`; the exit leaves as any exit does, and the flush that follows drops the
-    // block. What was written before it runs after the serializing `CPUID` of the first entry since, on this core; a
-    // thread moved to another core during the run returns there by `IRET`, which serializes, or by `ERETU` on a host
-    // with FRED, the accepted exception (the module's limits); one moved between runs meets the `CPUID` of the next
-    // run's first entry. The context's pointers are the core's state and the bus with its tracking, two borrows the run
+    // after the return, then serializes; the exit leaves as any exit does, and the flush that follows drops the
+    // block. What was written before it runs after the serializing instruction of the first entry since, on this core;
+    // a thread moved to another core during the run returns there by `IRET`, which serializes, or by `ERETU` on a host
+    // with FRED, the accepted exception (the module's limits); one moved between runs meets that of the next run's
+    // first entry. The context's pointers are the core's state and the bus with its tracking, two borrows the run
     // holds mutably, which don't overlap and which it doesn't use before the return. The code calls the architecture's
     // functions of the state itself (`BlockOut::call_state`) and passes each the state's pointer as its `&mut
     // I::State`: `pointers` made it from the `&mut I::State` of the architecture's value, the function takes the same
@@ -1718,8 +1742,8 @@ unsafe extern "C" fn write_cold<I: Translate, C: Chip, const FORM: usize>(
 /// Patches `jmp exit` over the end of the instruction whose exit of a change of code, `exit`, the context names: the
 /// access's own, or, after a load that wrote none, an earlier access's (`patched-exit`). The end is the target of the
 /// `jmp` just before the exit, which the block writes there and never runs. The instruction completes its other
-/// transfers, reaches the jump, and leaves; the flush after the exit drops the block. Then `CPUID`, since the code is
-/// written at another address than it runs at (Intel SDM 325462-093, vol. 3A §11.3).
+/// transfers, reaches the jump, and leaves; the flush after the exit drops the block. Then it serializes, since the code
+/// is written at another address than it runs at (Intel SDM 325462-093, vol. 3A §11.3).
 ///
 /// Where the context names no exit, 0, no code follows the instruction, or the access is a load that wrote none and no
 /// exit was written since the last flush: the instruction may end in a branch, which the indirect table could lead into
@@ -1753,7 +1777,7 @@ fn patch_exit(context: &mut Context) {
         (end, core::slice::from_raw_parts_mut(at(end), arena::JUMP))
     };
     put(jump, end, arena::jump(end, exit).into_iter());
-    __cpuid(0);
+    serialize();
 }
 
 /// The host address of a helper, its provenance exposed: the generated code calls it with the context it is entered
