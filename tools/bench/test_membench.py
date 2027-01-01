@@ -371,11 +371,11 @@ class SigbenchTest(Work):
 
 class FpbenchTest(Work):
     """fpbench (specs/architecture/benchmarks.md): the hard-float kernels, a list of build.py, checked by
-    common.verdict against their lines of bench/firmware/fpbench/expected.txt, and benchmarks, last."""
+    common.verdict against their lines of bench/firmware/fpbench/expected.txt, and benchmarks, behind sigbench's."""
 
     KERNELS = ["filter", "control", "matrix", "switch"]
 
-    def test_the_list_is_derived_by_name_and_its_benchmarks_are_last(self):
+    def test_the_list_is_derived_by_name_and_its_benchmarks_follow_sigbench_s(self):
         """Guards: a kernel whose ELF is silently never built, so its lines are never checked, a kernel built from
         another kernel's entry points or file or with an empty window, or an fpbench ELF missing from the
         benchmarks of `./x bench`, or among them before sigbench's."""
@@ -387,8 +387,9 @@ class FpbenchTest(Work):
                 self.assertGreater(calls, 0)
                 self.assertGreater(scale, 0)
                 self.assertTrue((common.ROOT / f"bench/firmware/fpbench/{k}.c").exists())
-        self.assertEqual(common.BENCHMARKS[-len(build.FPBENCH):], list(build.FPBENCH))
-        self.assertEqual(common.BENCHMARKS[-len(build.FPBENCH) - 1], "sigbench")
+        at = common.BENCHMARKS.index("fpbench-filter")
+        self.assertEqual(common.BENCHMARKS[at:at + len(build.FPBENCH)], list(build.FPBENCH))
+        self.assertEqual(common.BENCHMARKS[at - 1], "sigbench")
 
     def test_each_name_reads_the_fpbench_file(self):
         """Guards: a kernel's lines read from another list's file, so that a name in the wrong file decides a run."""
