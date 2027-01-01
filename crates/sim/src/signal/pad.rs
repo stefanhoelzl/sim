@@ -2,7 +2,7 @@
 //! converts between them and a digital signal, and the net, the model of one external line.
 
 use super::sealed::{AnyNet, Sealed};
-use super::{Digital, Input, Level, Outputs, Value};
+use super::{Analog, Digital, Input, Level, Outputs, Value, Waveform};
 use crate::time::Instant;
 
 /// A voltage in microvolts.
@@ -19,6 +19,18 @@ impl MicroVolts {
         // `From` is no const function; 65 535 000 fits 32 bits.
         Self(mv as u32 * 1_000)
     }
+
+    /// `uv` microvolts.
+    #[must_use]
+    pub const fn from_uv(uv: u32) -> Self {
+        Self(uv)
+    }
+
+    /// The voltage in microvolts.
+    #[must_use]
+    pub const fn as_uv(self) -> u32 {
+        self.0
+    }
 }
 
 /// What a released pad, or the board, does to a net that no pad drives.
@@ -32,8 +44,8 @@ pub enum Pull {
     Down,
 }
 
-/// What a pad does to its net: it drives a signal, or releases the net with a pull; and the pad's supply. A [`Pad`]
-/// makes one.
+/// What a pad does to its net: it drives a signal or a voltage, or releases the net with a pull; and the pad's supply. A
+/// [`Pad`] makes one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PadOutput {
     supply: MicroVolts,
@@ -45,19 +57,19 @@ pub struct PadOutput {
 enum PadState {
     /// It releases its net, with a pull.
     Released(Pull),
-    /// It drives a signal.
-    Driven(Digital),
+    /// It drives a signal or a voltage.
+    Driven(Waveform),
 }
 
 impl Sealed for PadOutput {}
 
 impl Value for PadOutput {}
 
-/// What a net gives each of its pads: a signal, and the supply behind it. A [`Net`] makes one.
+/// What a net gives each of its pads: a signal or a voltage, and the supply behind it. A [`Net`] makes one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PadInput {
     supply: MicroVolts,
-    signal: Digital,
+    signal: Waveform,
     source: Source,
 }
 
@@ -82,7 +94,7 @@ impl PadInput {
     fn of(output: &PadOutput, source: Source) -> Option<Self> {
         let signal = match output.state {
             PadState::Driven(signal) => signal,
-            PadState::Released(pull) => Self::level_of(pull)?,
+            PadState::Released(pull) => Waveform::Digital(Self::level_of(pull)?),
         };
         Some(Self {
             supply: output.supply,
@@ -100,11 +112,14 @@ impl PadInput {
         }
     }
 
-    /// The input released at `at`: its level from there on, and its supply.
+    /// The input released at `at`: its level or its voltage from there on, and its supply.
     fn released(&self, at: Instant, source: Source) -> Self {
         Self {
             supply: self.supply,
-            signal: self.signal.level_from(at).into(),
+            signal: match &self.signal {
+                Waveform::Digital(signal) => Waveform::Digital(signal.level_from(at).into()),
+                Waveform::Analog(voltage) => Waveform::Analog(Analog::hold(voltage.at(at))),
+            },
             source,
         }
     }
@@ -113,14 +128,17 @@ impl PadInput {
 /// The net of `N` pads: a model with a name, which a board names and connects by a [`NetOf`](crate::memory::NetOf).
 ///
 /// It carries what the first of its pads that drives gives it; where none drives, the first that pulls, else the
-/// board's pull; where nothing pulls, it keeps the level and the supply it had. Its supply is that of the pad, or of
-/// the board's pull, that decides. Where several pads drive, the first of them decides, and nothing reports it.
+/// board's pull; where nothing pulls, it keeps the level or the voltage it had, and the supply. Its supply is that of the
+/// pad, or of the board's pull, that decides. Where several pads drive, the first of them decides, and nothing reports
+/// it.
 ///
 /// ```
 /// use sim::memory::{
 ///     Board, Bus, Chip, Connection, Consumer, LineOf, Model, ModelId, NetOf, OnChip, PadOf, Producer, Target,
 /// };
-/// use sim::signal::{Digital, Input, Level, MicroVolts, Net, Outputs, Pad, PadInput, PadOutput, Pull};
+/// use sim::signal::{
+///     Digital, Input, Level, MicroVolts, Net, Outputs, Pad, PadInput, PadOutput, Pull, Waveform,
+/// };
 /// use sim::time::Instant;
 ///
 /// /// The chip: a pin with a pull-up, which reads its net.
@@ -204,7 +222,8 @@ impl PadInput {
 /// bus.drive(|b| b.button.set(0, pad.drive(Digital::LOW)));
 /// let pin = &bus.state().mcu.pin;
 /// assert_eq!((pin.edge(), pin.sample(ps(1_000))), (Some(Level::Low), Level::High));
-/// assert_eq!((pin.sample(ps(1_001)), bus.state().line.signal()), (Level::Low, Digital::LOW));
+/// assert_eq!(pin.sample(ps(1_001)), Level::Low);
+/// assert_eq!(bus.state().line.signal(), Waveform::Digital(Digital::LOW));
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Net<const N: usize> {
@@ -224,8 +243,8 @@ impl<const N: usize> Net<N> {
     /// A net with a pull of the board's, on `supply`.
     #[must_use]
     pub const fn pulled(pull: Pull, supply: MicroVolts) -> Self {
-        let (signal, from) = match PadInput::level_of(pull) {
-            Some(signal) => (signal, supply),
+        let (level, from) = match PadInput::level_of(pull) {
+            Some(level) => (level, supply),
             None => (Digital::LOW, MicroVolts::ZERO),
         };
         Self {
@@ -235,7 +254,7 @@ impl<const N: usize> Net<N> {
             }); N],
             line: Outputs::new([PadInput {
                 supply: from,
-                signal,
+                signal: Waveform::Digital(level),
                 source: Source::Net,
             }]),
             pull: PadOutput {
@@ -245,9 +264,9 @@ impl<const N: usize> Net<N> {
         }
     }
 
-    /// The signal it carries, for host code.
+    /// The signal or the voltage it carries, for host code.
     #[must_use]
-    pub const fn signal(&self) -> Digital {
+    pub const fn signal(&self) -> Waveform {
         self.line.values()[0].signal
     }
 
@@ -308,9 +327,10 @@ impl<const N: usize> AnyNet for Net<N> {
 /// A pad: the converter between a model's digital signals and a net, the same at both ends.
 ///
 /// A model holds one per pin, in its state, and connects its [`input`](Pad::input) to the net. What it does to the net
-/// is a [`PadOutput`], [`Pad::drive`]'s or [`Pad::release`]'s, in the model's outputs. A high of the net reads as high
-/// where the supply behind it is above the pad's threshold, else as low; each question compares them anew. A pad with
-/// no net reads its own output, which the model gives it by [`Pad::reads_own`].
+/// is a [`PadOutput`], [`Pad::drive`]'s, [`Pad::drive_voltage`]'s, or [`Pad::release`]'s, in the model's outputs. A high
+/// of the net reads as high where the supply behind it is above the pad's threshold, else as low; a voltage reads as
+/// high where it is above the threshold itself, whatever its supply. Each question compares them anew. A pad with no net
+/// reads its own output, which the model gives it by [`Pad::reads_own`].
 ///
 /// ```
 /// use sim::signal::{Digital, Level, MicroVolts, Pad, Pull};
@@ -339,7 +359,7 @@ impl Pad {
         Self {
             net: Input::new(PadInput {
                 supply: MicroVolts::ZERO,
-                signal: Digital::LOW,
+                signal: Waveform::Digital(Digital::LOW),
                 source: Source::Start,
             }),
             supply,
@@ -353,7 +373,18 @@ impl Pad {
     pub const fn drive(&self, signal: Digital) -> PadOutput {
         PadOutput {
             supply: self.supply,
-            state: PadState::Driven(signal),
+            state: PadState::Driven(Waveform::Digital(signal)),
+        }
+    }
+
+    /// The output that drives a voltage; [`drive`](Pad::drive) stays the one for a digital signal. The pad's supply
+    /// doesn't limit it.
+    #[must_use]
+    #[inline]
+    pub const fn drive_voltage(&self, voltage: Analog) -> PadOutput {
+        PadOutput {
+            supply: self.supply,
+            state: PadState::Driven(Waveform::Analog(voltage)),
         }
     }
 
@@ -394,12 +425,44 @@ impl Pad {
     #[must_use]
     #[inline]
     pub fn sample(&self, t: Instant) -> Level {
-        let input = if t > self.net.last_ref().at {
+        self.read(self.before(t), |signal| signal.level_before(t))
+    }
+
+    /// The voltage that a sample at `t` sees, the one 1 ps before `t`; at instant 0, the one before every change at it.
+    ///
+    /// A digital signal is at its supply where it is high, and at 0 V where it is low. So [`Pad::sample`] is high exactly
+    /// where this voltage is above the threshold.
+    ///
+    /// ```
+    /// use sim::signal::{Digital, MicroVolts, Pad};
+    /// use sim::time::Instant;
+    ///
+    /// let ps = Instant::from_ps;
+    /// let mut pin = Pad::new(MicroVolts::from_mv(1_800), MicroVolts::from_mv(900));
+    /// pin.reads_own(&pin.drive(Digital::HIGH), ps(1_000));
+    /// assert_eq!(pin.voltage(ps(1_000)), MicroVolts::ZERO);
+    /// assert_eq!(pin.voltage(ps(1_001)), MicroVolts::from_mv(1_800));
+    /// ```
+    #[must_use]
+    pub fn voltage(&self, t: Instant) -> MicroVolts {
+        let input = self.before(t);
+        match &input.signal {
+            Waveform::Digital(signal) => match signal.level_before(t) {
+                Level::High => input.supply,
+                Level::Low => MicroVolts::ZERO,
+            },
+            Waveform::Analog(voltage) => voltage.before(t),
+        }
+    }
+
+    /// The input that answers for the picosecond before `t`.
+    #[inline]
+    fn before(&self, t: Instant) -> &PadInput {
+        if t > self.net.last_ref().at {
             self.net.signal()
         } else {
             self.net.earlier()
-        };
-        self.read(input, |signal| signal.level_before(t))
+        }
     }
 
     /// Whether every sample from `t` on sees the level that a sample at `t` does, until the input changes again.
@@ -438,37 +501,41 @@ impl Pad {
     #[inline]
     pub fn signal(&self) -> Digital {
         let input = self.net.signal();
-        if self.strong(input) {
-            input.signal
-        } else {
-            Digital::LOW
+        match &input.signal {
+            Waveform::Digital(signal) if self.strong(input) => *signal,
+            Waveform::Digital(_) => Digital::LOW,
+            Waveform::Analog(voltage) => voltage.above(self.threshold),
         }
     }
 
-    /// Whether a high of `input` reads as high.
+    /// Whether a high of `input`, a digital one, reads as high.
     #[inline]
     fn strong(&self, input: &PadInput) -> bool {
         input.supply > self.threshold
     }
 
-    /// The level that `of` gives of the signal of `input`, low where its supply is too weak.
+    /// The level that `of` gives of the signal that `input` reads as: low where a digital one's supply is too weak.
     #[inline]
     fn read(&self, input: &PadInput, of: impl Fn(&Digital) -> Level) -> Level {
-        if self.strong(input) {
-            of(&input.signal)
-        } else {
-            Level::Low
+        match &input.signal {
+            Waveform::Digital(signal) if self.strong(input) => of(signal),
+            Waveform::Digital(_) => Level::Low,
+            Waveform::Analog(voltage) => of(&voltage.above(self.threshold)),
         }
     }
 
     /// Whether `input` reads as `level` from `t` on, up to `end` or for good.
     #[inline]
     fn keeps(&self, input: &PadInput, level: Level, t: Instant, end: Option<Instant>) -> bool {
-        if !self.strong(input) {
-            return level == Level::Low;
+        let keeps = |signal: &Digital| {
+            let edge = signal.next_edge(t);
+            signal.level_from(t) == level
+                && edge.is_none_or(|(edge, _)| end.is_some_and(|end| edge >= end))
+        };
+        match &input.signal {
+            Waveform::Digital(signal) if self.strong(input) => keeps(signal),
+            Waveform::Digital(_) => level == Level::Low,
+            Waveform::Analog(voltage) => keeps(&voltage.above(self.threshold)),
         }
-        let edge = input.signal.next_edge(t);
-        input.signal.level_from(t) == level
-            && edge.is_none_or(|(edge, _)| end.is_some_and(|end| edge >= end))
     }
 }

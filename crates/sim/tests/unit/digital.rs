@@ -345,6 +345,31 @@ fn edges_count_the_listed_rises_of_words() {
     check_counts(&words());
 }
 
+/// The most rises of a word: 64 bits of 0 and 1 in turn, the lowest 1, a bit per ps from 40 ps on, and a high after the
+/// last bit, which is 0. Rise `m`, from 1 on, is at 38 + 2 `m` ps, the 33rd and last at 104 ps, the word's end.
+#[test]
+fn a_word_of_the_most_rises_counts_each_and_the_one_at_its_end() {
+    let word = Word::new(0x5555_5555_5555_5555, 64).expect("64 bits");
+    let signal = Digital::bits(
+        clock(1_000_000_000_000, 40),
+        n(1),
+        word,
+        Level::Low,
+        Level::High,
+    );
+    let edges = Edges::new(signal, ps(0));
+    for m in 1..=33 {
+        assert_eq!(edges.at(m), Some(ps(38 + 2 * m)), "rise {m}");
+        assert_eq!(
+            (edges.count(ps(37 + 2 * m)), edges.count(ps(38 + 2 * m))),
+            (m - 1, m)
+        );
+    }
+    assert_eq!((edges.at(34), edges.at(35)), (None, None));
+    // Long past the word's end.
+    assert_eq!(edges.count(ps(1_000_000)), 33);
+}
+
 /// A change between two signals at instants on and off their ticks: `Edges` goes on with the rises of the one after it
 /// that lie after its instant, and a jump of the level at the change is none; `Change::edge` is that jump, from the
 /// level the signal before has from the instant on.
@@ -417,6 +442,20 @@ fn an_edge_at_the_change_s_instant_is_the_old_signal_s_for_a_count() {
         edges.change(change);
         assert_eq!((change.edge(), edges.count(ps(300))), (edge, count));
     }
+}
+
+/// A clock of 450 GHz, a period of 2 2/9 ps: a fall lies at least 1 ps after its rise, so each of them shows, also
+/// where the rise is rounded up by more than half a period's fraction.
+#[test]
+fn a_clock_of_a_period_little_above_2_ps_shows_every_edge() {
+    let hz = 450_000_000_000;
+    check_levels(&[Listed::of(
+        "clock of 450 GHz".into(),
+        Digital::clock(clock(hz, 0)),
+        Level::Low,
+        |k| tick(hz, 0, k, 2),
+        |k| Some(Level::from(k % 2 == 0)),
+    )]);
 }
 
 /// A clock of 1 THz less 1 Hz, a period of 1 + 1/D ps with D = 10^12 - 1: its edge n is at n + n/D ps, and its fall half

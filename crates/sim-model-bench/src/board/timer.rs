@@ -484,6 +484,7 @@ impl Timer {
     /// wake-up at the instant, after the wave's edges, so that an edge of the same wave captures the run before it
     /// (specs/architecture/bench-board.md, "Two changes in one wave").
     pub(crate) fn on_trigger(&mut self, view: &mut View<'_>, change: Change<Digital>) {
+        // #[gamma::skip(logical.or_remove_left, reason = "the update line carries pulses alone, each set at its rise, so each change of it is a rise")]
         if change.edge() != Some(Level::High) || self.ctrl & (EN | TRGEN) != EN | TRGEN {
             return;
         }
@@ -499,7 +500,9 @@ impl Timer {
 
     /// The reaction to an edge of `TIMn-1`'s output: counting with `CAPSEL` 2, a capture of `CNT` at its instant.
     pub(crate) fn on_edge(&mut self, change: Change<Digital>) {
-        if change.edge().is_some() && self.running && self.capsel() == 2 {
+        let captures = self.running && self.capsel() == 2;
+        // #[gamma::skip(logical.and_remove_left, reason = "the output line carries levels alone, so each change of it is an edge")]
+        if change.edge().is_some() && captures {
             self.capture(self.cnt(BenchCycle::of(change.at).instant()));
         }
     }

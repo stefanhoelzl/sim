@@ -104,6 +104,7 @@ impl Gpio {
         let mut pad = Pad::new(supply, threshold);
         let released = pad.release(Pull::None);
         // A pin with no net reads what it does itself, from reset on.
+        // #[gamma::skip(stmt.delete_call, literal.int_increment, reason = "a pad released with no pull is low at every instant, as a new pad is")]
         pad.reads_own(&released, Instant::from_ps(0));
         let port = PortState {
             mode: 0,
@@ -111,7 +112,9 @@ impl Gpio {
             mux: 0,
             odr: 0,
             driven: 0,
+            // #[gamma::skip(literal.int_increment, reason = "every pin is marked, so its level is sampled before it is read")]
             levels: 0,
+            // #[gamma::skip(literal.int_decrement, literal.int_to_one, literal.int_to_zero, reason = "a pin that no change marked yet reads low, as the levels say")]
             open: 0xFFFF,
         };
         Self {
@@ -159,6 +162,7 @@ impl Gpio {
     pub fn on_pin(&mut self, pin: usize) {
         self.ports[pin / 16].open |= 1 << (pin % 16);
         for signal in LEAVING..SIGNALS {
+            // #[gamma::skip(cond.always_true, reason = "a signal that the pin doesn't route takes the value that it has")]
             if self.routes[signal] >> pin & 1 == 1 {
                 self.enter(signal);
             }
@@ -227,6 +231,7 @@ impl Gpio {
     /// bits change takes its new function and output.
     fn configure(&mut self, port: usize, offset: u32, value: u32, at: Instant) {
         let changed = *self.ports[port].register(offset) ^ value;
+        // #[gamma::skip(bitwise.and_to_or, reason = "a pin whose bits stay takes the function and the output that it has")]
         let pins = bits((changed | changed >> 1) & 0x5555_5555).map(|bit| 16 * port + bit / 2);
         // The pins leave their routes by the old bits, and take their new ones by the new bits.
         for pin in pins.clone() {
@@ -270,6 +275,7 @@ impl Gpio {
     /// The input data of port `port` at `t`.
     #[inline]
     fn levels(&mut self, port: usize, t: impl Into<Instant>) -> u32 {
+        // #[gamma::skip(cond.always_true, reason = "a shortcut: with no pin marked, nothing is sampled")]
         if self.ports[port].open != 0 {
             self.sample(port, t.into());
         }
@@ -284,6 +290,7 @@ impl Gpio {
             let pad = &self.pads[16 * port + k];
             let high = u32::from(pad.sample(t) == Level::High);
             state.levels = state.levels & !(1 << k) | high << k;
+            // #[gamma::skip(stmt.delete_assign, shift.shl_to_shr, reason = "a pin that stays marked is sampled again, to its level")]
             state.open &= !(u32::from(pad.holds(t)) << k);
         }
     }

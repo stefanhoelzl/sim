@@ -1,0 +1,275 @@
+diff --git a/crates/sim/src/signal.rs b/crates/sim/src/signal.rs
+index 366e4dae5..00d5ba7b9 100644
+--- a/crates/sim/src/signal.rs
++++ b/crates/sim/src/signal.rs
+@@ -42,6 +42,7 @@
+ //! # Ok::<(), Box<dyn std::error::Error>>(())
+ //! ```
+ 
++mod analog;
+ mod digital;
+ mod pad;
+ 
+@@ -51,6 +52,7 @@ use core::ops::Not;
+ 
+ use core::num::NonZeroU64;
+ 
++pub use analog::{Analog, Waveform};
+ pub use digital::{Digital, Rises, Word};
+ pub use pad::{MicroVolts, Net, Pad, PadInput, PadOutput, Pull};
+ 
+diff --git a/crates/sim/src/signal/analog.rs b/crates/sim/src/signal/analog.rs
+new file mode 100644
+index 000000000..d29901466
+--- /dev/null
++++ b/crates/sim/src/signal/analog.rs
+@@ -0,0 +1,85 @@
++//! PROTOTYPE: a voltage over time.
++use core::num::NonZeroU32;
++use super::{Digital, Level, MicroVolts, Word};
++use crate::time::{Clock, Freq, Instant, SimDuration};
++
++/// A voltage over time: constant, or linear from one to another and constant after.
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
++pub struct Analog { from: MicroVolts, to: MicroVolts, start: Instant, end: Instant }
++
++impl Analog {
++    /// Constant.
++    #[must_use]
++    pub const fn hold(v: MicroVolts) -> Self {
++        Self { from: v, to: v, start: Instant::from_ps(0), end: Instant::from_ps(0) }
++    }
++    /// Linear.
++    #[must_use]
++    pub const fn ramp(from: MicroVolts, to: MicroVolts, start: Instant, length: SimDuration) -> Self {
++        Self { from, to, start, end: Instant::from_ps(start.as_ps().saturating_add(length.as_ps())) }
++    }
++    /// The voltage at `t`.
++    #[must_use]
++    pub fn at(&self, t: Instant) -> MicroVolts {
++        if t < self.start { return self.from; }
++        if t >= self.end { return self.to; }
++        let (a, b) = (self.from.0, self.to.0);
++        let x = u128::from(t.as_ps() - self.start.as_ps());
++        let d = u128::from(self.end.as_ps() - self.start.as_ps());
++        let moved = (u128::from(a.abs_diff(b)) * x / d) as u32;
++        MicroVolts(if b > a { a + moved } else { a - moved })
++    }
++    /// High where above `threshold`: a signal of one edge at most.
++    #[must_use]
++    #[cold]
++    #[inline(never)]
++    pub fn above(&self, threshold: MicroVolts) -> Digital {
++        let (before, after) = (self.from > threshold, self.to > threshold);
++        if before == after { return Level::from(after).into(); }
++        let (a, b) = (self.from.0, self.to.0);
++        let need = u128::from(if after { threshold.0 + 1 - a } else { a - threshold.0 });
++        let d = u128::from(self.end.as_ps() - self.start.as_ps());
++        let x = (need * d).div_ceil(u128::from(a.abs_diff(b))) as u64;
++        const THZ: Freq = match Freq::from_hz(1_000_000_000_000) { Ok(f) => f, Err(_) => panic!() };
++        let word = Word::new(u64::from(after), 1).unwrap();
++        Digital::bits(Clock::new(THZ, Instant::from_ps(self.start.as_ps() + x)), NonZeroU32::MIN, word, Level::from(before), Level::from(after))
++    }
++}
++
++/// What a net carries.
++#[derive(Clone, Copy, Debug, Eq, Hash)]
++pub enum Waveform { /// Digital.
++ Digital(Digital), /// Analog.
++ Analog(Analog) }
++
++impl PartialEq for Waveform {
++    #[inline]
++    fn eq(&self, other: &Self) -> bool {
++        if let (Self::Digital(a), Self::Digital(b)) = (self, other) { return a == b; }
++        self.voltage_eq(other)
++    }
++}
++impl Waveform {
++    #[cold]
++    #[inline(never)]
++    fn voltage_eq(&self, other: &Self) -> bool {
++        matches!((self, other), (Self::Analog(a), Self::Analog(b)) if a == b)
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn above_is_the_voltage_against_the_threshold_at_every_instant() {
++        let mut edges = 0;
++        for a in 0..12u32 { for b in 0..12 { for th in 0..12 { for len in 0..15u64 {
++            let v = Analog::ramp(MicroVolts(a), MicroVolts(b), Instant::from_ps(7), SimDuration::from_ps(len));
++            let d = v.above(MicroVolts(th));
++            for t in 0..30 { let t = Instant::from_ps(t);
++                assert_eq!(d.level_from(t) == Level::High, v.at(t) > MicroVolts(th), "{a} {b} {th} {len} {t:?}"); 
++                edges += usize::from(d.next_edge(t).is_some()); }
++        }}}}
++        assert!(edges > 1000);
++    }
++}
+diff --git a/crates/sim/src/signal/pad.rs b/crates/sim/src/signal/pad.rs
+index 88baef25c..13e5aa4e1 100644
+--- a/crates/sim/src/signal/pad.rs
++++ b/crates/sim/src/signal/pad.rs
+@@ -2,12 +2,12 @@
+ //! converts between them and a digital signal, and the net, the model of one external line.
+ 
+ use super::sealed::{AnyNet, Sealed};
+-use super::{Digital, Input, Level, Outputs, Value};
++use super::{Analog, Digital, Input, Level, Outputs, Value, Waveform};
+ use crate::time::Instant;
+ 
+ /// A voltage in microvolts.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+-pub struct MicroVolts(u32);
++pub struct MicroVolts(pub(super) u32);
+ 
+ impl MicroVolts {
+     /// 0 V.
+@@ -46,7 +46,7 @@ enum PadState {
+     /// It releases its net, with a pull.
+     Released(Pull),
+     /// It drives a signal.
+-    Driven(Digital),
++    Driven(Waveform),
+ }
+ 
+ impl Sealed for PadOutput {}
+@@ -57,7 +57,7 @@ impl Value for PadOutput {}
+ #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+ pub struct PadInput {
+     supply: MicroVolts,
+-    signal: Digital,
++    signal: Waveform,
+     source: Source,
+ }
+ 
+@@ -82,7 +82,7 @@ impl PadInput {
+     fn of(output: &PadOutput, source: Source) -> Option<Self> {
+         let signal = match output.state {
+             PadState::Driven(signal) => signal,
+-            PadState::Released(pull) => Self::level_of(pull)?,
++            PadState::Released(pull) => Waveform::Digital(Self::level_of(pull)?),
+         };
+         Some(Self {
+             supply: output.supply,
+@@ -104,7 +104,10 @@ impl PadInput {
+     fn released(&self, at: Instant, source: Source) -> Self {
+         Self {
+             supply: self.supply,
+-            signal: self.signal.level_from(at).into(),
++            signal: match &self.signal {
++                Waveform::Digital(d) => Waveform::Digital(d.level_from(at).into()),
++                Waveform::Analog(a) => Waveform::Analog(Analog::hold(a.at(at))),
++            },
+             source,
+         }
+     }
+@@ -235,7 +238,7 @@ impl<const N: usize> Net<N> {
+             }); N],
+             line: Outputs::new([PadInput {
+                 supply: from,
+-                signal,
++                signal: Waveform::Digital(signal),
+                 source: Source::Net,
+             }]),
+             pull: PadOutput {
+@@ -248,7 +251,7 @@ impl<const N: usize> Net<N> {
+     /// The signal it carries, for host code.
+     #[must_use]
+     pub const fn signal(&self) -> Digital {
+-        self.line.values()[0].signal
++        match self.line.values()[0].signal { Waveform::Digital(d) => d, Waveform::Analog(_) => Digital::LOW }
+     }
+ 
+     /// The supply behind its signal: 0 V where nothing drove or pulled it yet.
+@@ -339,7 +342,7 @@ impl Pad {
+         Self {
+             net: Input::new(PadInput {
+                 supply: MicroVolts::ZERO,
+-                signal: Digital::LOW,
++                signal: Waveform::Digital(Digital::LOW),
+                 source: Source::Start,
+             }),
+             supply,
+@@ -353,10 +356,16 @@ impl Pad {
+     pub const fn drive(&self, signal: Digital) -> PadOutput {
+         PadOutput {
+             supply: self.supply,
+-            state: PadState::Driven(signal),
++            state: PadState::Driven(Waveform::Digital(signal)),
+         }
+     }
+ 
++    /// Analog.
++    #[must_use]
++    pub const fn drive_voltage(&self, voltage: Analog) -> PadOutput {
++        PadOutput { supply: self.supply, state: PadState::Driven(Waveform::Analog(voltage)) }
++    }
++
+     /// The output that releases the net, with `pull`.
+     #[must_use]
+     #[inline]
+@@ -438,10 +447,10 @@ impl Pad {
+     #[inline]
+     pub fn signal(&self) -> Digital {
+         let input = self.net.signal();
+-        if self.strong(input) {
+-            input.signal
+-        } else {
+-            Digital::LOW
++        match &input.signal {
++            Waveform::Digital(signal) if self.strong(input) => *signal,
++            Waveform::Digital(_) => Digital::LOW,
++            Waveform::Analog(voltage) => voltage.above(self.threshold),
+         }
+     }
+ 
+@@ -451,24 +460,34 @@ impl Pad {
+         input.supply > self.threshold
+     }
+ 
+-    /// The level that `of` gives of the signal of `input`, low where its supply is too weak.
+     #[inline]
+     fn read(&self, input: &PadInput, of: impl Fn(&Digital) -> Level) -> Level {
+-        if self.strong(input) {
+-            of(&input.signal)
+-        } else {
+-            Level::Low
++        match &input.signal {
++            Waveform::Digital(signal) if self.strong(input) => of(signal),
++            Waveform::Digital(_) => Level::Low,
++            Waveform::Analog(voltage) => self.cold(voltage, of),
+         }
+     }
+ 
+-    /// Whether `input` reads as `level` from `t` on, up to `end` or for good.
++    #[cold]
++    #[inline(never)]
++    fn cold(&self, voltage: &Analog, of: impl Fn(&Digital) -> Level) -> Level {
++        of(&voltage.above(self.threshold))
++    }
++
+     #[inline]
+     fn keeps(&self, input: &PadInput, level: Level, t: Instant, end: Option<Instant>) -> bool {
+-        if !self.strong(input) {
+-            return level == Level::Low;
++        let of = |signal: &Digital| {
++            let edge = signal.next_edge(t);
++            signal.level_from(t) == level
++                && edge.is_none_or(|(edge, _)| end.is_some_and(|end| edge >= end))
++        };
++        match &input.signal {
++            Waveform::Digital(signal) if self.strong(input) => of(signal),
++            Waveform::Digital(_) => level == Level::Low,
++            Waveform::Analog(voltage) => of(&voltage.above(self.threshold)),
+         }
+-        let edge = input.signal.next_edge(t);
+-        input.signal.level_from(t) == level
+-            && edge.is_none_or(|(edge, _)| end.is_some_and(|end| edge >= end))
+     }
+ }
++
++const _: () = assert!(size_of::<Waveform>() == 64 && size_of::<PadOutput>() == 72);

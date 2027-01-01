@@ -10,8 +10,9 @@
 //!
 //! One of them is port A of [`gpio`], two ports of pins with pads. Two nets join four of its pins, and a [`keyboard`],
 //! an external model that replays a list of key changes, is on 11 more: the bench machine is a board. The models of
-//! [`link`], a peripheral and an external model that exchange words by a bench protocol, are on no bench machine: the
-//! tests and the measurements of pads and nets run them on boards of their own, with a GPIO each.
+//! [`link`], a peripheral and an external model that exchange words by a bench protocol, and those of
+//! [`voltage`], an external source of a voltage and an ADC, are on no bench machine: the tests and the measurements of
+//! pads and nets run them on boards of their own, with a GPIO each.
 
 #![forbid(unsafe_code)]
 
@@ -26,6 +27,7 @@ pub mod keyboard;
 pub mod link;
 mod machine;
 pub mod memory;
+pub mod voltage;
 
 pub use board::{BoardEvents, DmaEvents};
 pub use machine::{BenchChip, BenchMachine};

@@ -16,7 +16,7 @@ use sim::memory::{
 };
 use sim::signal::{
     Change, Digital, Input, Level, MicroVolts, Net, Outputs, Pad, PadInput, PadOutput, PinOutputs,
-    Pull,
+    Pull, Waveform,
 };
 use sim::time::{Instant, SimDuration};
 use sim_arch_armv8m::Fpu;
@@ -435,8 +435,8 @@ fn host_code_drives_a_net_and_reads_it() {
     let now = core.run_until(at(100));
     core.drive(Toy::press);
     let state = core.bus().state();
-    let level = |net: usize| state.nets[net].signal().level_from(now);
-    assert_eq!((level(0), level(1)), (Level::Low, Level::High));
+    let carried = [Digital::LOW, Digital::HIGH].map(Waveform::Digital);
+    assert_eq!([0, 1].map(|net: usize| state.nets[net].signal()), carried);
     assert_eq!(last_at(state.mcu.gpio.pins[1]), now);
     core.run_until(at(200));
     assert_eq!(core.bus().state().mcu.gpio.changes, [0, 1]);

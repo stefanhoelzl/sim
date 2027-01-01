@@ -127,6 +127,7 @@ impl ClockBlock {
     /// (`bench_board_clock_switch`). The bus clock counts the old source's ticks up to the switch and the new one's
     /// after it, which each timer on it takes as a change of its clock.
     pub(crate) fn on_switch(&mut self, change: Change<Digital>) {
+        // #[gamma::skip(logical.or_remove_left, reason = "the update line carries pulses alone, each set at its rise, so each change of it is a rise")]
         if change.edge() != Some(Level::High) || !self.pending {
             return;
         }
@@ -146,10 +147,9 @@ impl ClockBlock {
     /// "Two changes in one wave").
     pub(crate) fn on_bus_update(&mut self, change: Change<Digital>) {
         let t = BenchCycle::of(change.at);
-        if change.edge() == Some(Level::High)
-            && self.sr & SWF != 0
-            && self.switched.is_some_and(|at| at < t)
-        {
+        let overruns = self.sr & SWF != 0 && self.switched.is_some_and(|at| at < t);
+        // #[gamma::skip(logical.and_remove_left, reason = "the update line carries pulses alone, each set at its rise, so each change of it is a rise")]
+        if change.edge() == Some(Level::High) && overruns {
             self.sr |= OVR;
         }
     }

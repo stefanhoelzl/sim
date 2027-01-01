@@ -56,7 +56,7 @@ wiring, which costs nothing where a chip has none.
   which erases the two ends to the function pointers of the framework's delivery; the chip lists its connections in
   `Chip::CONNECTIONS`.
 - **External model, net, board**: a model outside the chip; an external line, itself a model, which joins what its pads
-  do to one signal (`Net<N>`); and the chip, its external models, and its nets as one machine (`Board`).
+  do to one signal or voltage (`Net<N>`); and the chip, its external models, and its nets as one machine (`Board`).
 - **Sample**: `Input::sample` of a `Digital`, and `Pad::sample`, at `t` sees the level from just before `t`, as a flop
   samples the value from before its edge; a sample sees a change at `t` from `t + 1 ps` on.
 - **Edge input, clock input**: the two ways a consumer reads a change, its own choice
@@ -373,8 +373,7 @@ cycle, with no instant between, where it has the constants of the core's clock.
   interrupt line 417 more, the core's next run included.
 
 ## Limits
-- A UART's lines and analog values aren't built ([external
-  connections](../planned/external-connections/README.md)).
+- A signal between two models of a chip is a `Digital`; a voltage is on a net only ([pads and nets](pads.md)).
 - A board has one chip.
 - The wake-up of a model with several targets reaches the bytes of the first one only.
 - A clock whose period is 2^64 ps or more, 213 days, stays high after its edge 0: `sim::time` keeps no such period's

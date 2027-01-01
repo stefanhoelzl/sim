@@ -152,26 +152,27 @@ For example, a button pulls its line to ground, and the MCU's pin is an input wi
 | pressed | `Driven`, low | `Released(Up)` | low |
 
 ### Conversions between digital and analog
-A digital signal has no voltage. Only a conversion needs one: the supply comes with the net's input, and the thresholds
-are parameters of the reading pad.
+A digital signal has no voltage. Only a conversion needs one: the supply comes with the net's input, and the
+threshold is a parameter of the reading pad ([feature 8's note](analog.md)).
 
 | Reader | Net carries `Digital` | Net carries `Analog` |
 |---|---|---|
-| a pad, for the digital signals behind it | the signal, where the supply is above the upper threshold | high above the upper threshold, low below the lower one, the last level in between |
+| a pad, for the digital signals behind it | the signal, where the supply is above the threshold | high above the threshold, else low |
 | an ADC, a comparator | the supply for high, 0 V for low | the voltage |
 
 - **A supply too weak for a pad**, such as a 1.8 V output at a 3.3 V input, never reads as high: a
   high counts only where its supply is above the pad's threshold.
-- **On an analog signal**, a pad computes the next crossing of a threshold, wakes there, and gives a `Hold`.
+- **On an analog signal**, a pad gives a ramp as one edge, known ahead, where it crosses the threshold. No pad wakes.
 - **An ADC** computes the voltage just before an instant from either form, so a running clock on the net costs no
   change per edge.
 - A comparator or an analog watchdog computes its crossing ahead and wakes once.
 - A pad in analog mode gives low to the digital models whatever the net carries [RM0456 r7 §13.3.12 p.629].
 
-An `Analog` holds two voltages, integers in microvolts, and two instants. It is linear between them and keeps the second
-voltage after its end; a constant voltage is one between equal ones. A sine or a recorded signal is a sequence of them
-from its source model, one wake-up per piece. A plant, such as a motor or an RC filter, is a model that reads its pin
-and publishes an analog signal. Sample and hold, the resolution, and the conversion's length are the ADC's model.
+An `Analog` holds two voltages, integers in microvolts, an instant, and a length. It is linear between them and keeps
+the second voltage after its end; a constant voltage is one between equal ones. A sine or a recorded signal is a
+sequence of them from its source model, one wake-up per piece. A plant, such as a motor or an RC filter, is a model
+that reads its pin and publishes an analog signal. Sample and hold, the resolution, and the conversion's length are the
+ADC's model.
 
 ### The GPIO model
 One model holds all ports, since a signal can reach pins of several ports, and an input signal comes from the pin that

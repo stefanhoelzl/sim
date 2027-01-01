@@ -1001,11 +1001,11 @@ impl<C: Chip, K: Consumer<C>> End<C> for Direct<K> {
 /// nothing, and a model that sets nothing, cost no code: the catch-up of an interceptor whose master the consumer is,
 /// then the reaction with the view of its consumer's bytes in the region, which holds the slot of the consumer's model,
 /// then the marks of the lines it set into `next`.
+// #[gamma::skip(parameter.default_shadow, reason = "a reaction's instant reaches only its debug check")]
 fn stepped<C: Chip, E: End<C>>(
     (state, region, agenda): Reach<'_, C::State>,
     next: &mut [u64],
     at: Instant,
-    // #[gamma::skip(parameter.default_shadow, reason = "a reaction's instant reaches only its debug check")]
 ) -> Hull {
     let (offset, len) = const { consumer_of::<C>(E::TO).1 };
     let owner = const { owner_of::<C>(E::TO) };
@@ -1036,6 +1036,7 @@ fn stepped<C: Chip, E: End<C>>(
 
 /// The address of the consumer `K`'s input.
 fn input<C: Chip, K: Consumer<C>>(state: &mut C::State) -> usize {
+    // #[gamma::skip(expr.decrement, expr.increment, reason = "an address compared with those of the other inputs alone, moved alike")]
     core::ptr::from_mut((K::INPUT)(state)).addr()
 }
 
@@ -2088,6 +2089,7 @@ const fn set_of<C: Chip>(place: usize) -> Set<C::State> {
 
 /// Whether an operation set a line that has a connection, of the outputs `set`.
 #[inline]
+// #[gamma::skip(fn_value.bool_true, reason = "a shortcut: a wave of no connection delivers nothing")]
 fn marked<S>(state: &mut S, set: Set<S>) -> bool {
     set.is_some_and(|(words, marks)| {
         let marks = marks(state);
@@ -2265,6 +2267,7 @@ fn deliver_every<C: Chip, const W: usize>(
     at: Instant,
 ) -> Delivered {
     for connection in C::CONNECTIONS {
+        // #[gamma::skip(stmt.delete_call, reason = "a stale mark commits an input that didn't change, which delivers nothing")]
         (connection.marks)(state).clear();
     }
     #[expect(
@@ -2288,6 +2291,7 @@ fn delivered<C: Chip>(
     at: Instant,
     now: &mut Instant,
 ) -> Delivered {
+    // #[gamma::skip(cond.always_false, reason = "a shortcut: a wave of no connection delivers nothing")]
     if !marked(state, set) {
         return Delivered::NONE;
     }
@@ -2348,6 +2352,7 @@ fn commit_wave<C: Chip, const W: usize>(
 
 /// The reactions at `at` of the connections of `wave`, in the list's order ([`stepped`]): the hull of their stores, and
 /// the next wave, the connections of the lines that they set.
+// #[gamma::skip(parameter.default_shadow, reason = "a reaction's instant reaches only its debug check")]
 #[inline]
 fn react_wave<C: Chip, const W: usize>(
     (state, region, agenda): Reach<'_, C::State>,

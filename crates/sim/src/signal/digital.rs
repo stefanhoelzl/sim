@@ -4,7 +4,7 @@
 use core::num::{NonZeroU32, NonZeroU64};
 
 use super::Level;
-use crate::time::{Clock, CycleAt, Instant};
+use crate::time::{Clock, CycleAt, Freq, Instant};
 
 /// High and low over time, known ahead as far as its producer knows it: one level, a clock, a number of periods, or the
 /// bits of a word.
@@ -166,6 +166,22 @@ impl Digital {
         }))
     }
 
+    /// `level` from `at` on, the other level before: the one bit of a word.
+    pub(super) fn step(at: Instant, level: Level) -> Self {
+        let word = Word {
+            bits: u64::from(level == Level::High),
+            len: 1,
+        };
+        // Every tick after the first one starts `level` too, so the ticks' rate decides nothing.
+        Self::bits(
+            Clock::new(Freq::MAX, at),
+            NonZeroU32::MIN,
+            word,
+            !level,
+            level,
+        )
+    }
+
     /// The level just before `t`: an edge at `t` isn't in it.
     #[must_use]
     #[inline]
@@ -319,6 +335,7 @@ impl Moving {
                 then,
                 ..
             } => {
+                // #[gamma::skip(arith.add_to_mul, literal.int_decrement, reason = "the bit at the instant has the level, so the search for another one passes it")]
                 let next = last_through(ticks, t).map_or(0, |k| k / u64::from(per_bit.get()) + 1);
                 let bit = next_other(level, next, (bits, len), then)?;
                 ticks.edge(CycleAt::new(bit * u64::from(per_bit.get())))
@@ -457,6 +474,7 @@ impl Counted {
     /// How many lie at or before `t`.
     pub(super) fn through(&self, t: Instant) -> u64 {
         match *self {
+            // #[gamma::skip(literal.int_increment, reason = "a count is the difference of two")]
             Self::None => 0,
             Self::Clock { clock, count } => {
                 let edges = first_after(clock, t).get();
@@ -467,7 +485,9 @@ impl Counted {
                 rises,
                 per_bit,
             } => last_through(ticks, t).map_or(0, |tick| {
-                let past = (tick / u64::from(per_bit.get()) + 1).min(127);
+                let past = tick / u64::from(per_bit.get()) + 1;
+                // #[gamma::skip(literal.int_decrement, reason = "either is past the highest bit, 64")]
+                let past = past.min(127);
                 (joined(rises) & ((1 << past) - 1)).count_ones().into()
             }),
         }
@@ -488,7 +508,9 @@ impl Counted {
             } => {
                 let mut left = joined(rises);
                 // At most 33 rises: 64 bits, and the level after them.
-                for _ in 0..n.min(33) {
+                // #[gamma::skip(literal.int_increment, reason = "the last rise is gone already")]
+                let gone = n.min(33);
+                for _ in 0..gone {
                     left &= left.saturating_sub(1);
                 }
                 let bit = (left != 0).then(|| u64::from(left.trailing_zeros()))?;

@@ -192,6 +192,44 @@ fn a_pin_with_no_net_reads_its_own_output() {
     );
 }
 
+/// The pins at the edges of the ports with no net, each with the one pull-up that its own port gives it: pin 15 of port
+/// A, and pins 0 and 15 of port B. Each is read before its pull changes, too.
+#[test]
+fn the_first_and_the_last_pin_of_a_port_are_its_own() {
+    reads_are::<BARE>(
+        |rig, before| {
+            for (port, value, t) in [
+                (0, 0b01 << 30, 1_000),
+                (1, 0b01, 2_000),
+                (1, 0b01 << 30, 3_000),
+            ] {
+                before(rig, t);
+                rig.write(PORT[port] + PULL, value | 0b10 << 2, t);
+            }
+        },
+        &[],
+        &[
+            (0, 999, 0),
+            (1, 999, 0),
+            (0, 1_001, 0x8000),
+            (1, 1_001, 0),
+            (0, 2_001, 0x8000),
+            (1, 2_001, 1),
+            (1, 3_001, 0x8001),
+        ],
+    );
+}
+
+/// `ODR` moves no pin at reset, an input: it drives none.
+#[test]
+fn a_write_of_odr_moves_no_pin_at_reset() {
+    reads_are::<BARE>(
+        |rig, _| rig.write(PORT[0] + ODR, 0xFFFF, 1_000),
+        &[],
+        &[(0, 1_001, 0)],
+    );
+}
+
 // ---- one byte, two senders ----
 
 /// 0xA5, the lowest bit first: 1 0 1 0 0 1 0 1.
@@ -497,6 +535,45 @@ fn the_mux_gives_the_chip_the_pin_that_firmware_selects() {
     assert_eq!(rig.entered(1, 11_500), (0, None));
 }
 
+/// Of two pins that firmware gives one input, port A's pin 1, at its function 1, and port B's pin 2, the lower one's
+/// change reaches the chip.
+#[test]
+fn the_lower_of_two_pins_carries_its_changes_into_the_chip() {
+    let mut rig = Rig::<WIRED>::new(&[(5_000, 1, HIGH)]);
+    rig.write(PORT[0] + MUX, 0b01_00, 1_000);
+    rig.write(PORT[0] + MODE, 0b10_00, 2_000);
+    rig.write(PORT[1] + MODE, 0b10_00_00, 3_000);
+    assert_eq!(rig.entered(0, 5_500), (5_000, Some(High)));
+}
+
+/// The chip's last input takes the level that its pin has as firmware selects it: pin 3, high by its pull-up.
+#[test]
+fn the_last_input_takes_its_pin_s_level_at_the_write() {
+    let mut rig = Rig::<BARE>::new(&[]);
+    rig.write(PORT[0] + PULL, 0b01_00_00_00, 1_000);
+    rig.write(PORT[0] + MODE, 0b10_00_00_00, 2_000);
+    assert_eq!(rig.entered(1, 2_500), (2_000, Some(High)));
+}
+
+/// The last pin of port B carries a signal too: the shifter's clock, at its function 1.
+#[test]
+fn the_last_pin_carries_a_signal_of_the_chip() {
+    reads_are::<BARE>(
+        |rig, before| {
+            rig.write(PORT[1] + MUX, 0b01 << 30, 1_000);
+            rig.write(PORT[1] + MODE, 0b10 << 30, 2_000);
+            before(rig, START);
+            rig.write(SHIFTER + DATA, 0, START);
+        },
+        &[],
+        &[
+            (1, START, 0),
+            (1, START + HALF + 1, 0x8000),
+            (1, START + BIT + 1, 0),
+        ],
+    );
+}
+
 /// A signal that leaves the chip goes to each pin that firmware selects, on either port: the shifter's clock to port
 /// B's pin 0 at its function 0, its data to that pin at its function 1, and to port A's pin 1.
 #[test]
@@ -552,6 +629,32 @@ fn the_registers_read_as_written_by_words() {
         Some(BusFault::new())
     );
     assert_eq!(rig.load(base + ODR, Width::W32, 8_000), 0x7EF1);
+}
+
+/// A read takes each byte and halfword of a register from its own lane, whole, and a word with its highest bit; `ODR`
+/// keeps its lowest bit too.
+#[test]
+fn a_read_takes_its_own_bytes_of_a_register() {
+    let mut rig = Rig::<BARE>::new(&[]);
+    let pull = PORT[0] + PULL;
+    rig.write(pull, 0xF1E2_D3C4, 1_000);
+    for (at, width, value) in [
+        (0, Width::W8, 0xC4),
+        (1, Width::W8, 0xD3),
+        (2, Width::W8, 0xE2),
+        (3, Width::W8, 0xF1),
+        (0, Width::W16, 0xD3C4),
+        (2, Width::W16, 0xF1E2),
+        (0, Width::W32, 0xF1E2_D3C4),
+    ] {
+        assert_eq!(
+            rig.load(pull + at, width, 2_000),
+            value,
+            "{width:?} at {at}"
+        );
+    }
+    rig.write(PORT[0] + ODR, 0xFFFF_FFFF, 3_000);
+    assert_eq!(rig.load(PORT[0] + ODR, Width::W32, 4_000), 0xFFFF);
 }
 
 /// Toggled pins, a byte of the peripheral, and reads of `IDR` allocate nothing once warm (coding-guidelines.md,

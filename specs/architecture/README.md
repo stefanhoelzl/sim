@@ -25,8 +25,8 @@ Read them in this order: the coding guidelines first, since the testing guidelin
   budget, the exits and chaining, exactness, and the invariants that span crates
 - [signals.md](signals.md): signals and the wiring across crates: the digital signal, the connections, boards, the
   delivery in waves, a reaction's stores, host code's changes, and the core's clock as an input
-- [pads.md](pads.md): pads and nets across crates: what a pad does to a net and reads from it, the net on a board, a pad
-  with no net, and the input register of a port
+- [pads.md](pads.md): pads and nets across crates: what a pad does to a net and reads from it, a voltage on a net, the
+  net on a board, a pad with no net, and the input register of a port
 - [agenda.md](agenda.md): the agenda and timed events across crates: one slot per model and per master, the run loop, a
   sleeping core, the check on the callback path, the early end at an instruction boundary, and the timed filters
 - [masters.md](masters.md): the masters beside the core, such as a DMA: their transfers, the order at one instant, the

@@ -368,6 +368,63 @@ fn a_board_s_connections_join_the_chip_s() {
     assert_eq!(state.kit.pins.map(|pin| pin.last().at), [700, 100].map(ps));
 }
 
+/// Two switches of host code's, each an output set of its own, and an input on each.
+#[derive(Clone, Debug, PartialEq)]
+struct Hosts {
+    kit: Kit,
+    switches: [Outputs<Digital, 1>; 2],
+    seen: [Input<Digital>; 2],
+}
+
+struct HostSwitch<const K: usize>;
+struct Sees<const K: usize>;
+
+impl<const K: usize> Producer<TwoHosts> for HostSwitch<K> {
+    type Outputs = Outputs<Digital, 1>;
+    const MODEL: Option<ModelId> = None;
+    const OUTPUTS: fn(&mut Hosts) -> &mut Self::Outputs = |h| &mut h.switches[K];
+}
+
+impl<const K: usize> Consumer<TwoHosts> for Sees<K> {
+    type Value = Digital;
+    const MODEL: Option<ModelId> = None;
+    const INPUT: fn(&mut Hosts) -> &mut Input<Digital> = |h| &mut h.seen[K];
+}
+
+struct TwoHosts;
+
+impl Board for TwoHosts {
+    type Chip = KitChip;
+    type State = Hosts;
+    const MODELS: &'static [Model<Hosts>] = &[];
+    const CONNECTIONS: &'static [Connection<Self>] = &[
+        Connection::of::<HostSwitch<0>, 0, Sees<0>>(),
+        Connection::of::<HostSwitch<1>, 0, Sees<1>>(),
+    ];
+
+    fn chip(state: &Hosts) -> &Kit {
+        &state.kit
+    }
+
+    fn chip_mut(state: &mut Hosts) -> &mut Kit {
+        &mut state.kit
+    }
+}
+
+/// Host code is no model, so it may have several sets of outputs: each reaches its own consumer.
+#[test]
+fn host_code_has_several_sets_of_outputs() {
+    let mut bus = Bus::<TwoHosts>::new(Hosts {
+        kit: Kit::new(),
+        switches: [Outputs::new([Digital::LOW]), Outputs::new([Digital::LOW])],
+        seen: [Input::new(Digital::LOW); 2],
+    });
+    bus.advance(ps(100));
+    bus.drive(|h| h.switches[1].set(0, Digital::HIGH));
+    let values = bus.state().seen.map(|input| input.value());
+    assert_eq!(values, [Digital::LOW, Digital::HIGH]);
+}
+
 // ---- the debug checks of `Bus::new` ----
 
 /// The light's outputs, named by the port's right target: a second set of the port's model.

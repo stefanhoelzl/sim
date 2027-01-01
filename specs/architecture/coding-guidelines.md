@@ -185,7 +185,8 @@ Tests and coverage: see [testing](testing.md).
     register `edges_and_reads_of_idr_allocate_nothing` in `crates/sim-model-bench/tests/unit/gpio.rs`; and of an exchange
     of words with an external model, decoded at both ends, `an_exchange_allocates_nothing` in its `link.rs`,
     of bytes between the bench UARTs `a_warmed_exchange_allocates_nothing` in its `src/board/tests/uarts.rs`,
-    and of a keyboard's list `a_warmed_run_of_the_list_allocates_nothing` in its `tests/unit/keyboard.rs`.
+    of a keyboard's list `a_warmed_run_of_the_list_allocates_nothing` in its `tests/unit/keyboard.rs`, and of a source
+    of a voltage `a_warmed_run_of_the_source_allocates_nothing` in its `tests/unit/voltage.rs`.
   - the bus's routes (`sim`): the page table's lookup and the tables of functions by route, the reads, writes, fetches,
     `Code::fetch_held`, and `TargetId::holding` of a chip once its first bus exists; the test is `routes_allocate_nothing`
     in `crates/sim/tests/unit/pages.rs`.

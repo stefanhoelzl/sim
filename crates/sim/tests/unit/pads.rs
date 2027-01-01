@@ -9,10 +9,10 @@ use sim::memory::{
     View,
 };
 use sim::signal::{
-    Change, Digital, Input, Level, MicroVolts, Net, Outputs, Pad, PadInput, PadOutput, PinOutputs,
-    Pull, Word,
+    Analog, Change, Digital, Input, Level, MicroVolts, Net, Outputs, Pad, PadInput, PadOutput,
+    PinOutputs, Pull, Waveform, Word,
 };
-use sim::time::{Clock, Freq, Instant};
+use sim::time::{Clock, Freq, Instant, SimDuration};
 use sim_test_support::allocations;
 
 use Level::{High, Low};
@@ -161,12 +161,21 @@ fn word(start: u64, bits: u64, len: u8) -> Digital {
 fn a_button_with_a_pull_up_is_high_open_and_low_pressed() {
     let mut bus = rig([V50.release(Pull::None), V33.release(Pull::Up), FREE]);
     let net = |bus: &Bus<Desk<false>>| (bus.state().net.signal(), bus.state().net.supply());
-    assert_eq!(net(&bus), (Digital::HIGH, MicroVolts::from_mv(3_300)));
+    assert_eq!(
+        net(&bus),
+        (Waveform::Digital(Digital::HIGH), MicroVolts::from_mv(3_300))
+    );
     set(&mut bus, 1_000, 0, V50.drive(Digital::LOW));
-    assert_eq!(net(&bus), (Digital::LOW, MicroVolts::from_mv(5_000)));
+    assert_eq!(
+        net(&bus),
+        (Waveform::Digital(Digital::LOW), MicroVolts::from_mv(5_000))
+    );
     assert_eq!(samples(&bus, [999, 1_000, 1_001]), [High, High, Low]);
     set(&mut bus, 2_000, 0, V50.release(Pull::None));
-    assert_eq!(net(&bus), (Digital::HIGH, MicroVolts::from_mv(3_300)));
+    assert_eq!(
+        net(&bus),
+        (Waveform::Digital(Digital::HIGH), MicroVolts::from_mv(3_300))
+    );
     assert_eq!(samples(&bus, [1_999, 2_000, 2_001]), [Low, Low, High]);
     assert_eq!(edges(&bus), [(1_000, Some(Low)), (2_000, Some(High))]);
 }
@@ -181,7 +190,7 @@ fn a_released_net_keeps_its_level_with_an_edge_at_the_release() {
         set(&mut bus, 5_000, 0, V50.drive(word(10_000, 0b10, 2)));
         set(&mut bus, release, 0, V50.release(Pull::None));
         let net = &bus.state().net;
-        assert_eq!(net.signal(), Digital::hold(kept));
+        assert_eq!(net.signal(), Waveform::Digital(Digital::hold(kept)));
         assert_eq!(net.supply(), MicroVolts::from_mv(5_000));
         assert_eq!(
             samples(&bus, [release, release + 1, 50_000]),
@@ -201,18 +210,36 @@ fn a_net_takes_a_driver_then_a_pull_then_the_board_s() {
     };
     let mv = MicroVolts::from_mv;
     let board = || Net::pulled(Pull::Down, mv(1_200));
-    assert_eq!(of(Net::new(), [FREE; 3]), (Digital::LOW, MicroVolts::ZERO));
-    assert_eq!(of(board(), [FREE; 3]), (Digital::LOW, mv(1_200)));
+    assert_eq!(
+        of(Net::new(), [FREE; 3]),
+        (Waveform::Digital(Digital::LOW), MicroVolts::ZERO)
+    );
+    assert_eq!(
+        of(board(), [FREE; 3]),
+        (Waveform::Digital(Digital::LOW), mv(1_200))
+    );
     assert_eq!(
         of(Net::pulled(Pull::Up, mv(1_200)), [FREE; 3]),
-        (Digital::HIGH, mv(1_200))
+        (Waveform::Digital(Digital::HIGH), mv(1_200))
     );
     let [up, down] = [V18.release(Pull::Up), V50.release(Pull::Down)];
-    assert_eq!(of(board(), [FREE, up, down]), (Digital::HIGH, mv(1_800)));
-    assert_eq!(of(board(), [FREE, down, up]), (Digital::LOW, mv(5_000)));
+    assert_eq!(
+        of(board(), [FREE, up, down]),
+        (Waveform::Digital(Digital::HIGH), mv(1_800))
+    );
+    assert_eq!(
+        of(board(), [FREE, down, up]),
+        (Waveform::Digital(Digital::LOW), mv(5_000))
+    );
     let [high, low] = [V33.drive(Digital::HIGH), V18.drive(Digital::LOW)];
-    assert_eq!(of(board(), [up, low, high]), (Digital::LOW, mv(1_800)));
-    assert_eq!(of(board(), [down, high, low]), (Digital::HIGH, mv(3_300)));
+    assert_eq!(
+        of(board(), [up, low, high]),
+        (Waveform::Digital(Digital::LOW), mv(1_800))
+    );
+    assert_eq!(
+        of(board(), [down, high, low]),
+        (Waveform::Digital(Digital::HIGH), mv(3_300))
+    );
 }
 
 /// A net made, before any delivery: what the board's pull gives it.
@@ -228,10 +255,10 @@ fn a_net_starts_at_the_board_s_pull() {
     assert_eq!(
         made.map(|net| (net.signal(), net.supply())),
         [
-            (Digital::LOW, MicroVolts::ZERO),
-            (Digital::LOW, MicroVolts::ZERO),
-            (Digital::HIGH, mv(5_000)),
-            (Digital::LOW, mv(5_000))
+            (Waveform::Digital(Digital::LOW), MicroVolts::ZERO),
+            (Waveform::Digital(Digital::LOW), MicroVolts::ZERO),
+            (Waveform::Digital(Digital::HIGH), mv(5_000)),
+            (Waveform::Digital(Digital::LOW), mv(5_000))
         ]
     );
 }
@@ -275,7 +302,7 @@ fn a_high_of_a_supply_at_or_below_the_threshold_reads_low() {
         let reader = &bus.state().reader;
         assert_eq!(reader.signal(), Digital::hold(level));
         assert_eq!(reader.edge(), (level == High).then_some(High));
-        assert_eq!(bus.state().net.signal(), Digital::HIGH);
+        assert_eq!(bus.state().net.signal(), Waveform::Digital(Digital::HIGH));
     }
 }
 
@@ -640,7 +667,7 @@ fn a_model_s_signals_and_pads_reach_their_own_consumers() {
     assert_eq!(state.taps.map(|tap| tap.last().at), [ps(1_000); 2]);
     assert_eq!(
         (state.net.signal(), state.net.supply()),
-        (Digital::HIGH, MicroVolts::from_mv(5_000))
+        (Waveform::Digital(Digital::HIGH), MicroVolts::from_mv(5_000))
     );
 }
 
@@ -681,4 +708,264 @@ fn deliveries_through_a_net_allocate_nothing() {
     assert_eq!(counted, 0);
     let edges = edges(&bus);
     assert_eq!(edges.iter().filter(|e| e.1.is_some()).count(), 1_000);
+}
+
+// ---- a voltage on the net; the reader's threshold is 2 V ----
+
+/// The voltage of `uv` microvolts.
+const fn uv(uv: u32) -> MicroVolts {
+    MicroVolts::from_uv(uv)
+}
+
+/// The ramp between two voltages in microvolts, from `start` on, `length` long, in ps.
+const fn ramp(from: u32, to: u32, start: u64, length: u64) -> Analog {
+    Analog::ramp(uv(from), uv(to), ps(start), SimDuration::from_ps(length))
+}
+
+/// 0 V to 4 V, 1 µV per ps from 1 000 on.
+const UP: Analog = ramp(0, 4_000_000, 1_000, 4_000_000);
+
+/// The voltages in microvolts that the reader gives at each of `at`.
+fn voltages<const N: usize>(bus: &Bus<Desk<false>>, at: [u64; N]) -> [u32; N] {
+    at.map(|t| bus.state().reader.voltage(ps(t)).as_uv())
+}
+
+/// A ramp up is at 2 V at 2 001 000, which is not above the threshold, and 1 µV higher a picosecond later, where the
+/// one edge is. A sample sees the picosecond before it, as a voltage does.
+#[test]
+fn a_ramp_up_is_one_edge_where_it_passes_the_threshold() {
+    let mut bus = rig([FREE; 3]);
+    set(&mut bus, 1_000, 0, V33.drive_voltage(UP));
+    assert_eq!(edges(&bus), [(1_000, None)]);
+    let around = [2_001_000, 2_001_001, 2_001_002];
+    assert_eq!(samples(&bus, around), [Low, Low, High]);
+    assert_eq!(voltages(&bus, around), [1_999_999, 2_000_000, 2_000_001]);
+    let reader = &bus.state().reader;
+    let held = [1_001, 2_001_001, 2_001_002].map(|t| reader.holds(ps(t)));
+    assert_eq!(held, [false, false, true]);
+    let next = [1_000, 2_001_001].map(|t| reader.signal().next_edge(ps(t)));
+    assert_eq!(next, [Some((ps(2_001_001), High)), None]);
+    assert_eq!(bus.state().net.signal(), Waveform::Analog(UP));
+    assert_eq!(voltages(&bus, [4_001_001, 9_000_000]), [4_000_000; 2]);
+}
+
+/// A ramp down from 4 V is at 2 V at 2 001 000, no longer above the threshold: the edge. Its start is an edge of the
+/// change itself, from 0 V.
+#[test]
+fn a_ramp_down_is_one_edge_where_it_reaches_the_threshold() {
+    let mut bus = rig([FREE; 3]);
+    let voltage = ramp(4_000_000, 0, 1_000, 4_000_000);
+    set(&mut bus, 1_000, 0, V33.drive_voltage(voltage));
+    assert_eq!(edges(&bus), [(1_000, Some(High))]);
+    let around = [2_000_999, 2_001_000, 2_001_001];
+    assert_eq!(samples(&bus, around), [High, High, Low]);
+    assert_eq!(voltages(&bus, around), [2_000_002, 2_000_001, 2_000_000]);
+    let reader = &bus.state().reader;
+    let next = reader.signal().next_edge(ps(1_000));
+    assert_eq!(next, Some((ps(2_001_000), Low)));
+    let held = [1_000, 1_001, 2_001_000, 2_001_001].map(|t| reader.holds(ps(t)));
+    assert_eq!(held, [false, false, false, true]);
+}
+
+/// A step is an edge where it lies, told ahead by a ramp of no length, or made by a change. A voltage equal to the
+/// threshold reads low, and the voltage's own supply, here below and above the threshold, decides nothing.
+#[test]
+fn a_step_is_an_edge_and_a_voltage_at_the_threshold_is_low() {
+    for pad in [V18, V33] {
+        let mut bus = rig([FREE; 3]);
+        let step = pad.drive_voltage(ramp(0, 3_000_000, 5_000, 0));
+        set(&mut bus, 1_000, 0, step);
+        assert_eq!(samples(&bus, [5_000, 5_001]), [Low, High]);
+        assert_eq!(voltages(&bus, [5_000, 5_001]), [0, 3_000_000]);
+        let hold = |v| pad.drive_voltage(Analog::hold(uv(v)));
+        set(&mut bus, 6_000, 0, hold(2_000_000));
+        assert_eq!(bus.state().reader.signal(), Digital::LOW);
+        set(&mut bus, 7_000, 0, hold(2_000_001));
+        assert_eq!(bus.state().reader.signal(), Digital::HIGH);
+        assert_eq!(
+            edges(&bus),
+            [(1_000, None), (6_000, Some(Low)), (7_000, Some(High))]
+        );
+    }
+}
+
+/// A ramp cut short at 1 V, half way to its crossing, has no edge there any more, whether another ramp, a level, or a
+/// release takes its place. The release keeps that instant's voltage for good.
+#[test]
+fn a_ramp_cut_short_keeps_what_lies_before_the_cut() {
+    let (cut, crossing) = (1_001_000, 2_001_001);
+    let kept = Waveform::Analog(Analog::hold(uv(1_000_000)));
+    let down = ramp(1_000_000, 0, cut, 1_000_000);
+    let low = Waveform::Digital(Digital::LOW);
+    for (output, carried, later) in [
+        (
+            V33.drive_voltage(down),
+            Waveform::Analog(down),
+            [999_999, 0],
+        ),
+        (V33.drive(Digital::LOW), low, [0, 0]),
+        (V33.release(Pull::None), kept, [1_000_000, 1_000_000]),
+    ] {
+        let mut bus = rig([FREE; 3]);
+        set(&mut bus, 1_000, 0, V33.drive_voltage(UP));
+        set(&mut bus, cut, 0, output);
+        let net = &bus.state().net;
+        assert_eq!(net.signal(), carried);
+        assert_eq!(net.supply(), MicroVolts::from_mv(3_300));
+        // The instant of the cut still sees the ramp.
+        assert_eq!(voltages(&bus, [cut - 1, cut]), [999_998, 999_999]);
+        assert_eq!(voltages(&bus, [cut + 2, crossing + 1]), later);
+        assert_eq!(samples(&bus, [cut, cut + 1, crossing + 1]), [Low; 3]);
+        assert_eq!(edges(&bus), [(1_000, None), (cut, None)]);
+        assert!(bus.state().reader.holds(ps(1_001)));
+    }
+}
+
+/// A release at the instant of the crossing keeps the voltage of that instant, above the threshold; the release itself
+/// makes no edge, as for a level.
+#[test]
+fn a_release_at_the_crossing_keeps_the_high() {
+    let mut bus = rig([FREE; 3]);
+    set(&mut bus, 1_000, 0, V33.drive_voltage(UP));
+    set(&mut bus, 2_001_001, 0, FREE);
+    let kept = Waveform::Analog(Analog::hold(uv(2_000_001)));
+    assert_eq!(bus.state().net.signal(), kept);
+    assert_eq!(edges(&bus), [(1_000, None), (2_001_001, None)]);
+    assert_eq!(samples(&bus, [2_001_001, 2_001_002]), [Low, High]);
+}
+
+/// A digital line is at its driver's supply where it is high, whatever the reader's threshold, and at 0 V where it is
+/// low, a pull-down's too; and at 0 V before anything drove the net. At the instant of a change it is at the voltage
+/// before it.
+#[test]
+fn a_digital_line_is_at_its_driver_s_supply_or_at_0_v() {
+    let mut bus = rig([FREE; 3]);
+    assert_eq!(voltages(&bus, [0, 1, 999]), [0; 3]);
+    for (t, pad, high) in [(1_000, V18, 1_800_000), (9_000, V33, 3_300_000)] {
+        // Bit 1, the high one, from t + 2 000 to t + 3 000.
+        set(&mut bus, t, 0, pad.drive(word(t + 1_000, 0b10, 2)));
+        let at = [t, t + 2_000, t + 2_001, t + 3_000, t + 3_001];
+        assert_eq!(voltages(&bus, at), [0, 0, high, high, 0]);
+    }
+    set(&mut bus, 20_000, 0, V50.drive(Digital::HIGH));
+    assert_eq!(voltages(&bus, [20_000, 20_001]), [0, 5_000_000]);
+    set(&mut bus, 21_000, 0, V50.release(Pull::Down));
+    assert_eq!(voltages(&bus, [21_000, 21_001]), [5_000_000, 0]);
+}
+
+/// At instant 0 the voltage is the one before every change at it: 0 V, the pad's start, though a step to 3 V lies
+/// there; 1 ps later it is 3 V. After a later change the step answers for instant 0, by the voltage before it.
+#[test]
+fn a_voltage_at_instant_0_is_the_one_before_every_change() {
+    let step = V33.drive_voltage(ramp(1_000_000, 3_000_000, 0, 0));
+    let mut bus = rig([step, FREE, FREE]);
+    assert_eq!(voltages(&bus, [0, 1]), [0, 3_000_000]);
+    assert_eq!(samples(&bus, [0, 1]), [Low, High]);
+    set(&mut bus, 1_000, 0, V33.drive(Digital::LOW));
+    assert_eq!(voltages(&bus, [0, 1]), [1_000_000, 3_000_000]);
+    assert_eq!(samples(&bus, [0, 1]), [Low, High]);
+}
+
+/// A pad without a net reads the voltage that it drives itself, and keeps it at a release.
+#[test]
+fn a_pad_without_a_net_reads_its_own_voltage() {
+    let mut pad = Pad::new(MicroVolts::from_mv(3_300), THRESHOLD);
+    let output = pad.drive_voltage(ramp(0, 3_000_000, 0, 3_000_000));
+    assert!(pad.reads_own(&output, ps(0)));
+    assert_eq!(pad.voltage(ps(2_500_001)), uv(2_500_000));
+    assert!(pad.reads_own(&pad.release(Pull::None), ps(2_500_000)));
+    assert_eq!(pad.voltage(ps(9_000_000)), uv(2_500_000));
+    assert_eq!((pad.signal(), pad.edge()), (Digital::HIGH, None));
+}
+
+/// What a pad does to the net in the test below.
+#[derive(Clone, Copy, Debug)]
+enum Does {
+    /// From one voltage to another in microvolts, from an instant on, so long.
+    Ramp(u32, u32, u64, u64),
+    /// High from an instant on, low before it, on a supply of so many millivolts.
+    Rise(u16, u64),
+    /// Nothing: the voltage stays.
+    Free,
+}
+
+impl Does {
+    fn output(self) -> PadOutput {
+        match self {
+            Self::Ramp(from, to, start, length) => V50.drive_voltage(ramp(from, to, start, length)),
+            Self::Rise(supply, at) => {
+                let pad = Pad::new(MicroVolts::from_mv(supply), MicroVolts::ZERO);
+                let one = Word::new(1, 1).expect("1 bit");
+                let ticks = Clock::new(Freq::MAX, ps(at));
+                pad.drive(Digital::bits(ticks, NonZeroU32::MIN, one, Low, High))
+            }
+            Self::Free => FREE,
+        }
+    }
+
+    /// The voltage from `t` on, in microvolts; `kept`, the one that the net has, where the pad does nothing.
+    fn from(self, t: u64, kept: u32) -> u32 {
+        match self {
+            Self::Ramp(from, _, start, _) if t < start => from,
+            Self::Ramp(_, to, start, length) if t - start >= length => to,
+            Self::Ramp(from, to, start, length) => {
+                let moved = u64::from(from.abs_diff(to)) * (t - start) / length;
+                let moved = u32::try_from(moved).expect("part of the ramp");
+                if to > from {
+                    from + moved
+                } else {
+                    from - moved
+                }
+            }
+            Self::Rise(supply, at) if t >= at => u32::from(supply) * 1_000,
+            Self::Rise(..) => 0,
+            Self::Free => kept,
+        }
+    }
+}
+
+/// Two outputs, the second from 20 ps on, each pair of ramps through the threshold, steps, levels of two supplies, and
+/// a release. At every instant the voltage is the one from a picosecond before, a sample is high exactly where it is
+/// above the threshold, and the pad holds where every later sample is the same. The change's edge is between the levels
+/// that the two outputs have at it.
+#[test]
+fn a_voltage_agrees_with_every_sample() {
+    const CHANGE: u64 = 20;
+    let all = [
+        Does::Ramp(1_999_990, 2_000_010, 5, 40),
+        Does::Ramp(2_000_010, 1_999_990, 5, 29),
+        Does::Ramp(2_000_003, 1_999_998, 20, 7),
+        Does::Ramp(0, 5_000_000, 20, 0),
+        Does::Ramp(5_000_000, 0, 31, 0),
+        Does::Ramp(2_000_000, 2_000_000, 0, 9),
+        Does::Rise(3_300, 20),
+        Does::Rise(1_800, 9),
+        Does::Free,
+    ];
+    let above = |voltage: u32| Level::from(voltage > 2_000_000);
+    let pairs = all
+        .iter()
+        .flat_map(|first| all.iter().map(move |second| (*first, *second)));
+    for (first, second) in pairs {
+        let mut bus = rig([first.output(), FREE, FREE]);
+        set(&mut bus, CHANGE, 0, second.output());
+        let (reader, what) = (&bus.state().reader, format!("{first:?}, {second:?}"));
+        let kept = first.from(CHANGE, 0);
+        // The voltage from each picosecond on.
+        let before = (0..CHANGE).map(|t| first.from(t, 0));
+        let after = (CHANGE..60).map(|t| second.from(t, kept));
+        let list: Vec<u32> = before.chain(after).collect();
+        let mut same = true;
+        let samples: Vec<(u64, u32)> = (1..=60).zip(list).collect();
+        for &(t, voltage) in samples.iter().rev() {
+            let level = above(voltage);
+            same &= t == 60 || level == reader.sample(ps(t + 1));
+            assert_eq!(reader.voltage(ps(t)), uv(voltage), "{what}: {t}");
+            assert_eq!(reader.sample(ps(t)), level, "{what}: {t}");
+            assert_eq!(reader.holds(ps(t)), same, "{what}: {t}");
+        }
+        let [before, after] = [kept, second.from(CHANGE, kept)].map(above);
+        let edge = (before != after).then_some(after);
+        assert_eq!(reader.edge(), edge, "{what}");
+    }
 }
