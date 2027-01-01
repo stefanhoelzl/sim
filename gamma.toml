@@ -11,5 +11,7 @@ exclude-files = ["crates/sim-vectors/src/rules/fp.rs"]
 profile = "mutants"
 # The string literals' mutants are each a `Debug` or a name string.
 mutators = ["@default", "!literal.str_to_empty", "!literal.str_to_xyzzy"]
-# Seconds of one compiler invocation: a mutant of the compile-time tables can loop the compiler.
-build-timeout = 1200.0
+# Seconds of one compiler invocation: a mutant of the compile-time tables can loop the compiler. An hour: the
+# instrumented build of the unit tests takes more than 20 minutes where the machine's memory allows two compiler
+# processes at a time (CARGO_BUILD_JOBS=2), beside other work.
+build-timeout = 3600.0
