@@ -1,7 +1,7 @@
-//! Where an access calls an interceptor and how far (specs/architecture/memory.md, "Interceptors";
-//! specs/architecture/agenda.md, "The turn"), by hand and in the order of what happened: the walk after the wake-ups that
-//! a target's leaf makes, at the edges of its pages too; which accesses and wake-ups mark the turn; what the quick path
-//! still finishes; the bytes of a catch-up at the edges of a target; and the marks that a release leaves.
+//! Where an access calls an interceptor and how far (specs/architecture/interceptors.md, "The catch-ups", "The turn"),
+//! by hand and in the order of what happened: the walk after the wake-ups that a target's leaf makes, at the edges of
+//! its pages too; which accesses and wake-ups mark the turn; what the quick path still finishes; the bytes of a
+//! catch-up at the edges of a target; and the marks that a release leaves.
 
 use sim::memory::{
     AddressRange, Bus, BusFault, Bytes, Chip, Code, Connect, Connection, General, Interceptor,

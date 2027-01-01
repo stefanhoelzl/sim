@@ -226,8 +226,9 @@ runs `./x memcheck [-p PACKAGE]... [FILTER...]` by hand. It's review input, not 
 The gate's checks and its summary are [the process's](../process/README.md#the-gate); here is why it skips and where
 it runs.
 - **The unit of a skip is a whole check group**, never a part of one: the checks of a workspace (the speed check with
-  those of the root workspace), the tool tests, or the builds of the capture boards. The change is the paths that differ between the merge-base with
-  `main` and the working tree, untracked files and both names of a moved file included (`tools/gate/change.py`).
+  those of the root workspace), the tool tests, or the builds of the capture boards. The change is the paths that differ
+  between the merge-base with `main` and the working tree, untracked files and both names of a moved file included
+  (`tools/gate/change.py`).
 - **The skip lists** are one file, `tools/gate/scope.toml`, a table per group, each entry a glob of paths known not
   to reach the group, with its reason; a glob matches by `PurePosixPath.full_match`, whose `*` stays inside a path
   segment. A path no list names runs every group. `tools/gate/scope.py` reads the file from the working tree, never

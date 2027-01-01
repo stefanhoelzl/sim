@@ -1,8 +1,8 @@
 //! Two cores on one bus, each with its translator, in turns of a few cycles, a pinned limit
-//! (specs/architecture/memory.md, "Limits"): a core that is ahead ends its turn past units that the core behind hasn't
-//! reached. Eager units wake for the one ahead, and the one behind reads them early; a lazy unit moves for the core that
-//! looks, as of its own instant, which is right. So lazy and eager differ in turns of 8 cycles, and nowhere where the
-//! lazy units move for the core ahead too.
+//! (specs/architecture/interceptors.md, "Limits"): a core that is ahead ends its turn past units that the core behind
+//! hasn't reached. Eager units wake for the one ahead, and the one behind reads them early; a lazy unit moves for the
+//! core that looks, as of its own instant, which is right. So lazy and eager differ in turns of 8 cycles, and nowhere
+//! where the lazy units move for the core ahead too.
 //!
 //! The encodings follow DDI0553 rB.z, each at its instruction.
 

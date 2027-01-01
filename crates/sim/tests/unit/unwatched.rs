@@ -1,6 +1,7 @@
-//! A master's transfers into a memory that no model, no master, and no connection has (specs/architecture/agenda.md,
-//! "Masters"): the answer and the stores of each, one that the memory refuses among them, and of one that meets a range.
-//! The transfers that reach translated code are `sim-model-cortex-m`'s `masters`, whose RAM is such a memory.
+//! A master's transfers into a memory that no model, no master, and no connection has (specs/architecture/masters.md,
+//! "A master's wake-up"): the answer and the stores of each, one that the memory refuses among them, and of one that
+//! meets a range. The transfers that reach translated code are `sim-model-cortex-m`'s `masters`, whose RAM is such a
+//! memory.
 
 use sim::memory::{
     Access, AddressRange, Bus, BusFault, CallbackRange, Chip, Interceptor, Master, MemoryView,

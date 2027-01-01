@@ -1,5 +1,5 @@
 // A master has one interceptor: two of one target don't compile once a bus reads the chip
-// (specs/architecture/agenda.md, "Decisions").
+// (specs/architecture/interceptors.md, "Decisions").
 use sim::memory::{Bus, Chip, Interceptor, Master, Model, Shape, Target};
 use sim_model_bench::memory::Ram;
 

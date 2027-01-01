@@ -1,10 +1,10 @@
-//! A core beside a master whose transfers are lazy (specs/architecture/memory.md, "Interceptors"): its units come due
-//! with no wake-up, and its interceptor moves them where something looks. A program and its transfers are functions of a
-//! seed, the same on every run: loads and stores of every width, split ones, `LDM` and `STM`, frames of interrupts in a
-//! transfer's output, starts, stops, and reads of the count. The oracle is the same master made eager, also on a chip
-//! that lists no interceptor, whose core reads and writes memory in its generated code: every register access at its
-//! instant and value, the memories at each return to host code, and the core's end are equal, in one run and in slices.
-//! No transfer writes into code.
+//! A core beside a master whose transfers are lazy (specs/architecture/interceptors.md, "The catch-ups"): its units
+//! come due with no wake-up, and its interceptor moves them where something looks. A program and its transfers are
+//! functions of a seed, the same on every run: loads and stores of every width, split ones, `LDM` and `STM`, frames of
+//! interrupts in a transfer's output, starts, stops, and reads of the count. The oracle is the same master made eager,
+//! also on a chip that lists no interceptor, whose core reads and writes memory in its generated code: every register
+//! access at its instant and value, the memories at each return to host code, and the core's end are equal, in one run
+//! and in slices. No transfer writes into code.
 
 use core::ops::Range;
 

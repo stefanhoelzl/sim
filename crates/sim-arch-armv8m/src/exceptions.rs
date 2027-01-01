@@ -36,13 +36,14 @@
 //!   `a_fetch_outside_every_target_takes_ibuserr`,
 //!   and `a_return_from_an_exception_that_is_not_active_takes_invpc_without_a_frame`; and
 //!   `the_exception_block_is_compiled_again_after_a_flush`.
-//! - **`slot-words`** ([`exception_return`], [`take_preserve_fp_exception`], and `Translate::execution` in the block code): the state's words that hold a kind,
-//!   `exception` and `derived` an [`Exception`] (or, in `exception`, a decided exception's number with [`TAKING`] or
-//!   [`TAKING_NO_FRAME`], or `SAVING` of the lazy save) and `execution_state` an [`ExecutionState`], hold only the values of their kind: only the
-//!   architecture writes them, its Rust code through `From` of the kind and its generated code with the constant of a
-//!   value, at the field's offset. No type carries it: the generated code reads and writes the state in place by
-//!   offsets, and a Rust enum in a field would make any other word undefined behavior, so each field is a `u32` that
-//!   its readers convert with `TryFrom`. Exit: a reader would find no value of its kind and panic. Tests:
+//! - **`slot-words`** ([`exception_return`], [`take_preserve_fp_exception`], and `Translate::execution` in the block
+//!   code): the state's words that hold a kind, `exception` and `derived` an [`Exception`] (or, in `exception`, a
+//!   decided exception's number with [`TAKING`] or [`TAKING_NO_FRAME`], or `SAVING` of the lazy save) and
+//!   `execution_state` an [`ExecutionState`], hold only the values of their kind: only the architecture writes them,
+//!   its Rust code through `From` of the kind and its generated code with the constant of a value, at the field's
+//!   offset. No type carries it: the generated code reads and writes the state in place by offsets, and a Rust enum in
+//!   a field would make any other word undefined behavior, so each field is a `u32` that its readers convert with
+//!   `TryFrom`. Exit: a reader would find no value of its kind and panic. Tests:
 //!   `the_kinds_read_back_from_their_words`, and the tests of each cause, derived fault, and lockup in
 //!   tests/exceptions.
 

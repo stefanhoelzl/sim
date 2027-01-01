@@ -1,6 +1,6 @@
-//! `Transfers` at the edges of its channels and of its plans (specs/architecture/memory.md, "Lazy transfers"): a master
-//! of 64 channels, a plan of no unit and of one, an input beside two callback ranges, and what a start in place of a
-//! transfer and an end leave.
+//! `Transfers` at the edges of its channels and of its plans (specs/architecture/interceptors.md, "Lazy transfers"): a
+//! master of 64 channels, a plan of no unit and of one, an input beside two callback ranges, and what a start in place
+//! of a transfer and an end leave.
 
 use core::ops::Range;
 

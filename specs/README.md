@@ -27,12 +27,13 @@ class, and everything firmware observes is exact against that time model and det
   - [hardware/capture-queue.md](hardware/capture-queue.md): chip behavior that waits for a capture on real hardware
 - [backlog/](process/README.md#backlog): work no feature has taken, one file per milestone
 - [planned/](planned/README.md): every design not built, in planning until a feature builds it
-  - the finished milestones are at commits `983c36404`, `caefe55d3`, `53b89502d`, and `f1260dc14`
-    ([planned/](planned/README.md#files))
+  - the finished milestones are at commits `983c36404`, `caefe55d3`, `53b89502d`, `f1260dc14`, `c819a1fab`, and
+    `70e57ea9b` ([planned/](planned/README.md#files))
   - [planned/targets.md](planned/targets.md), [planned/benchmarks.md](planned/benchmarks.md): what "correct"
     means with the targets, and the benchmark list
   - [planned/external-connections.md](planned/external-connections.md): the external connections, not built
   - [planned/interrupts.md](planned/interrupts.md): the parts of the NVIC, the SCB, and SysTick that aren't built
+  - [planned/interceptors.md](planned/interceptors.md): the interceptors of an access that aren't built
 - [facts/](facts/README.md): the fact base (chip, firmware, host, lessons, agent factories)
 - [architecture/](architecture/README.md): the guidelines every crate follows
   - [architecture/principles.md](architecture/principles.md): the five principles of the rebuild and its product decisions
@@ -45,6 +46,9 @@ class, and everything firmware observes is exact against that time model and det
     [architecture/bench-competitors.md](architecture/bench-competitors.md): the bus and code tracking, the access site
     in generated code, the bench machine's board, the bench peripherals and the bench DMA on it, and the board on QEMU
     and Renode
+  - [architecture/agenda.md](architecture/agenda.md), [architecture/masters.md](architecture/masters.md),
+    [architecture/interceptors.md](architecture/interceptors.md): the wake-ups of a chip's models, its masters beside
+    the core, and lazy transfers
   - [architecture/exceptions.md](architecture/exceptions.md): the run, the stepping version, and taking an exception
 - [process/](process/README.md): the process: how a change reaches main
 - [writing-style.md](writing-style.md): how to write every doc

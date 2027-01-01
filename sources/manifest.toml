@@ -778,7 +778,7 @@ sha256 = "8207add8be1d5fc33e7013e1b6d0dd817018c9ee9a196fad1755bb8d07ef9c5e"
 size_bytes = 517925
 cache_path = "~/.cache/sim-dev/sources/arxiv-2007.01502-v3/2007.01502v3.pdf"
 terms = "arXiv non-exclusive distribution license; copyright with the authors; no redistribution"
-notes = "Fetched with curl, no login. Cited by specs/planned/dma/dma-report.md's 'Prior work': section IV (p. 5, DMA in 88 of 350 ELF files), section V-B (p. 7, descriptors in RAM)."
+notes = "Fetched with curl, no login. Cited by specs/planned/dma/dma-report.md's 'Prior work' (at 70e57ea9b): section IV (p. 5, DMA in 88 of 350 ELF files), section V-B (p. 7, descriptors in RAM)."
 
 [[source]]
 id = "usenix-sec25-scharnowski-gdma"
@@ -795,7 +795,7 @@ sha256 = "c5b6b1e7acd6845c36aa94b69ccf7c4bf4980f0122717958eff9dd256ebb9e7b"
 size_bytes = 1260625
 cache_path = "~/.cache/sim-dev/sources/usenix-sec25-scharnowski-gdma/usenixsecurity25-scharnowski.pdf"
 terms = "USENIX open access; copyright with the authors; no redistribution"
-notes = "Fetched with curl, no login. Cited by specs/planned/dma/dma-report.md's 'Prior work': sections 2 and 3.2 (pp. 4-5, six configuration mechanisms), 4.1 (p. 6), 6.2 (p. 10)."
+notes = "Fetched with curl, no login. Cited by specs/planned/dma/dma-report.md's 'Prior work' (at 70e57ea9b): sections 2 and 3.2 (pp. 4-5, six configuration mechanisms), 4.1 (p. 6), 6.2 (p. 10)."
 
 [[source]]
 id = "renode-infrastructure-1.17.0-git"
@@ -810,7 +810,7 @@ page_url = "https://github.com/renode/renode/tree/v1.17.0/src"
 retrieved = "2026-12-26"
 cache_path = "~/.cache/sim-dev/sources/renode-infrastructure-1.17.0-git/"
 terms = "MIT (the header of each cited file)"
-notes = "Shallow clone of the commit, read only. The source of the Renode release that env/versions.toml pins as renode-portable. Cited by tools/bench/peripherals/BenchPeripherals.cs's design (specs/architecture/bench-competitors.md, The hosts): src/Emulator/Main/Core/Machine.cs (ScheduleAction), src/Emulator/Main/Peripherals/Bus/SystemBus.cs (ReadBytes, WriteBytes, WhatIsAt), and by specs/planned/dma/spikes/renode-interrupts.md."
+notes = "Shallow clone of the commit, read only. The source of the Renode release that env/versions.toml pins as renode-portable. Cited by tools/bench/peripherals/BenchPeripherals.cs's design (specs/architecture/bench-competitors.md, The hosts): src/Emulator/Main/Core/Machine.cs (ScheduleAction), src/Emulator/Main/Peripherals/Bus/SystemBus.cs (ReadBytes, WriteBytes, WhatIsAt), and by specs/planned/dma/spikes/renode-interrupts.md at 70e57ea9b."
 
 [[source]]
 id = "tlib-renode-1.17.0-git"
@@ -825,7 +825,7 @@ page_url = "https://github.com/renode/renode-infrastructure/tree/066a7f13c052215
 retrieved = "2026-12-26"
 cache_path = "~/.cache/sim-dev/sources/tlib-renode-1.17.0-git/"
 terms = "LGPL-2.1 (LICENSE)"
-notes = "Shallow clone of the commit, read only, never vendored. Cited by specs/planned/dma/spikes/renode-interrupts.md: how a block ends at an event and what a sleep skips."
+notes = "Shallow clone of the commit, read only, never vendored. Cited by specs/planned/dma/spikes/renode-interrupts.md at 70e57ea9b: how a block ends at an event and what a sleep skips."
 
 # ---------------------------------------------------------------------------------------------
 # Capture board (hardware/boards/stm32u585) sources

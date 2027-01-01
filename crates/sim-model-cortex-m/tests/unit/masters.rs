@@ -1,8 +1,9 @@
-//! A master beside a core (specs/architecture/agenda.md, "Masters"): a master that copies one halfword, started by the
-//! core's stores and loads. The chip [`Lone`] has the master, no model, and no connection, so that whatever the engine
-//! and the bus do for its stores, they do for the master alone; [`Lined`] adds the device's interrupt line. Every
-//! program runs in one run and in slices of 6 250, 7 000, and 33 333 ps, which end the same. The expected values are
-//! worked out by hand, the instants from the cycles of `costs::m4` [100166 r0p1-04 Table 3-1] at 160 MHz.
+//! A master beside a core (specs/architecture/masters.md, "A master's wake-up"): a master that copies one halfword,
+//! started by the core's stores and loads. The chip [`Lone`] has the master, no model, and no connection, so that
+//! whatever the engine and the bus do for its stores, they do for the master alone; [`Lined`] adds the device's
+//! interrupt line. Every program runs in one run and in slices of 6 250, 7 000, and 33 333 ps, which end the same. The
+//! expected values are worked out by hand, the instants from the cycles of `costs::m4` [100166 r0p1-04 Table 3-1] at
+//! 160 MHz.
 
 use sim::CoreState;
 use sim::memory::{

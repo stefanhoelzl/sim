@@ -1,7 +1,7 @@
-//! The one loop of wake-ups (specs/architecture/agenda.md, "How it works"): at an instant every model due, in the
-//! list's order, with a model that their delivery arms there, then every master due; and the stores of each transfer
-//! and of each round of the models on their own (`Bus::wake_each`), their hull in the record of `Bus::wake`. The
-//! expected values are worked out by hand.
+//! The one loop of wake-ups (specs/architecture/masters.md, "One loop of wake-ups"): at an instant every model due, in
+//! the list's order, with a model that their delivery arms there, then every master due; and the stores of each
+//! transfer and of each round of the models on their own (`Bus::wake_each`), their hull in the record of `Bus::wake`.
+//! The expected values are worked out by hand.
 
 use core::ops::Range;
 

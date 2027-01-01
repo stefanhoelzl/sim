@@ -1,5 +1,5 @@
-//! The masters of a chip beside its cores (specs/architecture/agenda.md, "Masters"): what a chip lists, and a master's
-//! wake-up, which makes its transfers on the bus one at a time and hands each answer back.
+//! The masters of a chip beside its cores (specs/architecture/masters.md, "A master's wake-up"): what a chip lists, and
+//! a master's wake-up, which makes its transfers on the bus one at a time and hands each answer back.
 
 use core::fmt::Debug;
 use core::marker::PhantomData;
@@ -237,7 +237,7 @@ fn wake_master<C: Chip, F: FnMut(Hull), const S: usize>(
     }
     agenda.wake_of(All::<C>::INTERCEPTS, Some(S));
     let (mut core, mut last) = (false, None);
-    // invariant-not-enforced: steps-end (specs/architecture/agenda.md): the master returns `None` after finitely many
+    // invariant-not-enforced: steps-end (specs/architecture/masters.md): the master returns `None` after finitely many
     // transfers; otherwise a hang at `at`.
     loop {
         let reach = (&mut *state, &mut *region, &mut *agenda);

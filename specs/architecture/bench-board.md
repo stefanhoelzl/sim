@@ -191,7 +191,7 @@ form in sim's terms, and no mechanism of their own:
 | reads and writes at t | `read`, `write` | the peripheral's `MemoryView` |
 | the next event | `next`, `fire` | its slot in the agenda, `View::wake_at`, and its wake-up |
 | an effect on another | a function between files | an `Output`, a connection, a reaction |
-| a beat, a pixel, a descriptor | `bench_board_master_read`, `_write` | a [master's](agenda.md#masters) `Step`s |
+| a beat, a pixel, a descriptor | `bench_board_master_read`, `_write` | a [master's](masters.md#a-masters-wake-up) `Step`s |
 
 In sim `BenchFlag` and `BenchCounter` count t from the core's cycle ([a count at an
 access](signals.md#a-count-at-an-access)). The models' design is in the rustdoc of the private modules `board` and
@@ -207,9 +207,10 @@ access](signals.md#a-count-at-an-access)). The models' design is in the rustdoc 
           ▲          Pulses
           └── listens: Level ── BenchDma: a channel that is on has this counter as its request
 ```
-- **Lazy between plain bytes** ([lazy transfers](memory.md#lazy-transfers)): the framework moves these units where something
-  looks, and the wake-ups are those of the flags. The rest is eager, each beat and each pixel at its own instant. Either
-  way memory is exact at every access of the core, without [the rules of the competitors](#what-a-core-sees-of-memory).
+- **Lazy between plain bytes** ([lazy transfers](interceptors.md#lazy-transfers)): the framework moves these units where
+  something looks, and the wake-ups are those of the flags. The rest is eager, each beat and each pixel at its own
+  instant. Either way memory is exact at every access of the core, without [the rules of the
+  competitors](#what-a-core-sees-of-memory).
 
   | Transfer | Kind |
   |---|---|

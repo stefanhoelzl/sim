@@ -1,4 +1,4 @@
-//! Code in the output of a transfer that a master moves late (specs/architecture/access-site.md, "Code in an output"),
+//! Code in the output of a transfer that a master moves late (specs/architecture/interceptors.md, "Code in an output"),
 //! at the engine's interface, `TrackedBus::wake` and a run: a fetch from a range whose reads call ends the run before any
 //! code runs, also on a clone of a bus whose range was set before; while such code is translated a run is one instruction
 //! long, until no range stands or a change discards the code; code beside the range, or translated from its bytes once it

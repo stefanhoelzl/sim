@@ -1,7 +1,8 @@
-//! Masters beside the core (specs/architecture/agenda.md, "Masters"), on toy chips with no core, driven through the bus
-//! at instants: a master's transfers run at its wake-up's instant, after the models' events at it and in the list's
-//! order; what it stores and drives reaches the record and the models as a core's access does; and the write that
-//! starts it runs it at the write's own instant. Every expected value is worked out by hand from the toy's scripts.
+//! Masters beside the core (specs/architecture/masters.md, "A master's wake-up"), on toy chips with no core, driven
+//! through the bus at instants: a master's transfers run at its wake-up's instant, after the models' events at it and
+//! in the list's order; what it stores and drives reaches the record and the models as a core's access does; and the
+//! write that starts it runs it at the write's own instant. Every expected value is worked out by hand from the toy's
+//! scripts.
 
 use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Change, Chip, Connect, Connection, Counted, Master,

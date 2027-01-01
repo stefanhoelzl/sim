@@ -1,7 +1,8 @@
-//! A core beside a master whose transfers `Transfers` describes (specs/architecture/access-site.md, "Code in an output"):
-//! copies that rewrite the code that the core runs, out of which it returns, and at which its fetch faults. The oracle is
-//! the same machine whose chip lists no interceptor, so that every transfer is eager: the log of the registers, the
-//! cycles, the core's state, and the memories are equal at every return to host code, whole and in slices.
+//! A core beside a master whose transfers `Transfers` describes (specs/architecture/interceptors.md, "Code in an
+//! output"): copies that rewrite the code that the core runs, out of which it returns, and at which its fetch faults.
+//! The oracle is the same machine whose chip lists no interceptor, so that every transfer is eager: the log of the
+//! registers, the cycles, the core's state, and the memories are equal at every return to host code, whole and in
+//! slices.
 //!
 //! The encodings follow DDI0553 rB.z, each at its instruction.
 

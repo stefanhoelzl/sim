@@ -113,7 +113,7 @@ pub(crate) struct Code {
 }
 
 /// How the code translated from a bus stands to the outputs of transfers that a master moves late: the ranges of its
-/// interceptors whose reads call (specs/architecture/access-site.md, "Code in an output").
+/// interceptors whose reads call (specs/architecture/interceptors.md, "Code in an output").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Outputs {
     /// The chip lists no interceptor: no fetch asks.

@@ -14,10 +14,10 @@ import dmabench_lines  # noqa: E402
 from test_wall_time import Work  # noqa: E402
 
 FW = common.ROOT / "bench/firmware/dmabench"
-# The mix's sequence, each kernel with its share of the study's votes in % (specs/planned/dma/dma-report.md, "Benchmarks
-# and phases") and the bytes of a call, as the C model's debug build counted them on the kernel's own ELF
-# (specs/planned/dma/dmabench-report.md): the channels' beats times their size and the 2D unit's output. periph's tables
-# and list's ring run on until main stops them, so those two vary by a few beats.
+# The mix's sequence, each kernel with its share of the study's votes in % (specs/planned/dma/dma-report.md at 70e57ea9b,
+# "Benchmarks and phases") and the bytes of a call, as the C model's debug build counted them on the kernel's own ELF
+# (specs/planned/dma/dmabench-report.md at 70e57ea9b): the channels' beats times their size and the 2D unit's output.
+# periph's tables and list's ring run on until main stops them, so those two vary by a few beats.
 KERNELS = {"copy": (5.2, 32_896), "message-irq": (24.8, 8_928), "message-poll": (7.1, 3_928), "ring-in": (19.6, 4_992),
            "ring-out": (11.0, 24_576), "periph": (8.2, 5_996), "list": (7.4, 9_924), "2d-poll": (6.0, 52_480),
            "2d-irq": (3.6, 26_112), "head": (7.1, 148)}

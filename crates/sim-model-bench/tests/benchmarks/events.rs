@@ -6,7 +6,7 @@
 //!
 //! And what `BenchDma` and the `BenchFifo`s did in the window of each dmabench kernel's ELF
 //! (specs/architecture/benchmarks.md, "dmabench"): the counts per call that the data fixes, as the C model of the bench board counted them on QEMU with
-//! `-icount` and on Renode, alike (specs/planned/dma/dmabench-report.md); none comes from a run of sim.
+//! `-icount` and on Renode, alike (specs/planned/dma/dmabench-report.md at `70e57ea9b`); none comes from a run of sim.
 
 use sim::time::Instant;
 use sim_model_bench::{BenchMachine, BoardEvents};
