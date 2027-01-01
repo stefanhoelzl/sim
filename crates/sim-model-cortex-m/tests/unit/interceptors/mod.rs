@@ -10,6 +10,7 @@
 //! - `turns`: two cores on one bus in turns, the second;
 //! - `two`: both copiers' ranges, in one memory and in two;
 //! - `seeds`: random programs;
+//! - `straddle`: an FP context across an end of a RAM;
 //! - `warm`: a set and a release allocate, flush, and compile nothing.
 
 use sim::memory::{
@@ -30,6 +31,7 @@ mod code;
 mod fp;
 mod frames;
 mod seeds;
+mod straddle;
 mod table;
 mod turns;
 mod two;
