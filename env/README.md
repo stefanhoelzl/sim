@@ -4,10 +4,10 @@ How builds and tests run: the machine, the native builds, the pinned container, 
 image definition is in this directory.
 
 ## Machine
-The GitHub Actions workflow `.github/workflows/gate.yml` runs `./x gate --full` on every pull request; on a push to
-`main` it only fills the caches that pull requests restore. Beside it, everything runs locally, and no service,
+The GitHub Actions workflow `.github/workflows/gate.yml` runs the gate on every pull request and, on demand, on a
+feature's branch; on a push to `main` it only fills the caches that the others restore. Beside it, everything runs locally, and no service,
 timer, or daemon stays running. Agents run on the host.
-Builds, tests, and gates run natively: `./x cargo`, `./x check`, and `./x gate`, with the pinned tools that their stage
+Builds and tests run natively: `./x cargo`, `./x check`, and `./x coverage`, with the pinned tools that their stage
 modules install on first use. `./x vectors`, `./x hw`, and `./x perf` run natively too, and `./x board` builds a
 capture board with the pinned KiCad, which the boards' library installs through its tool module on first use
 (`hardware/boards/lib/src/cache.py`), and with ST's pin data, a pinned download too. The pinned podman container
@@ -100,10 +100,9 @@ hash. Adjustments for boards and runners live as overlays in the repository, and
 [the corpus manual](../corpus/README.md).
 
 ## Builds
-- Native builds use no sccache. Each worktree has its own `target/`, and a new workspace starts with it empty. A cold
-  gate takes a few minutes more than a warm one.
-- Plain cargo and `./x cargo` build into `target/native`, which the root `.cargo/config.toml` names; the gate builds
-  each Cargo workspace into `target/native/workspace/<its directory>`.
+- Native builds use no sccache. Each worktree has its own `target/`, and a new workspace starts with it empty.
+- Plain cargo and `./x cargo` build into `target/native`, which the root `.cargo/config.toml` names; `./x check` and
+  `./x coverage` build each other Cargo workspace into `target/native/workspace/<its directory>`.
 - In the container, a shared sccache in the persistent cache volume serves all worktrees and branches. `./x` mounts the
   worktree's `target/` at `/target` and sets `CARGO_TARGET_DIR=/target` for every container build, so paths compiled
   into those binaries are the same in every worktree. Inside the container, `<worktree>/target` is the same directory,

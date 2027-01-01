@@ -101,7 +101,7 @@ File: `build/pins.json`.
       state of every supply switch (`SWITCH_STATES`).
 - [ ] The report lists the pins whose `min_edge_ns` is null: firmware must not drive them.
 - [ ] The board builds from a copy that holds only the files git carries.
-- [ ] `./x gate` passes.
+- [ ] The gate passes (`specs/process/README.md`, "The gate").
 - [ ] The report names what the fab has to confirm: each footprint drawn for this board, and parts with little stock.
 - [ ] The board has its line in the root `AGENTS.md` and in `hardware/boards/AGENTS.md`.
 

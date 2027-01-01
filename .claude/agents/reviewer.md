@@ -49,10 +49,9 @@ You read a feature's design note before code, against the code it touches.
   the author where an oracle exists.
 
 ## The diff review
-You read a finished feature's diff from the commit the brief names, next to its design note, after `./x gate`.
+You read a finished feature's diff from the commit the brief names, next to its design note, after the gate.
 Style is the linters' and Vale's.
-1. **Gate summary:** its commit is the one you review, the tree was clean, and every check passed or was skipped
-   with its reason.
+1. **Gate run:** its commit (`gh run view <run> --json headSha,conclusion`) is the one you review, and it passed.
 2. **Oracle tests unchanged:** `git diff` against the commit of the note's `Oracle tests:` line, or the author's
    first commit, shows no change to those tests. A weakened comparison, removed assertion, wider tolerance, new skip,
    or changed expected value elsewhere needs a reason that holds; expected values come from a cited source, never

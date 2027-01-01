@@ -23,7 +23,7 @@ const BKPT: u32 = 0xBE00;
 pub(crate) fn elf_dir() -> PathBuf {
     std::env::var_os("SIM_BENCH")
         .map(PathBuf::from)
-        .expect("SIM_BENCH is unset: the benchmark tests run in ./x gate, which builds their ELFs")
+        .expect("SIM_BENCH is unset: the benchmark tests run in the gate (gate.yml), which builds their ELFs")
 }
 
 /// Runs to the next stop within `end`, which must be a halt at `BKPT #imm`; returns its cycle count.

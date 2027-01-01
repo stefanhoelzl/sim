@@ -1,4 +1,7 @@
-"""The gate's speed check (specs/architecture/benchmarks.md, "The gate's speed check"; testing.md "System tests"): the numbers of
+# /// script
+# requires-python = ">=3.13"
+# ///
+"""`./x speed`, the gate's speed check (specs/architecture/benchmarks.md, "The gate's speed check"; testing.md "System tests"): the numbers of
 `./x bench` (tools/bench/bench.py) of the tree.
 
 It fails where bench/numbers.toml isn't current: of these tools and ELFs, every benchmark measured and no other, each
@@ -6,16 +9,16 @@ number within CURRENT_PERMILLE of the measured. Its line reports, and never fail
 instructions rise more than LIMIT_PERCENT over main's file (on main's own commit, over the parent's); the comparison is
 over the benchmarks both hold with the same ELF: it names those with another ELF and counts those main's file lacks as
 new. It ends with the approximate realtime factors
-(bench.realtime), which no verdict uses. The gate gives it a file for the table as Markdown, which the workflow adds
-to the job summary. It runs on every host with the CPU flags bench.tools requires: under
+(bench.realtime), which no verdict uses. In GitHub Actions the line and the table, as Markdown,
+go to the job summary too. It runs on every host with the CPU flags bench.tools requires: under
 valgrind, each of them measures the same synthetic CPU."""
-import pathlib, sys
+import os, pathlib, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "tools/gate"))
 sys.path.insert(0, str(ROOT / "tools/bench"))
-import bench  # noqa: E402
+import bench, workspace  # noqa: E402
 from bench import NotUsable  # noqa: E402
 from common import BenchError, finished  # noqa: E402
 
@@ -128,3 +131,24 @@ def check(ws, env=None, summary=None):
             summary.write_text(bench.markdown(measured, None if reason else base, factors, LIMIT_PERCENT, notes))
         return ok, detail
     return speed_check
+
+
+def main():
+    log, table = ROOT / "target/speed.log", ROOT / "target/speed.md"
+    log.parent.mkdir(exist_ok=True)
+    for f in (log, table):
+        f.unlink(missing_ok=True)
+    try:
+        ws = next(w for w in (workspace.load(ROOT, d) for d in workspace.discover(ROOT)) if w.speed)
+    except workspace.WorkspaceError as e:
+        sys.exit(f"x speed: {e}")
+    ok, detail = check(ws, summary=table)(log)
+    print(log.read_text() if log.exists() else "", f"speed: {'pass' if ok else 'FAIL'}: {detail}", sep="", flush=True)
+    if path := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(path, "a") as f:
+            f.write(f"speed: {detail}\n\n{table.read_text() if table.exists() else ''}")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

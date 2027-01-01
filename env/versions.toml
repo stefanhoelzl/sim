@@ -120,7 +120,7 @@ version = "3e"
 url = "https://www.jhauser.us/arithmetic/TestFloat-3e.zip"
 sha256 = "6d4bdf0096b48a653aa59fc203a9e5fe18b5a58d7a1b715107c7146776a0aad6"
 
-# Vale (./x gate, tools/gate/docs.py): the prose linter, the Google style package and the Hunspell en_US
+# Vale (./x docs, tools/gate/docs.py): the prose linter, the Google style package and the Hunspell en_US
 # dictionary for Vale.Spelling. The dictionary is LibreOffice's en_US (pinned by commit). Nothing is fetched at run time.
 [[download]]
 name = "vale"

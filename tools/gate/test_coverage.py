@@ -1,9 +1,9 @@
-"""The coverage verdict of `./x gate`: a file below 100 % regions fails and its uncovered regions are reported; a report
+"""The verdict of `./x coverage`: a file below 100 % regions fails and its uncovered regions are reported; a report
 without a file of the measured crates fails. The marks of the unit tests' watchdog: a test binary without one fails."""
 import json, pathlib, sys, unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import gate  # noqa: E402
+import coverage  # noqa: E402
 
 ROOT = "/repo"
 
@@ -27,14 +27,14 @@ def counted(path):
 
 class CoverageVerdictTest(unittest.TestCase):
     def test_every_file_at_full_coverage_passes(self):
-        ok, _, lines = gate.coverage_verdict(summary(("crates/a/src/lib.rs", 4, 4), ("crates/b/src/lib.rs", 1, 9)),
+        ok, _, lines = coverage.coverage_verdict(summary(("crates/a/src/lib.rs", 4, 4), ("crates/b/src/lib.rs", 1, 9)),
                                              lambda: self.fail("no export needed"), ROOT, counted)
         self.assertEqual((ok, lines), (True, []))
 
     def test_a_file_below_full_coverage_fails_and_names_its_uncovered_regions(self):
         full = export(("crates/a/src/lib.rs", [(3, 1, 2), (7, 5, 0)]),
                       ("crates/a/src/lib.rs", [(3, 1, 1), (7, 5, 0)]))  # a second copy of the function, as one per binary
-        ok, detail, lines = gate.coverage_verdict(summary(("crates/a/src/lib.rs", 1, 2), ("crates/a/src/x.rs", 3, 3)),
+        ok, detail, lines = coverage.coverage_verdict(summary(("crates/a/src/lib.rs", 1, 2), ("crates/a/src/x.rs", 3, 3)),
                                                   lambda: full, ROOT, counted)
         self.assertFalse(ok)
         self.assertIn("crates/a/src/lib.rs", detail)
@@ -42,11 +42,11 @@ class CoverageVerdictTest(unittest.TestCase):
 
     def test_a_region_only_another_copy_ran_is_still_uncovered(self):
         full = export(("crates/a/src/lib.rs", [(3, 1, 1), (7, 5, 0)]), ("crates/a/src/lib.rs", [(3, 1, 0), (7, 5, 1)]))
-        lines = gate.coverage_verdict(summary(("crates/a/src/lib.rs", 1, 2)), lambda: full, ROOT, counted)[2]
+        lines = coverage.coverage_verdict(summary(("crates/a/src/lib.rs", 1, 2)), lambda: full, ROOT, counted)[2]
         self.assertEqual(len(lines), 2)
 
     def test_a_report_without_a_measured_file_fails(self):
-        ok, _, _ = gate.coverage_verdict(summary(("crates/b/src/lib.rs", 1, 1)), lambda: {}, ROOT, counted)
+        ok, _, _ = coverage.coverage_verdict(summary(("crates/b/src/lib.rs", 1, 1)), lambda: {}, ROOT, counted)
         self.assertFalse(ok)
 
 
@@ -64,12 +64,12 @@ class MarkTest(unittest.TestCase):
                           json.dumps({"reason": "build-finished", "success": True}), "   Compiling sim v0.0.0"])
 
     def test_the_test_executables_are_those_of_test_artifacts(self):
-        self.assertEqual(gate.test_executables(self.MESSAGES), ["/t/deps/unit-1a", "/t/deps/sim-2b"])
+        self.assertEqual(coverage.test_executables(self.MESSAGES), ["/t/deps/unit-1a", "/t/deps/sim-2b"])
 
     def test_a_binary_without_its_mark_fails(self):
-        executables = gate.test_executables(self.MESSAGES)
-        self.assertEqual(gate.unmarked(executables, {"unit-1a"}), ["/t/deps/sim-2b"])
-        self.assertEqual(gate.unmarked(executables, {"unit-1a", "sim-2b"}), [])
+        executables = coverage.test_executables(self.MESSAGES)
+        self.assertEqual(coverage.unmarked(executables, {"unit-1a"}), ["/t/deps/sim-2b"])
+        self.assertEqual(coverage.unmarked(executables, {"unit-1a", "sim-2b"}), [])
 
 
 if __name__ == "__main__":
