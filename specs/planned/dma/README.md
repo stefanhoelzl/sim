@@ -1,6 +1,6 @@
 # Milestone: DMA, masters beside the core
 
-Status: building; the milestone read's findings decided by the human (2026-12-19). Builds on main (a2689f746). Concept: [concept.md](concept.md); for what replaces features 6a, 6b, and 7, [interceptors.md](interceptors.md).
+Status: building; the milestone read's findings decided by the human (2026-12-19). Builds on main (e72bc3187), rebased from a2689f746 when the floating-point milestone merged. Concept: [concept.md](concept.md); for what replaces features 6a, 6b, and 7, [interceptors.md](interceptors.md).
 
 ## Goal
 The framework supports bus masters beside the core, and their transfers are exact against the time model at close to

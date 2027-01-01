@@ -185,7 +185,8 @@ transcribed from the pseudocode, and of
 - **The entry's limit.** A frame below the active stack's limit sets SP to the limit, stores the return address and the
   xPSR where they lie at the limit or higher, and no other word, and records STKOF in `derived`, which the rare path
   takes as a derived exception. Where a store of the two faults, the Configurable Fault Status Register (CFSR) has
-  STKERR beside STKOF, whose UsageFault stays the one derived exception.
+  STKERR beside STKOF, whose UsageFault stays the one derived exception: the simulator's choice, which no board
+  vector shows.
 - **The block's max** counts a STKOF where it costs more than the instructions after it
   ([the budget](translator.md#the-budget)).
 

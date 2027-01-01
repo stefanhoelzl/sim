@@ -354,7 +354,9 @@ code](../../crates/sim-arch-armv8m/src/translate/mod.rs)), so the exit's give-ba
   those of a stack that lies past a DMA's buffers.
 - While a range touches one small range, every small range of its direction takes the helper.
 - An exception's frame that starts a transfer doesn't end its run ([agenda](agenda.md#limits)): the limits of that run are
-  from before the range, and so is the code that it translated from it.
+  from before the range, and so is the code that it translated from it. The words of a floating-point context that an
+  entry stores or a return loads are part of the frame. The lazy save isn't a case of it: its slow path ends the run
+  right after the save.
 - Code that runs in the output of a lazy transfer is slow, an entry of the generated code and a pass over the wake-ups per
   instruction; no firmware of [the study](../planned/dma/dma-report.md) has it.
 - The map leaves out a range plain for writes alone; no model has one.
