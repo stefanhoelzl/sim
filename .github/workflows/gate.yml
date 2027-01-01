@@ -1,5 +1,6 @@
 # The full gate on every pull request and on demand (specs/architecture/testing.md, "The scoped gate and CI"); on a push
-# to main only the caches that pull requests restore. The ruleset merges only an up-to-date pull request whose gate
+# to main only the caches that pull requests restore; called by /ship with `light` before a pull request exists, only
+# the fast check (`./x check --full`). The ruleset merges only an up-to-date pull request whose gate
 # passed, by rebase, so the tree a merge pushes to main is the one its pull request's gate already checked.
 name: gate
 
@@ -8,6 +9,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      light:
+        description: Only the light checks, for /ship
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -18,7 +25,8 @@ concurrency:
 
 jobs:
   gate:
-    if: ${{ github.event_name != 'push' }}
+    # /ship's call arrives as the push of its throwaway branch
+    if: ${{ inputs.light || github.event_name != 'push' }}
     runs-on: ubuntu-24.04
     # 40: the simulator's checks alone took 13.5 min at the interrupts milestone's end (coverage 6.5, compile, bench,
     # and speed about 2 each), cut twice at 15 before the firmware's, the tools', and the docs' checks ran: 30 for
@@ -34,15 +42,20 @@ jobs:
         if: ${{ github.event_name == 'pull_request' }}
         run: git fetch --no-tags --depth=1 origin +refs/heads/main:refs/heads/main  # the speed check compares with main
       - uses: ./.github/actions/setup
-      - run: sudo apt-get update && sudo apt-get install -y valgrind   # the speed check's callgrind
-      - run: ./x gate --full
+      - name: The light checks
+        if: ${{ inputs.light }}
+        run: ./x check --full
+      - if: ${{ !inputs.light }}
+        run: sudo apt-get update && sudo apt-get install -y valgrind   # the speed check's callgrind
+      - if: ${{ !inputs.light }}
+        run: ./x gate --full
       - name: Disk use
-        if: ${{ !cancelled() }}
+        if: ${{ !inputs.light && !cancelled() }}
         run: |
           df -h /
           du -sh target ~/.cache/sim-dev ~/.cargo ~/.rustup || true
       - name: Summary
-        if: ${{ !cancelled() }}
+        if: ${{ !inputs.light && !cancelled() }}
         run: |
           if [ -f target/gate-summary.txt ]; then
             {
@@ -57,7 +70,7 @@ jobs:
             { echo; cat target/gate-speed.md; } >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/upload-artifact@v7.0.1
-        if: ${{ !cancelled() }}
+        if: ${{ !inputs.light && !cancelled() }}
         with:
           name: gate-logs
           path: |
@@ -67,7 +80,7 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
       - uses: actions/upload-artifact@v7.0.1  # each capture board as the gate built it: to look at, and to order
-        if: ${{ !cancelled() }}
+        if: ${{ !inputs.light && !cancelled() }}
         with:
           name: boards
           path: |
@@ -78,7 +91,7 @@ jobs:
           if-no-files-found: warn
 
   caches:
-    if: ${{ github.event_name == 'push' }}
+    if: ${{ !inputs.light && github.event_name == 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
