@@ -2,13 +2,13 @@
 
 How a change reaches `main`, with the least work that still catches design issues early. The human decides the
 direction, a fresh review checks each milestone's design before its first feature, one author agent per feature writes
-its tests and code, two fresh reviews catch what the author can't see, and `./x gate` is what a machine guarantees. The
+its tests and code, two fresh reviews catch what the author can't see, and the gate in CI is what a machine guarantees. The
 evidence behind it is in [the facts about the process](facts.md).
 
 ```text
  milestone design ──► milestone review (fresh, once per milestone) ──► the features, each:
 
- human agrees ──► design note ──► design review ──► author: tests, code, ./x check ──► ./x gate
+ human agrees ──► design note ──► design review ──► author: tests, code, ./x check ──► the gate
                    (one page)      (fresh)                                                │
                                                                                            ▼
   /ship merges on human approval ◄── one commit ◄── lead checks the fixes ◄── diff review (fresh)
@@ -20,7 +20,7 @@ evidence behind it is in [the facts about the process](facts.md).
    brief, a context load, a gate run, and commits.
 3. **Two reviews, one round each.** A fresh reviewer reads the design note before code and the diff after it; once per
    milestone, the milestone's design before its first feature.
-4. **Machines check once.** `./x check` while working, `./x gate` once on the finished tree. The gate checks the
+4. **Machines check once.** `./x check` while working, the gate once on the finished tree. The gate checks the
    product, and of the tools only their few tests.
 5. **One commit per feature** on the milestone branch.
 6. **Thin tools.** A tool is a short list of external commands. A tool test exists only where a tool bug would pass
@@ -33,7 +33,7 @@ evidence behind it is in [the facts about the process](facts.md).
    firmware, and competitor work of later features while a feature's code is built, and the code of features that
    don't build on each other. A feature's code waits only for the code it builds on. Each author works in its own
    worktree; the lead squashes the features onto the milestone branch in order, and a conflict means a rebase and
-   `./x gate` again.
+   the gate again.
 
 ## Concepts
 - **Feature:** one framework step or one peripheral, built by one author, one commit; the simplest form that reaches
@@ -69,7 +69,7 @@ worktrees, from the milestone branch; a separate CodeHydra workspace is the huma
    no second review. A mechanism that stays unclear gets a spike by the author, measured against its target.
 3. **Author:** the tests first, as the first commit, then the code, with `./x check` while working. For a peripheral,
    the extractors and the reconciler write the requirement tests first.
-4. **`./x gate`** once, on the finished tree. At the milestone's last feature, `./x mutants --base <milestone
+4. **[The gate](#the-gate)** once, on the finished tree: the author pushes the feature's branch and runs it there. At the milestone's last feature, `./x mutants --base <milestone
    start>` runs too; the author sorts and fixes its survivors, `--survivors` reruns them and shows the fixes, and the
    sorting goes to the diff review with the full run's `survived.txt` and the rerun's `survived-rerun.txt`
    ([mutation testing](../architecture/testing.md#mutation-testing)).
@@ -78,9 +78,9 @@ worktrees, from the milestone branch; a separate CodeHydra workspace is the huma
    The author fixes; the lead checks each fix against its finding. There is no re-review.
 6. **One commit:** the lead squashes the feature onto the milestone branch, its docs commits since the last feature's
    (design note, decisions, reviews, measured entries) folded into it, so a milestone is about one commit per feature.
-   A commit a doc cites names that feature's commit. A conflict means a rebase and `./x gate` again.
-7. **Clean up at once:** the lead removes each worktree, with its build directory and its branch, as soon as it is not
-   needed: a spike's when its result is in the note or its report, or when the spike is dropped; every other one the
+   A commit a doc cites names that feature's commit. A conflict means a rebase and the gate again.
+7. **Clean up at once:** the lead removes each worktree, with its build directory and its branch, the pushed one too, as soon as it is
+   not needed: a spike's when its result is in the note or its report, or when the spike is dropped; every other one the
    feature's agents used (draft, author, reviewers) right after the squash, before the lead starts other work.
    Evidence a note or spike report cites is committed to the milestone branch first; nothing a doc cites lives only in
    a worktree. `git worktree list` then shows none of the feature's worktrees. Why: a worktree's build directory
@@ -127,26 +127,23 @@ A feature that measures its own cycles runs `./x bench-reference --simulator sim
 `./x bench` sees no speedup at equal instructions, and scales its approximate real-time factor from that measurement.
 
 ## The gate
-`./x gate --full` runs every check. For each Cargo workspace (the root one and `hardware/fw/`, by its
-`[workspace.metadata.gate]`) it runs `cargo fmt --check`, clippy, the compile tests, the doctests, `cargo doc` with
-the private items and warnings denied, the unit tests once under `llvm-cov` with nextest (each test binary under the
-[watchdog](../architecture/testing.md#unit-tests)) at 100 % regions outside `coverage-exempt`, `cargo deny`, and
-`cargo machete`; where the workspace sets them, the benchmark tests
-(`bench`, in the release profile) and the speed check (the numbers of `./x bench` against `bench/numbers.toml`, which must
-be current; the summary reports the rises over 2 % against `main`'s; see
-[System tests](../architecture/testing.md#system-tests-the-engine-configurations-and-the-system));
-then the tool tests, the build of each capture board of `hardware/boards/` (`./x board build`, every step, with the
-pinned KiCad and the board's pinned downloads; a build that fails or can't run fails the gate on every host), and for
-all Markdown, the link check and Vale. The summary is
-`target/gate-summary.txt`, the logs are in `target/gate-logs/`. A check joins the gate in the change that adds the
-first code it checks. `./x check` is the fast subset: formatting, clippy, and the unit tests under plain `cargo test`.
+The gate is the workflow `.github/workflows/gate.yml`: every check, each a step of one of its parallel jobs. It runs on
+every pull request, and on a feature's branch on demand: push the branch, `gh workflow run gate.yml --ref <branch>`, and
+`gh run watch` with the run's ID. No command runs all of it locally; each step is a command that runs alone.
+- **Each Cargo workspace**, the root one (jobs `sim`, `bench`, and `coverage`) and `hardware/fw/` (`firmware`): `cargo
+  fmt --check`, clippy, the compile tests, the doctests, `cargo doc` with the private items and warnings denied, `cargo
+  deny`, `cargo machete`, and `./x coverage`: the unit tests once under `llvm-cov` with nextest, each test binary under
+  the [watchdog](../architecture/testing.md#unit-tests), at 100 % regions outside `coverage-exempt`.
+- **The benchmarks and the tools** (`bench`): `./x test-tools`, the benchmark tests in the release profile, and `./x speed`, the numbers of `./x bench`
+  against `bench/numbers.toml`, which must be current; the run's summary reports the rises over 2 % against `main`'s (see
+  [System tests](../architecture/testing.md#system-tests-the-engine-configurations-and-the-system)).
+- **The capture boards** (`boards`): `./x board build` of each board of `hardware/boards/`, every step, with the pinned
+  KiCad and the board's pinned downloads.
+- **The docs** (`docs`): `./x docs`, the link check and Vale on all Markdown.
 
-`./x gate` and `./x check` without `--full` are scoped to the change: the paths that differ between the merge-base
-with `main` and the working tree, uncommitted edits and untracked files included. A check group, each workspace's
-checks (the speed check with the root workspace's), the tool tests, or the capture boards' builds, runs unless every
-changed path is on its skip list in `tools/gate/scope.toml`; the link check and Vale always run. A skipped check is a line
-`<name> skip 0 s  <reason>`, the summary's first lines name the base, and its last line counts the skipped checks.
-Without a ref `main`, every check runs.
+The job `gate`, which a merge requires, passes only when every other job passed. A check joins the workflow in the
+change that adds the first code it checks. `./x check` is the fast subset for local work: formatting, clippy, and the
+unit tests under plain `cargo test`, of every workspace.
 
 ## Public API
 Public API is everything users of the framework use: CLI options, GDB features, file formats, and whatever a

@@ -1,6 +1,6 @@
-# The full gate on every pull request and on demand (specs/architecture/testing.md, "The scoped gate and CI"); on a push
-# to main only the caches that pull requests restore; called by /ship with `light` before a pull request exists, only
-# the fast check (`./x check --full`). The ruleset merges only an up-to-date pull request whose gate
+# The gate: every check, on every pull request and on demand for a feature's branch (specs/process/README.md, "The
+# gate"), in parallel jobs; on a push to main only the caches that pull requests restore; called by /ship with `light`
+# before a pull request exists, only the fast check. The ruleset merges only an up-to-date pull request whose gate
 # passed, by rebase, so the tree a merge pushes to main is the one its pull request's gate already checked.
 name: gate
 
@@ -24,63 +24,135 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  gate:
-    # /ship's call arrives as the push of its throwaway branch
-    if: ${{ inputs.light || github.event_name != 'push' }}
+  light:
+    if: ${{ inputs.light }}
     runs-on: ubuntu-24.04
-    # 40: the simulator's checks alone took 13.5 min at the interrupts milestone's end (coverage 6.5, compile, bench,
-    # and speed about 2 each), cut twice at 15 before the firmware's, the tools', and the docs' checks ran: 30 for
-    # them. A capture board's build adds about 5 min on 4 cores (4 min measured on 4 of a faster host's), and KiCad's
-    # download and unpacking 3.5 min where the tool cache missed
-    timeout-minutes: 40
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup
+      - run: ./x check
+
+  # Each job of the gate runs on a pull request and on demand: /ship's call arrives as the push of its throwaway branch.
+  # A step runs whatever failed before it, so that one run reports every failure.
+  sim:
+    if: ${{ !inputs.light && github.event_name != 'push' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup
+      - run: ./x cargo fmt --all --check
+      # --all-targets leaves out the `test = false` targets of the test classes: each is named
+      - if: ${{ !cancelled() }}
+        run: ./x cargo clippy --workspace --all-targets --test compile --test benchmarks -- -D warnings
+      - name: Compile tests
+        if: ${{ !cancelled() }}
+        run: ./x cargo test --workspace --no-fail-fast --test compile
+      - name: Doctests
+        if: ${{ !cancelled() }}
+        run: ./x cargo test --workspace --no-fail-fast --doc
+      - if: ${{ !cancelled() }}
+        run: ./x cargo doc --workspace --no-deps --document-private-items
+        env: { RUSTDOCFLAGS: -D warnings }
+      - if: ${{ !cancelled() }}
+        run: ./x cargo deny check licenses bans
+      - if: ${{ !cancelled() }}
+        run: ./x cargo machete --skip-target-dir crates
+
+  bench:
+    if: ${{ !inputs.light && github.event_name != 'push' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2  # a run on main compares with HEAD^ (tools/gate/speed.py, main_text)
-      - name: Fetch main
-        if: ${{ github.event_name == 'pull_request' }}
-        run: git fetch --no-tags --depth=1 origin +refs/heads/main:refs/heads/main  # the speed check compares with main
+      - name: Fetch main, which the speed check compares with
+        if: ${{ github.ref != 'refs/heads/main' }}
+        run: git fetch --no-tags --depth=1 origin +refs/heads/main:refs/heads/main
       - uses: ./.github/actions/setup
-      - name: The light checks
-        if: ${{ inputs.light }}
-        run: ./x check --full
-      - if: ${{ !inputs.light }}
-        run: sudo apt-get update && sudo apt-get install -y valgrind   # the speed check's callgrind
-      - if: ${{ !inputs.light }}
-        run: ./x gate --full
-      - name: Disk use
-        if: ${{ !inputs.light && !cancelled() }}
+      - run: sudo apt-get update && sudo apt-get install -y valgrind   # the speed check's and the tool tests'
+      - name: Benchmark tests
         run: |
-          df -h /
-          du -sh target ~/.cache/sim-dev ~/.cargo ~/.rustup || true
-      - name: Summary
-        if: ${{ !inputs.light && !cancelled() }}
+          elfs=$(uv run --no-project tools/bench/build.py)
+          SIM_BENCH=$elfs ./x cargo test --workspace --release --no-fail-fast --test benchmarks
+      - if: ${{ !cancelled() }}
+        run: ./x speed
+      - if: ${{ !cancelled() }}
+        run: ./x test-tools
+
+  coverage:
+    if: ${{ !inputs.light && github.event_name != 'push' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup
+      - run: ./x coverage
+
+  firmware:
+    if: ${{ !inputs.light && github.event_name != 'push' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run: { working-directory: hardware/fw }
+    env:
+      # target-only of hardware/fw/Cargo.toml: the crates that build for the target alone
+      HOST: --workspace --exclude fw --exclude fw-target-test --exclude vectors-runner
+      TARGET: --target thumbv8m.main-none-eabihf -p fw -p fw-target-test -p vectors-runner
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup
+      - run: ../../x cargo fmt --all --check
+      - if: ${{ !cancelled() }}
+        run: ../../x cargo clippy $HOST --all-targets --test compile -- -D warnings
+      - if: ${{ !cancelled() }}
+        run: ../../x cargo clippy $TARGET --all-targets -- -D warnings
+      - name: Compile tests
+        if: ${{ !cancelled() }}
+        run: ../../x cargo test $HOST --no-fail-fast --test compile
+      - name: Doctests
+        if: ${{ !cancelled() }}
+        run: ../../x cargo test $HOST --no-fail-fast --doc
+      - if: ${{ !cancelled() }}
+        run: ../../x cargo doc $HOST --no-deps --document-private-items
+        env: { RUSTDOCFLAGS: -D warnings }
+      - if: ${{ !cancelled() }}
+        run: ../../x cargo doc $TARGET --no-deps --document-private-items
+        env: { RUSTDOCFLAGS: -D warnings }
+      - if: ${{ !cancelled() }}
+        run: ../../x coverage hardware/fw
+      - if: ${{ !cancelled() }}
+        run: ../../x cargo deny check licenses bans
+      - if: ${{ !cancelled() }}
+        run: ../../x cargo machete --skip-target-dir .
+
+  boards:
+    if: ${{ !inputs.light && github.event_name != 'push' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup
+      - name: Every capture board
         run: |
-          if [ -f target/gate-summary.txt ]; then
-            {
-              echo '```text'
-              cat target/gate-summary.txt
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "the gate wrote no summary; see the step's log" >> "$GITHUB_STEP_SUMMARY"
-          fi
-          if [ -f target/gate-speed.md ]; then  # the speed check's table, once it measured
-            { echo; cat target/gate-speed.md; } >> "$GITHUB_STEP_SUMMARY"
-          fi
-      - uses: actions/upload-artifact@v7.0.1
-        if: ${{ !inputs.light && !cancelled() }}
-        with:
-          name: gate-logs
-          path: |
-            target/gate-summary.txt
-            target/gate-speed.md
-            target/gate-logs/
-          retention-days: 14
-          if-no-files-found: warn
+          failed=0
+          for target in hardware/boards/*/src/target.py; do
+            board=$(basename "${target%/src/target.py}")
+            echo "::group::$board"
+            ./x board build "$board" || { failed=1; echo "::error::board $board"; }
+            echo "::endgroup::"
+          done
+          exit $failed
       - uses: actions/upload-artifact@v7.0.1  # each capture board as the gate built it: to look at, and to order
-        if: ${{ !inputs.light && !cancelled() }}
+        if: ${{ !cancelled() }}
         with:
           name: boards
           path: |
@@ -89,6 +161,27 @@ jobs:
             hardware/boards/*/build/fab/
           retention-days: 14
           if-no-files-found: warn
+
+  docs:
+    if: ${{ !inputs.light && github.event_name != 'push' }}
+    runs-on: ubuntu-slim  # one core, and no Rust: the checks are Python and Vale
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: ./x docs
+
+  # The check the ruleset requires: every job of the gate is in `needs`, or a merge ignores it. always(), since a skipped
+  # required check counts as passed.
+  gate:
+    needs: [sim, bench, coverage, firmware, boards, docs]
+    if: ${{ always() && !inputs.light && github.event_name != 'push' }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}
+        run: exit 1
 
   caches:
     if: ${{ !inputs.light && github.event_name == 'push' }}

@@ -11,7 +11,7 @@ reference configuration. Adding a core, a peripheral, or a board adds tests in i
 same. The tests belong to the development harness, not to the product.
 
 ```text
- layer                what runs                              oracle                     in ./x gate
+ layer                what runs                              oracle                     in the gate
  ─────────────────────────────────────────────────────────────────────────────────────────────
  unit tests           Rust tests per module, compile         the test's own assertions  yes
                       tests, doctests
@@ -71,8 +71,7 @@ A check marked "later" in the table joins the gate with the first code it checks
 Rust tests per module. The Rust test harness runs each test on a thread named after it. `./x check` runs them with
 plain `cargo test`, the tests of a binary in one process, which shows state they share; the gate runs them once, under
 coverage with nextest, a process per test, so that no two tests share the coverage counters, whose contention inflates
-a thread's CPU. The gate also runs the compile tests and the doctests. `./x check` and the gate skip the checks of a
-workspace that the change against `main` can't reach; `./x gate --full` runs every check. See
+a thread's CPU. The gate also runs the compile tests and the doctests. See
 [the gate](../process/README.md#the-gate).
 - Every rule has a test of its class: a runtime rule a unit test, a compile-time rule a compile test.
 - The watchdog (`sim-test-support`) holds every unit test to its limits. Each unit-test target links the crate
@@ -198,7 +197,7 @@ A firmware test runs firmware on a machine against a verdict from outside the si
   verdict, a timeout and an uncovered one included; cargo-gamma's own `--only-survivors` reruns only the plain
   survivors. The rerun writes its report to `target/mutants/<ws>/rerun/` and its list to `survived-rerun.txt`, keeps
   the full run's `survived.txt`, and exits 1 when its own list holds a mutant.
-- It runs once per milestone, at its last feature, beside `./x gate` and before the diff review; it's review input, not
+- It runs once per milestone, at its last feature, beside the gate and before the diff review; it's review input, not
   a gate. The author sorts every line of `survived.txt`: it writes a missing test; it marks an equivalent mutant
   with `// #[gamma::skip(<mutator>, reason = "...")]` beside its code; it lists noise, such as a `Debug` impl or a log
   text, with a reason; and a survivor that only an oracle test could catch becomes a backlog item for the spec
@@ -222,39 +221,27 @@ runs `./x memcheck [-p PACKAGE]... [FILTER...]` by hand. It's review input, not 
   profile in `tools/memcheck/nextest.toml` ends a test at 300 s in its place: by an estimate of 50 times, a unit test
   takes at most about 15 s, so 300 s leaves 20 times that for valgrind's start and a loaded machine.
 
-### The scoped gate and CI
-The gate's checks and its summary are [the process's](../process/README.md#the-gate); here is why it skips and where
-it runs.
-- **The unit of a skip is a whole check group**, never a part of one: the checks of a workspace (the speed check with
-  those of the root workspace), the tool tests, or the builds of the capture boards. The change is the paths that differ
-  between the merge-base with `main` and the working tree, untracked files and both names of a moved file included
-  (`tools/gate/change.py`).
-- **The skip lists** are one file, `tools/gate/scope.toml`, a table per group, each entry a glob of paths known not
-  to reach the group, with its reason; a glob matches by `PurePosixPath.full_match`, whose `*` stays inside a path
-  segment. A path no list names runs every group. `tools/gate/scope.py` reads the file from the working tree, never
-  from the base, and refuses a workspace without a table or a table without a workspace; without a `[board]` table
-  every change reaches the capture boards. The files every tool test
-  loads, the `Cargo.toml` of each workspace and its `coverage-exempt-files`, never skip the tool tests; `scope.py`
-  derives them from the manifests. The link check and Vale always run, on the whole tree.
-- **The capture boards' builds.** `gate.board_checks()` gives a check `board <name>` for each directory of
-  `hardware/boards/` with a `src/target.py`: `./x board build <name>`, every step of the board. The check is strict on
-  every host: no host condition skips it, and a build that fails or can't run fails the gate. So each input comes with
-  the checkout or from a pin. The tool module `tools/tool/kicad.py` has KiCad, with its simulator and its libraries; a
-  board's downloads come from `env/versions.toml` through `tools/tool/fetch.py`, and the Python packages from the
-  library's `uv.lock`. What no script can fetch, the target's I/O Buffer Information Specification (IBIS) file, comes
-  with the board's checkout.
-- **CI** is `.github/workflows/gate.yml` on GitHub's hosted `ubuntu-24.04`: on every pull request and on demand it
-  runs `./x gate --full`, the speed check included, after installing valgrind, and writes the summary and the speed
-  table into the job's summary and `target/gate-summary.txt`, `target/gate-speed.md`, and `target/gate-logs/` into an
-  artifact kept 14 days. A push to `main` only fills the caches that pull requests restore: the Rust toolchain and the
-  crates, keyed by `rust-toolchain.toml` and the lock files, and the tool cache, keyed by `env/versions.toml` and the
-  tool modules, both in the setup that the two jobs share (`.github/actions/setup`). The workflow reads only
-  (`contents: read`), uses no secret, runs on `pull_request`, never `pull_request_target`, cancels a superseded run
-  except on `main`, and ends a job at 15 minutes.
+### CI
+The checks and the jobs of `.github/workflows/gate.yml` are [the process's](../process/README.md#the-gate); here is how it
+runs them, on GitHub's hosted `ubuntu-24.04`.
+- **Every check runs on every change.** No list says which files reach which check, so no wrong entry can skip one.
+- **The parallel jobs** keep the time to that of the longest, the coverage of the root workspace. A step runs whatever
+  failed before it, so one run reports every failure. The jobs `docs` and `gate`, whose work needs one
+  core and no Rust, use `ubuntu-slim`.
+- **The capture boards' builds.** A board is a directory of `hardware/boards/` with a `src/target.py`. Each input of a
+  build comes with the checkout or from a pin. The tool module `tools/tool/kicad.py` has KiCad, with its simulator and
+  its libraries; a board's downloads come from `env/versions.toml` through `tools/tool/fetch.py`, and the Python
+  packages from the library's `uv.lock`. What no script can fetch comes with the board's checkout: the target's
+  I/O Buffer Information Specification (IBIS) file.
+- **The caches.** A push to `main` only fills the caches that the other runs restore: the Rust toolchain and the crates,
+  keyed by `rust-toolchain.toml` and the lock files, and the tool cache, keyed by `env/versions.toml` and the tool
+  modules, both in the setup that the jobs share (`.github/actions/setup`).
+- **Its rights.** The workflow reads only (`contents: read`), uses no secret, runs on `pull_request`, never
+  `pull_request_target`, and cancels a superseded run except on `main`.
 
 ## Details and edge cases
-- Failure output reports the first divergence and a short context around it. Test output stays terse; the gate
-  writes full logs to `target/gate-logs/`.
+- Failure output reports the first divergence and a short context around it. Test output stays terse; `./x check`
+  writes full logs to `target/check-logs/`.
 - A test uses `expect` with a message that names what it expected, never `unwrap`, so that a failure says what broke;
   `clippy.toml` enforces it.
 - Areas where other simulators have known bugs have a mark in the core's reference notes.

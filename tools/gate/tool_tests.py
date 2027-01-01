@@ -10,7 +10,7 @@ import contextlib, os, pathlib, signal, subprocess, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TIMEOUT = 300  # seconds, of the tool tests of one directory
-PYTHON = ">=3.13"  # as the stages' requires-python: PurePosixPath.full_match (scope.py)
+PYTHON = ">=3.13"  # as the stages' requires-python
 
 
 def argvs(root, paths):

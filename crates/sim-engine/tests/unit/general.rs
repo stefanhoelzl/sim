@@ -416,7 +416,7 @@ fn a_general_target_runs_as_a_plain_one() {
 }
 
 /// The helpers' other paths on the same chip, so that one chip's helpers take each of their arms
-/// (`tools/gate/gate.py`, `uncovered`): a load of the stamp, whose read stores into its target, answers its value and a
+/// (`tools/gate/coverage.py`, `uncovered`): a load of the stamp, whose read stores into its target, answers its value and a
 /// change, and a store into the code's plain bytes, neither ending the run; an unaligned load and store in the code's window, Normal memory, split into transfers; and a load and a
 /// store where no window is, each a bus fault that enters `HardFault`.
 #[test]

@@ -1,4 +1,7 @@
-"""The docs checks of `./x gate` over the repository's Markdown files (tracked and untracked, not
+# /// script
+# requires-python = ">=3.13"
+# ///
+"""`./x docs`: the docs checks over the repository's Markdown files (tracked and untracked, not
 ignored): `links`, every relative link names a file or directory that exists and, into a Markdown file, a heading or
 HTML anchor in it; and `vale`, Vale with `.vale.ini` as it is, every alert a failure. Each returns (ok, detail, log
 text). Standard library only, with Vale's tool module (tools/tool/vale.py)."""
@@ -181,3 +184,12 @@ def vale_check(root):
         first = lines[0] if lines else f"exit {r.returncode}"
         return False, f"{alerts} alerts: {first}", "\n".join(lines)
     return True, f"{len(checked)} of {len(files)} files styled", "no alert"
+
+
+if __name__ == "__main__":
+    ROOT, failed = pathlib.Path(__file__).resolve().parents[2], False
+    for name, check in (("links", links_check), ("vale", vale_check)):
+        ok, detail, text = check(ROOT)
+        failed |= not ok
+        print(f"{name}: {'pass' if ok else 'FAIL'}: {detail}" + ("" if ok else f"\n{text}"), flush=True)
+    sys.exit(1 if failed else 0)

@@ -68,7 +68,7 @@ a check compares them with their generator's output once the first generator exi
 
 ## Code names
 - Put code names, commands, and paths in backticks: `EngineConfig`, `optimize()`, `sim_ir::passes`, `sim-engine`,
-  `./x gate`. (R)
+  `./x check`. (R)
 - Every `CamelCase`, `snake_case()`, and `a::b` name in backticks in `specs/architecture/` exists in the code;
   commands, registers, and paths are exempt. (R)
 - In rustdoc, link a code name instead: [`Block`]. The reviewer checks that every doc link resolves. (R)
@@ -93,7 +93,7 @@ a check compares them with their generator's output once the first generator exi
   `decisions.md`. (R)
 
 ## Who checks what
-- Vale runs in `./x gate`, with its settings per directory in `.vale.ini`; every rule it runs is an error. A
+- Vale runs in the gate (`./x docs`), with its settings per directory in `.vale.ini`; every rule it runs is an error. A
   directory joins once it is rewritten.
 - The gate also runs the link check and the doctests.
 - The reviewer checks every rule marked (R), and reads each diagram against its text.

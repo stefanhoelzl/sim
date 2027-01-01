@@ -7,10 +7,12 @@
   ./x env [--tag | --build] [CMD...]   run CMD in the pinned dev container (builds the image once per definition)
   ./x hw [CMD...]                      run CMD natively with the board tools on PATH, under the lock fw-probe
   ./x cargo ARGS...                    native cargo
-  ./x check [--full]                   fmt, clippy, and the unit tests of every Cargo workspace; seconds
-  ./x gate [--full]                    every check a tree must pass to land; target/gate-summary.txt; skips the
-                                       checks the change against the merge-base with main can't reach
-                                       (tools/gate/scope.toml); --full: every check
+  ./x check                            fmt, clippy, and the unit tests of every Cargo workspace; seconds; every other
+                                       check runs in CI (.github/workflows/gate.yml)
+  ./x coverage [WORKSPACE]             the unit tests of a workspace (hardware/fw; the root one without it), a
+                                       process per test, at 100 % regions; prints the uncovered ones
+  ./x speed                            bench/numbers.toml against the tree's numbers and main's
+  ./x docs                             the link check and Vale, on all Markdown
   ./x bench [REF] [--write]            sim's deterministic numbers (tools/bench/bench.py): under callgrind, per
                                        benchmark, the window's host instructions of generated code and Rust, beside
                                        REF's bench/numbers.toml (the tree's without REF), and an approximate realtime
@@ -68,7 +70,8 @@ ROOT = pathlib.Path(__file__).resolve().parent
 COMMANDS = {
     "env": "tools/env/env.py", "hw": "tools/hw/stage.py", "perf": "tools/perf/perf.py", "corpus": "tools/env/env.py",
     "cargo": "tools/cargo/cargo.py", "fuzz": "tools/cargo/cargo.py",
-    "gate": "tools/gate/gate.py", "check": "tools/gate/gate.py",
+    "check": "tools/gate/check.py", "coverage": "tools/gate/coverage.py",
+    "speed": "tools/gate/speed.py", "docs": "tools/gate/docs.py",
     "test-tools": "tools/gate/tool_tests.py", "mutants": "tools/gate/mutants.py",
     "bench": "tools/bench/bench.py", "bench-reference": "tools/bench/reference.py",
     "vectors": "tools/vectors/vectors.py", "memcheck": "tools/memcheck/memcheck.py",

@@ -352,7 +352,7 @@ beside sim, QEMU with `-icount` and Renode run it, each ELF at [its rate](bench-
 
 ## The benchmark tests
 The test class `bench` runs the gate build on the bench machine: `crates/sim-model-bench/tests/benchmarks/`, the test
-target `benchmarks`. It runs in the release profile, outside coverage and `./x check`; `./x gate` builds the ELF
+target `benchmarks`. It runs in the release profile, outside coverage and `./x check`; the gate builds the ELF
 files and passes their directory in `SIM_BENCH`. Every benchmark is an entry of one list, checked by one pattern
 (`pattern.rs`), so adding a benchmark is its entry in `build.py`'s list, its lines, its stored cycles, and
 `./x bench --write`, with no test code. Beside the pattern, the same binary holds the tests of a mechanism on test
@@ -458,7 +458,7 @@ holds the window's instructions of the gate build at that measurement. A benchma
 `-`. No verdict uses the factor.
 
 ## The gate's speed check
-`tools/gate/speed.py` measures the tree as `./x bench` does and judges `bench/numbers.toml`:
+`./x speed` (`tools/gate/speed.py`) measures the tree as `./x bench` does and judges `bench/numbers.toml`:
 
 - It fails where the file isn't current: other tools, another ELF, a benchmark in only one of the file and the
   measurement, or a number more than 0.1 % off the measured. The fix is `./x bench --write`.
@@ -469,7 +469,7 @@ holds the window's instructions of the gate build at that measurement. A benchma
   lacks. The log and the Markdown name every skipped one. Where nothing is comparable (no local `main`, no file there,
   another format, or other tools), the line says why.
 - The line ends with the approximate real-time factors. The table goes to the log, and as Markdown to
-  `target/gate-speed.md` for the job summary.
+  `target/speed.md` and the job summary.
 
 ## `./x bench-reference`
 `./x bench-reference` measures wall time outside the container, each simulator alone on its own cores, and keeps one

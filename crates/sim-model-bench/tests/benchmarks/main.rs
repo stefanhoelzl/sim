@@ -3,7 +3,7 @@
 //! membench-code, membench-registers, irqbench, sigbench, and fpbench, checked by one pattern (`pattern.rs`); and the
 //! tests of a mechanism on test firmware: code in RAM (`code_in_ram.rs`, `flushes.rs`, `wipes.rs`), the core's clocks
 //! (`clocks.rs`), and the fast path's map on a chip of its own (`u585p.rs`). All built by `tools/bench/build.py` into
-//! the directory `SIM_BENCH` names, which `./x gate` sets. The test class `bench`, in the release profile, outside
+//! the directory `SIM_BENCH` names, which the gate sets. The test class `bench`, in the release profile, outside
 //! coverage and outside `./x check`.
 //!
 //! Each benchmark runs to its start trigger (`BKPT #1`), its stop trigger (`BKPT #2`), and its end (`BKPT #0`),

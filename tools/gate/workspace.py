@@ -1,5 +1,5 @@
-"""The Cargo workspaces of the repository and their `[workspace.metadata.gate]`, for `./x gate`, `./x check`, and
-`./x mutants`.
+"""The Cargo workspaces of the repository and their `[workspace.metadata.gate]`, for `./x check`, `./x coverage`,
+`./x speed`, and `./x mutants`.
 
 `discover(root)` finds every workspace under ROOT and fails on a package that belongs to none;
 `load(root, ws_dir)` reads one from the working tree: its members (the root package too, if it has one) and the members
@@ -18,7 +18,7 @@ SPEED_KEYS = {"package", "example", "features"}
 # The test classes of every workspace, each with the name of its test target (`tests/<name>/`); the unit tests are
 # the rest.
 TEST_CLASSES = {"compile": "compile"}
-# The class of the compute benchmarks: a class of the workspaces whose gate data sets `bench` (gate.py's bench check).
+# The class of the compute benchmarks: a class of the workspaces whose gate data sets `bench` (gate.yml's benchmark tests).
 BENCH_CLASS = "bench"
 BENCH_TARGET = "benchmarks"
 # The arguments of `cargo test` that select the unit tests: every class target is `test = false`.

@@ -13,7 +13,8 @@ edition = "2024"
 rust-version = "1.99"
 license = "AGPL-3.0-or-later"
 
-# The data `./x gate` and `./x check` read of this workspace (tools/gate/workspace.py).
+# The data `./x check` and `./x coverage` read of this workspace (tools/gate/workspace.py); gate.yml names
+# `target-only` too.
 # The firmware binaries build for thumbv8m.main-none-eabihf only. They and the host binary are outside coverage (the
 # README's "Limits"): the firmware binaries run only on hardware, and the host binary holds only the nusb adapter, the
 # probe-rs Session adapter, and the command-line main. Every other member is a host crate with tests.

@@ -29,7 +29,7 @@ bench-reference`; cortex-m-core; process-tooling; lean, the lean process (`propo
 bench-prediction. The connections milestone, signals between models and their timed events, is at commit `caefe55d3`
 (`git show caefe55d3:specs/planned/connections/README.md`). Four milestones are at commit `53b89502d` (`git show
 53b89502d:specs/planned/<milestone>/README.md`): memory-access, one access path for load, store, and fetch; exceptions,
-core exceptions for any architecture; ci, the full gate in GitHub Actions, a scoped gate locally, and tool modules; and
+core exceptions for any architecture; ci, the gate in GitHub Actions and tool modules; and
 mutants, the mutation run on cargo-gamma. The interrupts milestone, the NVIC, the SCB, and SysTick, is at commit
 `f1260dc14` (`git show f1260dc14:specs/planned/interrupts/README.md`), with the script that renames the architecture's
 crate at a rebase (`specs/planned/interrupts/rename-arch.py`). The floating-point milestone, the FPU of the Cortex-M33,
