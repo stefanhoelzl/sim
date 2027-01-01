@@ -16,7 +16,7 @@ Spec work every peripheral feature meets. Spec-pipeline files change only throug
 
 ## Topic: boot-u585
 Peripheral work the boot path still needs. Items that change a requirement's status run the spec pipeline first.
-- `A-fpu-interrupt`: the STM32U5's interrupt 95 follows FPSCR's cumulative flags but IXC, each enabled in SYSCFG [RM0456 r7 §15.3.3 p.655]: the core needs an output for these flags, and SYSCFG a model; found by the FP programs on the board (specs/planned/floating-point/fp-programs-report.md; human 2026-12-31)
+- `A-fpu-interrupt`: the STM32U5's interrupt 95 follows FPSCR's cumulative flags but IXC, each enabled in SYSCFG [RM0456 r7 §15.3.3 p.655]: the core needs an output for these flags, and SYSCFG a model; found by the FP programs on the board (specs/planned/floating-point/fp-programs-report.md at `c819a1fab`; human 2026-12-31)
 - `A-rcc-prescalers`: promote RCC-060-hpre-decode, RCC-061-ppre-decode and RCC-062-timer-clock-x2 from stub to modeled (HPRE/PPRE1-3 decode on CFGR2/CFGR3 writes, +1 hclk latency, recomputed hclk/pclk and gated lines, x2 timer clock for TIM2..4), with their model tests; spec pipeline first (human 2026-11-01 rcc-prescalers (a))
 - `A-rcc-sysreset`: software reset through RCC (SYSRESETREQ, RCC-075, a stub in legacy) and the reset-cause flags that survive it (RCC-074 retention); spec pipeline first; legacy's protected board tests pinned rcc.sysresetreq as an open input (human 2026-10-30 board-sysresetreq (a))
 - `acceptance-boot-aes`: acceptance-boot steps S12-S14, the AES peripheral (Cube example CRYP_AES_GCM); legacy built the rest of acceptance-boot (human 2026-10-30 acceptance-boot-scope)

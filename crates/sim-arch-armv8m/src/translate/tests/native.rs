@@ -1,7 +1,7 @@
 //! The native paths of the FP operations (`translate::native`) against the soft float, bit for bit in the result and in
-//! FPSCR (specs/planned/floating-point/native-paths.md, "Tests that decide done"): a loop of the core runs an
-//! instruction over the cases of a table in its RAM, on an engine with the paths and on one whose code calls the soft
-//! float alone. And that a path is taken, or refused: by the calls of the soft float, which it counts ([`CALLS`]).
+//! FPSCR (specs/architecture/floating-point.md): a loop of the core runs an instruction over the cases of a table in
+//! its RAM, on an engine with the paths and on one whose code calls the soft float alone. And that a path is taken, or
+//! refused: by the calls of the soft float, which it counts ([`CALLS`]).
 
 use sim::time::{Clock, CycleCount, Freq, Instant};
 use sim::{Budget, CoreState};

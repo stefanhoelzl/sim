@@ -1,8 +1,8 @@
-//! The soft float against Berkeley `TestFloat` 3e (specs/planned/floating-point/soft-float.md, "Tests that decide done"):
-//! its generator, `testfloat_gen`, built by `tools/tool/testfloat.py` on `SoftFloat` with the Arm VFP's NaNs, writes the
-//! operands, the result, and the exceptions of each case, with tininess detected before rounding, as Arm does. A test is
-//! one operation in one rounding mode, with FZ 0 and with FZ 1, and a run always has the same cases. The soft float
-//! isn't derived from `SoftFloat`, so a mismatch is an error of the soft float.
+//! The soft float against Berkeley `TestFloat` 3e (specs/architecture/floating-point.md): its generator,
+//! `testfloat_gen`, built by `tools/tool/testfloat.py` on `SoftFloat` with the Arm VFP's NaNs, writes the operands, the
+//! result, and the exceptions of each case, with tininess detected before rounding, as Arm does. A test is one
+//! operation in one rounding mode, with FZ 0 and with FZ 1, and a run always has the same cases. The soft float isn't
+//! derived from `SoftFloat`, so a mismatch is an error of the soft float.
 //!
 //! A case's FPSCR follows from its index ([`fpscr`]): N, Z, C, V, DN, and the cumulative flags, which an operation
 //! keeps; AHP but for the half precision; and `RMode`, the generator's for an operation that reads it, else any. With DN

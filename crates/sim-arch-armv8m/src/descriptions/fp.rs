@@ -1,9 +1,8 @@
-//! The FP instructions, and the decode tables of `Fpv5Single` (specs/planned/floating-point/fp-state.md, "How"). Those
-//! that only move bits: VLDR, VSTR, VLDM, and VSTM with VPOP and VPUSH; VMOV, VABS, and VNEG; VSEL; VMRS and VMSR. Those
-//! that round, compare, or convert each name an operation, whose native path or soft float the emitter writes
-//! ([`FpOperation`], specs/planned/floating-point/native-paths.md): VADD to VSQRT, the multiply-accumulates, VCMP, VCVT,
-//! VRINT, VMAXNM, and VMINNM. The core's own list holds none of them, so a core without an FPU decodes their words as
-//! NOCP.
+//! The FP instructions, and the decode tables of `Fpv5Single` (specs/architecture/floating-point.md). Those that only
+//! move bits: VLDR, VSTR, VLDM, and VSTM with VPOP and VPUSH; VMOV, VABS, and VNEG; VSEL; VMRS and VMSR. Those that
+//! round, compare, or convert each name an operation, whose native path or soft float the emitter writes
+//! ([`FpOperation`], specs/architecture/floating-point.md): VADD to VSQRT, the multiply-accumulates, VCMP, VCVT, VRINT,
+//! VMAXNM, and VMINNM. The core's own list holds none of them, so a core without an FPU decodes their words as NOCP.
 //!
 //! Every word of CP10 and CP11 that the encoding tables of Armv8.0-M allocate makes the FP check before anything else.
 //! One that doesn't execute checks CP10 alone, since its decode checks the coprocessor before it tests for UNDEFINED
@@ -1279,8 +1278,9 @@ pub static TABLES: Tables<Armv8m> =
 /// extension's [§C2.4.393 p.1228, §C2.4.402 p.1243].
 ///
 /// With CP10 off, the board raises NOCP for the allocated words alone, and UNDEFINSTR for each other one
-/// [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`, specs/planned/floating-point/spikes/fp-vectors.md, "The
-/// differences"], the M33's choice where the architecture leaves it to the implementation [§E2.1.229 p.2021-2022].
+/// [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`, specs/planned/floating-point/spikes/fp-vectors.md at c819a1fab,
+/// "The differences", number 1], the M33's choice where the architecture leaves it to the implementation [§E2.1.229
+/// p.2021-2022].
 fn is_allocated(hw1: u16, hw2: u16) -> bool {
     const DOUBLE: u16 = 1 << 8;
     const TRANSFER: u16 = 1 << 4;

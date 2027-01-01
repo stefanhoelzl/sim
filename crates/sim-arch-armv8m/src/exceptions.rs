@@ -1,13 +1,13 @@
 //! The exception model's decisions in Rust: the ones that the exception, the return, and the save block leave to it by
 //! a call (`BlockOut::call_state`), [`take_exception`], [`exception_return`], and [`take_preserve_fp_exception`]
 //! (specs/planned/exceptions/synchronous-exceptions.md, "The engine"; derived-exceptions.md;
-//! specs/planned/floating-point/fp-context.md), and
-//! what is due where the engine asks `Translate::execution` (specs/architecture/interrupts.md, "Taking an asynchronous
-//! exception"): whether an exception escalates to `HardFault` or locks the core up, what a fault of an entry or a
-//! return takes, and which pending exception is due, transcribed from the pseudocode with its function names
-//! (specs/architecture/testing.md, "Decisions"). Without the Security Extension, AIRCR, and DEMCR: no exception is
-//! Secure, PRIGROUP is 0, `DEMCR.MON_EN` is 0, and no NMI is raised. The registers of these words that are built are
-//! the crate's `scs` module's, and the interrupts' bits its `interrupts` module's.
+//! specs/architecture/floating-point.md), and what is due where the engine asks `Translate::execution`
+//! (specs/architecture/interrupts.md, "Taking an asynchronous exception"): whether an exception escalates to
+//! `HardFault` or locks the core up, what a fault of an entry or a return takes, and which pending exception is due,
+//! transcribed from the pseudocode with its function names (specs/architecture/testing.md, "Decisions"). Without the
+//! Security Extension, AIRCR, and DEMCR: no exception is Secure, PRIGROUP is 0, `DEMCR.MON_EN` is 0, and no NMI is
+//! raised. The registers of these words that are built are the crate's `scs` module's, and the interrupts' bits its
+//! `interrupts` module's.
 //!
 //! ```text
 //!  exception block ──► take_exception: a derived fault ──► DerivedLateArrival ────────► the target, or Lockup

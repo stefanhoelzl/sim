@@ -206,7 +206,7 @@ A `DebugMonitor` run costs about 0.45 ms of chip time and a run on the debugger 
 - Some hints still state rules of Armv8-M: `msr_value`, `MSR_WRITES`, the MSR and CPS state columns, and the value
   `SSAT` takes without its shift (`A-vectors-hints-to-facts`).
 - A VLDM or VSTM that faults in the middle has no input, since `record` fails on a memory fault; the board's answers
-  are the spike's (`specs/planned/floating-point/spikes/fp-vectors.md`).
+  are the spike's (`specs/planned/floating-point/spikes/fp-vectors.md` at `c819a1fab`).
 - `undefined-fp` covers the pairs of values of the words' free fields, a register's by four values, not every word.
 - The `DebugMonitor` step can't keep an open monitor, the bytes under SP, or a case that sets PRIMASK or FAULTMASK:
   the route gives those to the debugger.

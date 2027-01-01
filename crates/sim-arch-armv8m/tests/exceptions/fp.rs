@@ -1,10 +1,9 @@
 //! The author's tests of the FP check, of the FPU's registers, and of the FP loads and stores that end in an exception
-//! (specs/planned/floating-point/fp-state.md, "Tests that decide done"), on a core with `Fpv5Single`. Each scenario
-//! runs once to its halt in one run and once cut at every cycle, which runs the stepping versions, and ends alike.
-//! Every expected value is worked out by hand from the rule of DDI0553 rB.z cited at its test, never taken from a run
-//! of the code. An exception from reset escalates to `HardFault` [§E2.1.117 p.1969-1970]. The cycles are the test's
-//! cost classes: SVC, BKPT, and a raise 3, an entry 12, others 1. The encodings were checked with the pinned
-//! `arm-none-eabi-as`.
+//! (specs/architecture/floating-point.md), on a core with `Fpv5Single`. Each scenario runs once to its halt in one run
+//! and once cut at every cycle, which runs the stepping versions, and ends alike. Every expected value is worked out by
+//! hand from the rule of DDI0553 rB.z cited at its test, never taken from a run of the code. An exception from reset
+//! escalates to `HardFault` [§E2.1.117 p.1969-1970]. The cycles are the test's cost classes: SVC, BKPT, and a raise 3,
+//! an entry 12, others 1. The encodings were checked with the pinned `arm-none-eabi-as`.
 
 use super::{
     BFARVALID, BKPT, BX_LR, CODE, FLASH, FORCED, HARD_FAULT, LOCKUP, MSP, Machine, NOCP, PRECISERR,
@@ -425,8 +424,8 @@ fn vlldm_and_vlstm_raise_undefinstr_without_the_check() {
 /// A list of no register, which is UNPREDICTABLE, also from D16 on, which the FPU lacks [§C2.4.362 p.1153, §C2.4.482
 /// p.1409], is a NOP behind the check [100230 r1p0-08 §C.4 p.122]: VLDM r1! of no S register, VLDM r1! from d16 of an
 /// `imm8` of 0 and of 1, VSTM r1! from d16, and VLDM r1! from d17. The check is the whole one: it makes a context, FPCA 1 and FPSCR FPDSCR
-/// [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`, specs/planned/floating-point/spikes/fp-vectors.md, "The
-/// differences"]; one that its IT block skips makes none.
+/// [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`, specs/planned/floating-point/spikes/fp-vectors.md at c819a1fab,
+/// "The differences", number 3]; one that its IT block skips makes none.
 #[test]
 fn a_list_of_no_register_is_a_nop_behind_the_check() {
     let default = 1 << 25;
@@ -511,7 +510,7 @@ fn a_new_context_takes_fpscr_from_fpdscr() {
     }
 }
 
-// ---- arithmetic, comparisons, and conversions (specs/planned/floating-point/soft-float.md, "Tests that decide done") ----
+// ---- arithmetic, comparisons, and conversions (specs/architecture/floating-point.md) ----
 
 /// An instruction of each kind that calls the soft float, with a condition in an IT block.
 pub(super) const ARITHMETIC: [[u16; 2]; 35] = [
@@ -654,8 +653,8 @@ fn each_double_precision_form_is_undefined_behind_the_check() {
 /// VCVT of fixed point of 16 bits with 17 or 31 taken from them, a negative count of fraction bits, is UNPREDICTABLE
 /// [§C2.4.324 p.1076]; the M33 converts the 16-bit value with 32 less those, 15 or 1, fraction bits, behind the check and
 /// where its condition passes [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`,
-/// specs/planned/floating-point/spikes/fp-vectors.md, "The words"]: S0 from S16, from U16, and to S16, which saturates.
-/// With 16 taken it has no fraction bit.
+/// specs/planned/floating-point/spikes/fp-vectors.md at c819a1fab, "The words"]: S0 from S16, from U16, and to S16,
+/// which saturates. With 16 taken it has no fraction bit.
 #[test]
 fn a_negative_count_of_fraction_bits_converts_16_bits() {
     let value = |s: &mut Armv8mState| {

@@ -288,7 +288,7 @@ pub mod __private {
     /// `translator`, which hasn't run yet, with the FP operations in the form `form`, or the host's if it can't run it.
     ///
     /// The seam of the tests of the native FP paths, whose oracle is [`FpForm::Soft`]
-    /// (specs/planned/floating-point/native-paths.md, "Tests that decide done").
+    /// (specs/architecture/floating-point.md).
     #[must_use]
     pub fn with_fp_form<I: Translate, C: Chip>(
         mut translator: Translator<I, C>,

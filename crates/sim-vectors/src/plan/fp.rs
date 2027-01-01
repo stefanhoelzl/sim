@@ -209,7 +209,7 @@ const FLAGS: [(u32, usize); 4] = [(31, 5), (30, 15), (29, 16), (28, 17)];
 const CUMULATIVE: [(u32, usize); 6] = [(0, 19), (1, 23), (2, 25), (3, 27), (4, 28), (7, 30)];
 
 /// A row of a word that the plan's own rows don't show, of the spike on the board
-/// (specs/planned/floating-point/spikes/fp-vectors.md, "The words").
+/// (specs/planned/floating-point/spikes/fp-vectors.md at c819a1fab, "The words").
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Fixed {
     /// Its name.

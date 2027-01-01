@@ -1,4 +1,4 @@
-// A chip says which FPU its core has: one that names none doesn't compile (specs/planned/floating-point/fp-state.md).
+// A chip says which FPU its core has: one that names none doesn't compile (specs/architecture/floating-point.md).
 use sim::memory::{Chip, Shape, Target};
 use sim::signal::Input;
 use sim::time::Clock;

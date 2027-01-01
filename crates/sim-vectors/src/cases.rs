@@ -326,8 +326,8 @@ const DOUBLES: [u32; 42] = [
 
 /// The words of CP10 and CP11 that the FPU doesn't execute, UNDEFINED by the translator's verdict: those of an
 /// instruction's encoding or its double-precision form (`described`), whose decode may check CP10, else the others. The
-/// words of the spike on the board first (specs/planned/floating-point/spikes/fp-vectors.md, "The words"), then a
-/// covering of the free fields ([`covering`]), and behind it, so that no row before moves, the [`DOUBLES`].
+/// words of the spike on the board first (specs/planned/floating-point/spikes/fp-vectors.md at c819a1fab, "The words"),
+/// then a covering of the free fields ([`covering`]), and behind it, so that no row before moves, the [`DOUBLES`].
 pub(crate) fn undefined_fp(described: bool) -> Vec<Insn> {
     // VADD.F64, VCVT.F64.F32, and VMOV of D16; VLLDM, VLSTM, VDIV with op 1, a word beside VMAXNM's, and one of LDC2.
     let first: &[u32] = if described {

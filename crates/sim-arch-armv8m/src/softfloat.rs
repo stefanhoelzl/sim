@@ -1,5 +1,5 @@
-//! Single-precision floating point in integer arithmetic (specs/planned/floating-point/soft-float.md, "How"): each
-//! operation is a function of [`Operation`]'s type, whose address the generated code calls.
+//! Single-precision floating point in integer arithmetic (specs/architecture/floating-point.md): each operation is a
+//! function of [`Operation`]'s type, whose address the generated code calls.
 //!
 //! Transcribed from the pseudocode of DDI0553 rB.z with its names (`FPUnpack`, `FPRound`, `FPProcessNaNs`, `FPAdd`, ...)
 //! [DDI0553 rB.z §E2.1.140-181 p.1982-2000]. No host floating point is used: the pseudocode's real arithmetic is exact
