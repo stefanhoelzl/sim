@@ -170,11 +170,11 @@ class ImportTest(unittest.TestCase):
             return found | {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
         ours = {p.stem for p in HERE.glob("*.py")} | {"sims"}
         self.assertEqual(imports("common.py") & ours, {"build"})
-        self.assertEqual(imports("core.py") & ours, {"build", "common"})
+        self.assertEqual(imports("core.py") & ours, set())
         self.assertEqual(imports("bench.py") & ours, {"build", "common"})
-        self.assertEqual(imports("reference.py") & ours, {"bench", "build", "common", "core", "sims"})
+        self.assertEqual(imports("reference.py") & ours, {"bench", "build", "bundle", "common", "core", "sims"})
         for adapter in (HERE / "sims").glob("*.py"):
-            self.assertLessEqual(imports(f"sims/{adapter.name}") & ours, {"build", "core"})
+            self.assertLessEqual(imports(f"sims/{adapter.name}") & ours, {"build", "common", "core"})
 
 
 if __name__ == "__main__":

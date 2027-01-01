@@ -9,7 +9,6 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE))
 import build  # noqa: E402
 import common  # noqa: E402
-import core  # noqa: E402
 import dmabench_lines  # noqa: E402
 from test_wall_time import Work  # noqa: E402
 
@@ -173,7 +172,7 @@ class ElfTest(unittest.TestCase):
         build.build_dmabench(cls.dir, build.sizes())
 
     def vectors(self, elf):
-        address = core.symbol(elf, "vectors")
+        address = common.symbol(elf, "vectors")
         return struct.unpack("<126I", common.loaded(elf, address, 4 * 126))
 
     def test_an_elf_s_vectors_hold_its_kernel_s_handlers(self):
@@ -186,7 +185,7 @@ class ElfTest(unittest.TestCase):
                 name = "tick" if word == SYSTICK else f"line{word - LINE}"
                 fails = "Exception_Handler" if word == SYSTICK else f"Line{word - LINE}_Handler"
                 with self.subTest(k, word=word):
-                    self.assertEqual(table[word], core.symbol(elf, f"{prefix}_{name}" if word in taken else fails) | 1)
+                    self.assertEqual(table[word], common.symbol(elf, f"{prefix}_{name}" if word in taken else fails) | 1)
 
     def test_the_mix_branches_to_each_kernel_s_handlers(self):
         """Guards: a line that the mix's table of a kernel leaves out, or gives to another kernel."""
@@ -194,12 +193,12 @@ class ElfTest(unittest.TestCase):
         table = self.vectors(elf)
         for word in (SYSTICK, *range(LINE, LINE + 10)):
             name = "SysTick_Handler" if word == SYSTICK else f"Line{word - LINE}_Handler"
-            self.assertEqual(table[word], core.symbol(elf, name) | 1)
+            self.assertEqual(table[word], common.symbol(elf, name) | 1)
         for k, taken in VECTORS.items():
             prefix = f"dmabench_{k.replace('-', '_')}"
-            handlers = struct.unpack("<11I", common.loaded(elf, core.symbol(elf, f"{prefix}_handlers"), 44))
-            want = [core.symbol(elf, f"{prefix}_line{n}") | 1 if LINE + n in taken else 0 for n in range(10)]
-            want.append(core.symbol(elf, f"{prefix}_tick") | 1 if SYSTICK in taken else 0)
+            handlers = struct.unpack("<11I", common.loaded(elf, common.symbol(elf, f"{prefix}_handlers"), 44))
+            want = [common.symbol(elf, f"{prefix}_line{n}") | 1 if LINE + n in taken else 0 for n in range(10)]
+            want.append(common.symbol(elf, f"{prefix}_tick") | 1 if SYSTICK in taken else 0)
             with self.subTest(k):
                 self.assertEqual(list(handlers), want)
 
@@ -219,7 +218,7 @@ class ElfTest(unittest.TestCase):
 
     def test_the_mix_fits_its_ram(self):
         elf = self.dir / "dmabench.elf"
-        used = core.symbol(elf, "__bss_end") - core.symbol(elf, "__data_start") + 8192  # sections.ld's stack
+        used = common.symbol(elf, "__bss_end") - common.symbol(elf, "__data_start") + 8192  # sections.ld's stack
         self.assertLessEqual(used, RAM_LIMIT)
 
 

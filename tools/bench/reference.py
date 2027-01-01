@@ -1,79 +1,81 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.13"
-# dependencies = ["jeepney==0.9.0"]  # pinned: the D-Bus client of the platform profile's hold (pure Python)
 # ///
-"""`./x bench-reference`: our simulator, sim, against QEMU with -icount and Renode in wall time,
-on a quiet machine (specs/architecture/benchmarks.md, "./x bench-reference"). The measurement and its gates are core.py's.
+"""`./x bench-reference`: our simulator, sim, against QEMU with -icount and Renode in wall time, on a cloud machine
+(specs/architecture/benchmarks.md, "./x bench-reference").
 
-  tools/bench/reference.py [--force] [--simulator S,...] [--benchmark B,...] [--check] [--timeout MIN]
+  tools/bench/reference.py [--force] [--simulator S,...] [--benchmark B,...]
   tools/bench/reference.py --against FILE|REF [--benchmark B,...]
-  tools/bench/reference.py --sim-runner FILE --out FILE [--benchmark B,...] [--timeout MIN]
 
-bench/reference/reference.json holds an entry per simulator and benchmark: its key, its date, its run with what the
-gates saw, and sim's guest cycles and instructions: the window's host instructions of the gate build
-(bench.tree_numbers, counted once before the runs where sim runs), from which `./x bench` scales the realtime factor. A
-key has the machine (core.machine_key), core.py's sha256, the adapter's and what it names (binary, libraries, harness
-inputs), the hash of the ELF's loaded segments, the number of runs, and a competitor's rate of an ELF of the bench peripherals. The
-command runs the entries that are missing or whose key changed (--force: every one), of the named simulators and
-benchmarks, benchmark by benchmark, each simulator alone. Each combination is tried in turn until an attempt passes: a
-pre-check, then one run to its end, watched (core.Monitor), then the gates' check of what it saw (core.check);
-the first that passes is written to the file at once. Only a gate's refusal is tried again, until --timeout; any other
-failure ends its combination at once. Every attempt, accepted or not, is a line of
-target/bench-reference/attempts.jsonl. The command then names each combination not accepted with its last reason and its
-attempts, and exits 1. --check runs each accepted combination once more and flags a time that differs by more than
-CHECK_LIMIT. --against compares sim's entries with those of FILE or of REF's committed file, running nothing.
---sim-runner measures sim alone with another tree's runner on every benchmark whose ELF equals that of the reference
-file's sim entry, into the --out file, without instruction counts; the runner must run the bench machine, as a tree at
-connections feature 6c or later builds it (an earlier tree's runs the CPU-only machine, where membench-registers fails
-its run). A failure is one line on stderr and exit 1.
-"""
-import argparse, contextlib, datetime, json, os, pathlib, re, signal, statistics, sys, time, types
+bench/reference/reference.json holds an entry per simulator and benchmark: its key, its date, its runs, the kernel and
+the microcode of the machine, and sim's guest cycles and instructions: the window's host instructions of the gate
+build (bench.tree_numbers), from which `./x bench` scales the realtime factor. A key has the machine's type, its
+image, and its CPU model (MACHINE), core.py's sha256, the adapter's and what it names (a competitor's inputs, sim's
+binary), the hash of the ELF's loaded segments, the rule of the runs (core.RUNS), and a competitor's rate of an ELF
+of the bench peripherals. The command runs the entries that are missing or whose key changed (--force: every one), of the named simulators
+and benchmarks: an ssh-runner builds the parts that the tool cache lacks (bundle.py), then a machine of `cloudlift`
+measures the bundle (core.py), a JSON line per run. An entry is written as soon as its last run is in and each passed its
+verdict; one whose times haven't settled is named at the end. The command names each combination not measured with its
+reason, keeps its old entry, and exits 1. --against compares sim's entries with those of FILE or of REF's committed file,
+running nothing. A failure is one line on stderr and exit 1."""
+import argparse, contextlib, datetime, json, os, pathlib, re, shlex, shutil, signal, statistics, subprocess, sys, \
+    tempfile, threading, time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import bench  # noqa: E402
 import build  # noqa: E402
+import bundle  # noqa: E402
 import common  # noqa: E402
 import core  # noqa: E402
-from common import BENCHMARKS, CLOCK_HZ, BenchError, RunFailed, best  # noqa: E402
-from sims import qemu, renode, sim  # noqa: E402
-from tool import mold  # noqa: E402
-from tool.install import ToolError  # noqa: E402
-
-SIMULATORS = {a.NAME: a for a in (sim, qemu, renode)}
-RUNS = 1  # an entry's: the first run that passes the gates
-# The limits below are the human's (2026-12-07); their evidence: the runs of bench/reference/reference.json (core.py).
-TIMEOUT_MIN = 60  # the whole command, the only end of the attempts. Every combination's best quiet window adds up to
-#   5 min (sim 0.4, qemu-icount 1.6, renode 3.0), with a start and a pre-check each. The
-#   gates of 2026-12-11 accept 119 of the 124 real attempts of that day (core.py), so a refused attempt is rare.
-CHECK_LIMIT = 0.08  # --check: two consecutive quiet runs of sim (2026-12-07, windows of 50 ms or more, 233 pairs
-#   under the gates) differ by 1.5 % in the median, 7.8 % in nine of ten, 64.8 % at worst; the competitors' 4.6 %.
-
+from bundle import SIMULATORS  # noqa: E402
+from common import BENCHMARKS, CLOCK_HZ, BenchError, RunFailed  # noqa: E402
+from sims import renode, sim  # noqa: E402
 
 PATH = common.REFERENCE
-OUT = core.ROOT / "target/bench/reference"
-ATTEMPTS = pathlib.Path("target/bench-reference/attempts.jsonl")  # under core.ROOT; every attempt's line. Why (the
-#   human's, 2026-12-11): a refused run's time beside the accepted ones judges a limit from data, the siblings' first.
-PRECISION = ("Precision: one run against one, under the gates: an accepted run is within about 7.5 % of a quiet run's "
-             "time in nine of ten cases and about 11 % at most, where QEMU's embench-nsichneu varies by about 10 % on "
-             "its own; recent heavy load adds 1 to 4 %, which no gate sees. Which simulator is faster, and by how "
-             "much, not 3 %.")
-# Its evidence: the experiment of 2026-12-11 under the gates of that day (core.py; the tables in
-#   specs/planned/vectors-and-speed/data/gates-2026-12-11/ at 983c36404): the accepted runs' slowdown over the median of the quiet
-#   runs, p90 +6.0 to +7.9 % and at most +8.2 to +11.2 % per workload; QEMU embench-nsichneu's quiet runs alone spread
-#   from -2.1 to +11.0 % (loose_chosen.txt, loose.txt). Recent heavy load: the experiment's quiet control runs,
-#   interleaved with its loaded ones and passing every gate from a cool start, were +1.2 to +2.4 % slower in the median
-#   than its block of quiet runs before (QEMU embench-nsichneu +4.8 %, within its spread).
+OUT = common.ROOT / "target/bench/reference"  # per run, what its verdict read and the ends of its output
+PRECISION = ("Precision: between two full runs on two machines, a time differs by 0.2 % in the median benchmark, 1.4 % in nine "
+             "of ten, and 3.5 % at most for sim; by 0.2, 0.6, and 2.7 % for QEMU; and by 1.7, 4.8, and 12.7 % for Renode.")
+#   measured on 2027-01-02
+
+# The cloud machine: no run needs more than 2 cores. The image is uv's on Debian 13.
+MACHINE = {"instance": "c8a.large", "cpu": "AMD EPYC 9R45",
+           "image": "ghcr.io/astral-sh/uv@sha256:c6596cb2d83b5631eadfed47fc0e764ff04410627982464a773739d93a8a23a6"}
+LIBRARIES = ("libglib2.0-0t64 libpixman-1-0 libudev1 libncursesw6 libusb-1.0-0 libgcrypt20 libcurl4t64 liblzma5 libzstd1 "
+             "libstdc++6 libicu76")  # QEMU's, GDB's, and Renode's
+MEASURE = ("export DEBIAN_FRONTEND=noninteractive; apt-get update -qq >/dev/null && "
+           f"apt-get install -y -qq --no-install-recommends {LIBRARIES} >/dev/null && "
+           "uv run --no-project --python 3.13 core.py ")
+
+# The ssh-runner: the client of the skill, the packages that a part's build needs, and the parts' place there
+CLIENT = pathlib.Path.home() / ".claude/skills/ssh-runner/ssh-runner.ts"
+PACKAGES = {"numbers": "valgrind",
+            "qemu": "ninja-build pkg-config libglib2.0-dev libpixman-1-dev python3-venv flex bison"}
+REMOTE = "target/bench/parts"
+INSTALL = ("sudo apt-get update -qq >/dev/null && sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 "
+           "apt-get install -y -qq {} >/dev/null && ")
+BUILD = f"uv run --no-project python tools/bench/bundle.py {REMOTE} "
+
+START_TIMEOUT, SYNC_TIMEOUT, BUILD_TIMEOUT, STOP_TIMEOUT = 1800, 900, 3600, 35  # seconds, of the client's commands
+SESSION_END_TIMEOUT = 70  # seconds of a session's whole stop, within the 90 s of `x`
+MEASURE_MINUTES = 90  # cloudlift's own limit, from the launch
+MEASURE_TIMEOUT = (MEASURE_MINUTES + 20) * 60  # of cloudlift: 10 min for its results, and its search for a machine
+END_TIMEOUT = 60  # seconds a stopped command has, cloudlift to delete its machine, within the 90 s of `x`
+SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 
-def entry_key(machine, adapter, parts, elf, runs, module=core.__file__):
-    """An entry's key: MACHINE, the sha256 of the measuring MODULE, of ADAPTER (its file), its PARTS, the hash of ELF's
-    loaded segments, and the number of RUNS; and the "rate" of the bench peripherals' time base where ADAPTER applies one to ELF
-    (build.bench_rate), no part of a key without one."""
+class StepFailed(BenchError):
+    """An external command that failed or took too long."""
+
+
+def entry_key(machine, adapter, parts, elf, runs):
+    """An entry's key: MACHINE, the sha256 of core.py, of ADAPTER (its file), its PARTS, the hash of ELF's
+    loaded segments, and the rule RUNS of their number; and the "rate" of the bench board's clock where ADAPTER applies one
+    to ELF (build.bench_rate), no part of a key without one."""
     rate = adapter.rate(elf.stem) if hasattr(adapter, "rate") else None
-    return {"machine": machine, "measuring": common.sha256(module), "adapter": common.sha256(adapter.__file__),
-            "simulator": parts, "elf": common.elf_hash(elf), "runs": runs,
+    return {"machine": dict(machine), "measuring": common.sha256(core.__file__),
+            "adapter": common.sha256(adapter.__file__), "simulator": parts, "elf": common.elf_hash(elf), "runs": runs,
             **({"rate": dict(zip(("cycles", "instructions"), rate))} if rate else {})}
 
 
@@ -90,11 +92,11 @@ def load(path=PATH):
     return parse(path.read_text(), path) if path.exists() else {}
 
 
-def against(name, root=core.ROOT):
+def against(name, root=common.ROOT):
     """The entries of the file NAME, else of the reference file committed at the git revision NAME."""
     if pathlib.Path(name).is_file():
         return load(pathlib.Path(name))
-    rel = PATH.relative_to(core.ROOT)
+    rel = PATH.relative_to(common.ROOT)
     r = common.finished(["git", "show", f"{name}:{rel}"], timeout=60, cwd=root)
     if r.returncode:
         raise BenchError(f"{name}: no file and no {rel} at that revision")
@@ -119,133 +121,104 @@ def to_run(why, keys, every, simulators, benchmarks):
 
 
 def schedule(entries):
-    """The combinations [(simulator, benchmark)] of ENTRIES in order: benchmark by benchmark, ours first."""
+    """The combinations [(simulator, benchmark)] of ENTRIES as announced: benchmark by benchmark, ours first."""
     order = list(SIMULATORS)
     return sorted(entries, key=lambda e: (BENCHMARKS.index(e[1]) if e[1] in BENCHMARKS else len(BENCHMARKS), e[1],
                                           order.index(e[0]) if e[0] in order else len(order)))
-
-
-def cycles_of(benchmark, r):
-    """sim's guest cycles in the output of its run R; RunFailed where there are none."""
-    found = re.search(r"^cycles ([1-9]\d*)$", r["stdout"], re.M)
-    if not found:
-        raise RunFailed(f"{benchmark}: sim printed no guest cycles")
-    return int(found[1])
 
 
 def utc_now():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def log_attempt(log, entry, attempt, run, over, reason):
-    """A line of the attempts log LOG (None: none): ENTRY's ATTEMPT, its verdict ("accepted", else its REASON and the
-    gates OVER, core.check's, that it "exceeded"), and the measurement RUN without its output ("window_s" None where
-    there is none)."""
-    if log is None:
-        return
-    s, b = entry
-    line = {"time": utc_now(), "benchmark": b, "simulator": s, "attempt": attempt, "accepted": reason is None,
-            "reason": reason, "exceeded": list(over), "window_s": None,
-            **{k: v for k, v in (run or {}).items() if k != "stdout"}}
-    log.parent.mkdir(parents=True, exist_ok=True)
-    with open(log, "a") as f:
-        f.write(json.dumps(line) + "\n")
+# The entries of a command
+
+def judged(benchmark, run, directory):
+    """The entry's part of the line RUN of BENCHMARK (core.measure): {"window_s", "memory"}, no "memory"
+    where the line has none (Renode's); RunFailed unless it passes common.verdict, for which it is written to
+    DIRECTORY."""
+    shutil.rmtree(directory, ignore_errors=True)
+    directory.mkdir(parents=True)
+    for name, data in (("out.bin", run["bench_out"]), ("stdout.txt", run["stdout"]), ("log.txt", run["log"])):
+        if data is not None:
+            (directory / name).write_bytes(data.encode())
+    if run["r0"] is not None:
+        (directory / "r0.bin").write_bytes(bytes.fromhex(run["r0"]))
+    try:
+        common.verdict(benchmark, list(run["stops"]), directory, build.BENCH_COREMARK_ITERATIONS)
+    except RunFailed as e:
+        raise RunFailed(f"{e}; {run['error']}" if run["error"] else str(e)) from None
+    if not run["window_s"] or not run.get("memory", True):
+        raise RunFailed(f"{benchmark}: no time or no peak memory")
+    return {k: run[k] for k in ("window_s", "memory") if k in run}
 
 
-def attempt_line(entry, attempt, run, reason):
-    """ENTRY's ATTEMPT on the console, accepted or not: the measurement RUN's window time, gate values (the siblings'
-    mean share, the other threads' highest), mean clock, and temperatures; a refused one (REASON, the check's or a
-    failure's) starts with `# `."""
-    s, b = entry
-    g = (run or {}).get("gates") or {}
-
-    def value(key, unit, fmt="{:.0f}"):
-        return "-" if g.get(key) is None else fmt.format(g[key]) + unit
-
-    window = (run or {}).get("window_s")
-    line = (f"{b} {s}: {'-' if window is None else f'{window:.3f} s'}, "
-            f"siblings {value('siblings_mean_percent', ' %', '{:.1f}')}, "
-            f"other threads {value('other_threads_percent', ' %', '{:.1f}')}, clock {value('clock_mhz_mean', ' MHz')}, "
-            f"{value('temperature_go', '')}-{value('temperature', ' °C')}, attempt {attempt}")
-    return line if reason is None else f"# {line}: {reason}"
+def cycles_of(benchmark, runs):
+    """sim's guest cycles, equal in the lines RUNS of BENCHMARK; RunFailed where one has none or they differ."""
+    found = {m and int(m[1]) for m in (re.search(r"^cycles ([1-9]\d*)$", r["stdout"], re.M) for r in runs)}
+    if len(found) != 1 or None in found:
+        raise RunFailed(f"{benchmark}: sim's runs print no guest cycles or different ones")
+    return found.pop()
 
 
-def accepted(entry, run_one, stop_at, clock=time.monotonic, log=None):
-    """(the first run of ENTRY by RUN_ONE(simulator, benchmark) that passes, with its "attempt", or None; the failed
-    attempts' reasons; the number of attempts): a run's record of the gates is checked after its end (core.check); one
-    refused, or a gate's refusal before or around it (core.GateExceeded), is tried again until one passes or STOP_AT
-    (CLOCK's) comes; any other failure (a wrong verdict, no guest cycles, a crash, no debugger banner) ends it at once.
-    An attempt the timeout cuts counts; with none, the reason is the timeout. Each attempt is a line of LOG."""
-    s, b = entry
-    reasons, k = [], 0
-    while clock() < stop_at:
-        k += 1
+class Entries:
+    """The entries HELD and those of TODO as their runs come in, each written to PATH with its key of KEYS and, sim's,
+    its instructions of NUMBERS: `entries`, `failed` {entry: its reason}, and `unsettled`, the written ones whose times
+    didn't settle (core.settled)."""
+
+    def __init__(self, held, todo, keys, numbers, path):
+        self.entries, self.todo, self.keys, self.numbers, self.path = held, todo, keys, numbers, path
+        self.lines, self.written, self.failed, self.machine = {e: [] for e in todo}, [], {}, None
+        self.unsettled = []
+
+    def line(self, text):
+        """A line of the cloud machine: the machine, a run, or other output, which is printed."""
         try:
-            r = run_one(s, b)
-            if s == sim.NAME:
-                r = {**r, "cycles": cycles_of(b, r)}
-            over = core.check(r.get("gates") or {})
-            reason = f"{b}: {'; '.join(over.values())}" if over else None
-        except core.GateExceeded as e:
-            r, over, reason = e.run, {}, str(e)
-        except RunFailed as e:
-            log_attempt(log, entry, k, None, {}, str(e))
-            print(attempt_line(entry, k, None, f"failed, not a gate: {e}"), flush=True)
-            return None, [*reasons, str(e)], k
-        log_attempt(log, entry, k, r, over, reason)
-        print(attempt_line(entry, k, r, reason), flush=True)
-        if reason is None:
-            return {**{name: v for name, v in r.items() if name != "stdout"}, "attempt": k}, reasons, k
-        reasons.append(reason)
-    return None, reasons or ["the overall timeout, not started"], k
-
-
-def measured(entries, run_one, stop_at, clock=time.monotonic, on_accept=lambda e, r: None, log=None):
-    """({entry: {"runs": [the accepted run], and sim's "cycles"}}, {entry: (its last reason, its attempts)}) of ENTRIES
-    (accepted, each attempt a line of LOG), each in turn; ON_ACCEPT(entry, its result) as each is accepted."""
-    results, failed = {}, {}
-    for e in schedule(entries):
-        run, reasons, attempts = accepted(e, run_one, stop_at, clock, log)
-        if run is None:
-            failed[e] = reasons[-1], attempts
-            continue
-        results[e] = {"runs": [run]}
-        if "cycles" in run:
-            results[e]["cycles"] = run.pop("cycles")
-        on_accept(e, results[e])
-    return results, failed
-
-
-def checked(results, run_one, stop_at, clock=time.monotonic, log=None):
-    """--check: {entry: the time of a second accepted run over the first, less 1, or the text why there is none} of
-    RESULTS (each attempt a line of LOG); sim's guest cycles must agree."""
-    found = {}
-    for e in schedule(results):
-        run, reasons, _ = accepted(e, run_one, stop_at, clock, log)
-        if run is None:
-            found[e] = f"no second run: {reasons[-1]}"
-        elif run.get("cycles", results[e].get("cycles")) != results[e].get("cycles"):
-            found[e] = f"guest cycles {run['cycles']}, not {results[e]['cycles']}"
+            line = json.loads(text)
+        except ValueError:
+            line = None
+        if not isinstance(line, dict):
+            print(text, flush=True)
+        elif "machine" in line:
+            self.machine = line["machine"]
         else:
-            found[e] = run["window_s"] / results[e]["runs"][0]["window_s"] - 1
-    return found
+            self.run((line["simulator"], line["benchmark"]), line)
+
+    def run(self, entry, line):
+        """The run LINE of ENTRY; its last one, where every one passed, writes the entry."""
+        s, b = entry
+        if entry in self.failed:
+            return
+        try:
+            line |= {"judged": judged(b, line, OUT / s / b)}
+            runs = self.lines[entry] = [*self.lines[entry], line]
+            times = [r["window_s"] for r in runs]
+            if not core.finished(times):
+                return
+            result = {"runs": [r["judged"] for r in runs], "machine": self.machine}
+            if s == sim.NAME:
+                result |= {"cycles": cycles_of(b, runs), "instructions": bench.window(self.numbers["benchmarks"][b])}
+        except RunFailed as e:
+            self.failed[entry] = str(e)
+            print(f"# {b} {s}: {e}", flush=True)
+            return
+        self.entries = write(self.entries, {entry: {"key": self.keys[entry], **result}}, self.path)
+        self.written.append(entry)
+        if not core.settled(times):
+            self.unsettled.append(entry)
+        print(f"{b} {s}: {common.ratio_time(result['runs']):.3f} s", flush=True)
+
+    def end(self, reason):
+        """No more lines, for REASON: every entry not written failed."""
+        for e in self.todo:
+            if e not in self.written and e not in self.failed:
+                self.failed[e] = f"{len(self.lines[e])} runs, not finished: {reason}"
 
 
-def check_lines(found):
-    """The lines of --check's FOUND (checked): each difference over CHECK_LIMIT or reason, then a count."""
-    flagged = [f"  {b} {s}: {d:+.1%}" if isinstance(d, float) else f"  {b} {s}: {d}"
-               for (s, b), d in found.items() if not isinstance(d, float) or abs(d) > CHECK_LIMIT]
-    return [f"check: {len(found) - len(flagged)} of {len(found)} within {CHECK_LIMIT:.0%} of a second run", *flagged]
-
-
-def write(held, keys, results, path=PATH):
-    """HELD with the entries of RESULTS {entry: {"runs", ...}}, written to PATH; BenchError, nothing written, unless each
-    has RUNS runs. Returns the entries."""
-    if any(len(r["runs"]) != RUNS for r in results.values()):
-        raise BenchError("an entry without its run; nothing written")
+def write(held, results, path):
+    """HELD with the entries of RESULTS {entry: its fields}, written to PATH. Returns the entries."""
     date = utc_now()
-    entries = {**held, **{(s, b): {"simulator": s, "benchmark": b, "date": date, "key": keys[s, b], **r}
-                          for (s, b), r in results.items()}}
+    entries = {**held, **{(s, b): {"simulator": s, "benchmark": b, "date": date, **r} for (s, b), r in results.items()}}
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_suffix(".part")
     part.write_text(json.dumps(sorted(entries.values(), key=lambda e: (e["benchmark"], e["simulator"])), indent=1,
@@ -268,14 +241,16 @@ def table(entries, why):
             if (e := entries.get((s, b))) is None:
                 lines.append(f"{b if s == sim.NAME else '':<15} {s:<11} {'-':>8}  not measured")
                 continue
-            time_s = our_time if s == sim.NAME else best(e["runs"])
+            time_s = common.ratio_time(e["runs"])
             ratio = f"{time_s / our_time:.2f}" if ours else "-"
             rt = f"{ours['cycles'] / CLOCK_HZ / time_s:.2f}" if ours else "-"
+            # Renode's runs share a process, whose memory is no benchmark's; older entries still hold it
+            memory = "-" if s == renode.NAME else f"{max(r['memory'] for r in e['runs']) / 1e6:.1f}"
             notes = [f"stale: {why[s, b]}"] if (s, b) in why else []
             if s != sim.NAME and ours and e["date"] < ours["date"]:
                 older.append(b)
             lines.append(f"{b if s == sim.NAME else '':<15} {s:<11} {ratio:>8} {time_s:>8.3f} {rt:>7} "
-                         f"{max(r['memory'] for r in e['runs']) / 1e6:>9.1f}  {e['date'][:10]:<10}  {'; '.join(notes)}")
+                         f"{memory:>9}  {e['date'][:10]:<10}  {'; '.join(notes)}")
     if older:
         lines.append(f"rivals from an older date than ours: {', '.join(dict.fromkeys(older))}")
     return "\n".join(lines)
@@ -309,291 +284,272 @@ def compare(ours, theirs, benchmarks=BENCHMARKS):
     return "\n".join(lines)
 
 
-# The platform profile (the human's, 2026-12-08): core.PROFILE is held through power-profiles-daemon's D-Bus
-#   HoldProfile, unprivileged, once from the first attempt (after the builds) to the end of the command (the human's,
-#   2026-12-11; from 2026-12-09 it was held per run, so that a wait didn't run the chip hotter); an attempt whose profile
-#   reads another (the daemon dropped the hold) takes it again. The connection stays open for the whole command, and a
-#   crash releases the hold by closing it; the daemon then restores the profile before.
-#   At the close, ProfileHold.restore sets the profile from before the command again where the
-#   daemon left core.PROFILE with no hold. Why (2026-12-11, tuned-ppd's PPD interface): the daemon sometimes drops a
-#   hold by itself about 50 ms after it switched to the profile, without restoring (in 2 of 3 short commands of 2 to 5 runs), and
-#   the next hold then takes core.PROFILE for the profile before; a command left the human's balanced at performance.
-#   Without the daemon on the system bus, the command fails at once unless the profile reads core.PROFILE
-#   (core.require_performance), and the pre-check requires it too.
-PROFILE_DAEMONS = (("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles"),
-                   ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles"))  # the current name, then the old one
-PROFILE_WAIT_S = 5  # after the hold, until the profile file reads core.PROFILE
-APPLICATION = "sim-bench-reference"
-PROPERTIES = "org.freedesktop.DBus.Properties"
+# The machines
+
+def say(text):
+    print(text, flush=True)
 
 
-class SystemBus:
-    """The system bus through jeepney (the package pinned in this script's metadata): call() returns a method's reply
-    body, or raises BusError with the error's text."""
+@contextlib.contextmanager
+def signals_noted():
+    """Notes a signal instead of handling it; at the end, the first one goes to the handler from before."""
+    noted = []
+    before = {sig: signal.signal(sig, lambda signum, _frame: noted.append(signum)) for sig in SIGNALS}
+    try:
+        yield
+    finally:
+        for sig, handler in before.items():
+            signal.signal(sig, handler)
+        if noted:
+            signal.raise_signal(noted[0])
+
+
+def follow(cmd, what, timeout, on_line=say, end=signal.SIGKILL):
+    """CMD to its end, each line of its stdout to ON_LINE as it comes. StepFailed naming WHAT where it fails or takes
+    over TIMEOUT seconds; then, and on a signal, its process group gets the signal END, and SIGKILL after END_TIMEOUT."""
+    proc, late = None, threading.Event()
+
+    def kill(signum):
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signum)
+
+    def expire():
+        late.set()
+        kill(end)
+    timers = [threading.Timer(timeout, expire), threading.Timer(timeout + END_TIMEOUT, kill, [signal.SIGKILL])]
+    try:
+        with signals_noted():  # a signal raises once the finally below knows the process
+            try:
+                proc = subprocess.Popen(list(map(str, cmd)), cwd=common.ROOT, stdin=subprocess.DEVNULL,
+                                        stdout=subprocess.PIPE, text=True, errors="replace", start_new_session=True)
+            except OSError as e:
+                raise StepFailed(f"{what}: {cmd[0]}: {e.strerror or e}") from None
+            for timer in timers:
+                timer.start()
+        for line in proc.stdout:
+            on_line(line.rstrip("\n"))
+        proc.wait()
+    finally:
+        with signals_noted():
+            for timer in timers:
+                timer.cancel()
+            if proc and proc.poll() is None:
+                kill(end)
+                try:
+                    proc.wait(END_TIMEOUT)
+                except subprocess.TimeoutExpired:
+                    kill(signal.SIGKILL)
+                    proc.wait()
+            if proc:
+                proc.stdout.close()
+    if late.is_set():
+        raise StepFailed(f"{what}: no end within {timeout / 60:.0f} min")
+    if proc.returncode:
+        raise StepFailed(f"{what}: exit {proc.returncode}")
+
+
+def client(command, *args, timeout, on_line=say):
+    """The ssh-runner client's COMMAND with ARGS."""
+    follow(["node", CLIENT, command, *args], f"ssh-runner {command}", timeout, on_line)
+
+
+@contextlib.contextmanager
+def ssh_runner():
+    """The id of an ssh-runner session, stopped at the end, however it ends."""
+    found = []
+
+    def line(text):  # the client names the session before it waits for the runner
+        if (m := re.search(r"\bsession ([0-9a-f]{8})$", text)) and not found:
+            found.append(m[1])
+        say(text)
+    try:
+        client("start", timeout=START_TIMEOUT, on_line=line)
+        if not found:
+            raise StepFailed("ssh-runner start: it named no session")
+        yield found[0]
+    finally:
+        if found:
+            with signals_noted():
+                stop(found[0])
+
+
+def stop(session):
+    """Ends SESSION: by the client, else, where it doesn't know the session, as one whose start was cut off, by
+    cancelling its run, which carries the session's id in its title; all within SESSION_END_TIMEOUT."""
+    deadline = time.monotonic() + SESSION_END_TIMEOUT
+
+    def left():
+        return min(20, max(1, deadline - time.monotonic()))
+    with contextlib.suppress(StepFailed):
+        return client("stop", session, timeout=STOP_TIMEOUT)
+    for _ in range(5):  # GitHub lists a run some seconds after its dispatch
+        if time.monotonic() >= deadline:
+            break
+        with contextlib.suppress(BenchError, ValueError):
+            runs = json.loads(common.run(["gh", "run", "list", "--limit", "50", "--json",
+                                          "databaseId,displayTitle,status"], timeout=left()))
+            if run := next((r for r in runs if r["displayTitle"].endswith(session)), None):
+                if run["status"] != "completed":
+                    common.run(["gh", "run", "cancel", run["databaseId"]], timeout=left())
+                return None
+        time.sleep(2)
+    print(f"bench-reference: ssh-runner session {session} may still run; it ends by itself after 30 idle minutes",
+          file=sys.stderr, flush=True)
+    return None
+
+
+def need(*programs):
+    for program in programs:
+        if not shutil.which(program):
+            raise BenchError(f"no {program} on the PATH (env/README.md)")
+
+
+class Machines:
+    """This machine with its kept parts, the ssh-runner, and the cloud machine."""
 
     def __init__(self):
-        from jeepney.io.blocking import open_dbus_connection  # only a real command needs the package
-        self.connection = open_dbus_connection(bus="SYSTEM")
+        self.parts = bundle.Parts()
 
-    def call(self, name, path, interface, method, signature, args):
-        from jeepney import DBusAddress, MessageType, new_method_call
-        reply = self.connection.send_and_get_reply(
-            new_method_call(DBusAddress(path, bus_name=name, interface=interface), method, signature, args), timeout=10)
-        if reply.header.message_type == MessageType.error:
-            raise BusError(f"{name}.{method}: {reply.body[0] if reply.body else 'error'}")
-        return reply.body
+    def rival_keys(self, simulators):
+        """{entry: key} of the competitors SIMULATORS on every benchmark, from their inputs; only the ELFs are built."""
+        elfs = {s: bundle.elf_dir(SIMULATORS[s].TARGET) for s in simulators}
+        parts = {s: SIMULATORS[s].key_parts() for s in simulators}
+        return {(s, b): entry_key(MACHINE, SIMULATORS[s], parts[s], elfs[s] / f"{b}.elf", dict(core.RUNS))
+                for b in BENCHMARKS for s in simulators}
 
-    def close(self):
-        self.connection.close()
+    def sim_keys(self):
+        """{entry: key} of sim on every benchmark, from its kept runner."""
+        parts, elfs = sim.key_parts(self.parts.path("sim") / "bin/bench"), bundle.elf_dir(sim.TARGET)
+        return {(sim.NAME, b): entry_key(MACHINE, sim, parts, elfs / f"{b}.elf", dict(core.RUNS)) for b in BENCHMARKS}
 
+    def kept(self, kind):
+        return self.parts.kept(kind)
 
-class BusError(Exception):
-    pass
-
-
-class ProfileHold:
-    """core.PROFILE from after the builds to the close, taken again where the daemon dropped it (open, attempt, close).
-    BUS() opens the system bus (SystemBus), PROFILE() reads the profile (core.platform_profile), CHECK() is
-    core.require_performance."""
-
-    def __init__(self, bus=SystemBus, profile=core.platform_profile, check=core.require_performance, sleep=time.sleep):
-        self.open_bus, self.profile, self.check, self.sleep = bus, profile, check, sleep
-        self.bus = self.daemon = self.before = self.cookie = None  # before: the daemon's profile at the open
-
-    def open(self):
-        """The daemon found on the system bus (read-only), else the check at once: BenchError unless the profile reads
-        core.PROFILE or there is none."""
-        try:
-            self.bus = self.open_bus()
-        except (OSError, ImportError, BusError):
-            self.bus = None  # no system bus: the check alone
-        for name, path in PROFILE_DAEMONS if self.bus else ():
-            try:
-                self.before = self.bus.call(name, path, PROPERTIES, "Get", "ss", (name, "ActiveProfile"))[0][1]
-            except BusError:
-                continue  # this name isn't on the bus: the next, else the check alone
-            self.daemon = name, path
-            break
-        if not self.daemon:
-            try:
-                self.check()
-            except BenchError as e:
-                self.close()
-                raise BenchError(f"{e}, and no power-profiles-daemon on the system bus can hold it: set it as root") \
-                    from None
-        return self
+    def provide(self, kinds):
+        """Has every part of KINDS here: the missing ones are built on an ssh-runner, which starts only for them."""
+        need("cloudlift")  # before a build for it
+        missing = [k for k in bundle.PARTS if k in kinds and not self.kept(k)]
+        if not missing:
+            return
+        need("node")
+        if not CLIENT.is_file():
+            raise BenchError(f"no ssh-runner client at {CLIENT} (env/README.md)")
+        print(f"built on an ssh-runner: {', '.join(missing)}", flush=True)
+        wanted = ",".join(f"{k}={self.parts.hash(k)}" for k in missing)
+        packages = " ".join(PACKAGES[k] for k in missing if k in PACKAGES)
+        self.parts.root.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=self.parts.root, prefix=".new-") as directory:
+            with ssh_runner() as session:
+                client("sync", session, "./", ":", timeout=SYNC_TIMEOUT, on_line=lambda text: None)
+                client("exec", session, f"{INSTALL.format(packages) if packages else ''}{BUILD}{wanted}",
+                       timeout=BUILD_TIMEOUT)
+                client("sync", session, f":{REMOTE}/", f"{directory}/", timeout=SYNC_TIMEOUT, on_line=lambda text: None)
+            self.parts.keep({k: pathlib.Path(directory) / k for k in missing})
 
     @contextlib.contextmanager
-    def attempt(self):
-        """core.PROFILE for one run (with the daemon): held from the first attempt to the close; a hold the daemon
-        dropped (the profile reads another) is taken again. core.GateExceeded unless the profile reads it within
-        PROFILE_WAIT_S."""
-        if self.daemon and (self.cookie is None or self.profile() not in (None, core.PROFILE)):
-            self.release()
-            name, path = self.daemon
-            self.cookie = self.bus.call(name, path, name, "HoldProfile", "sss",
-                                        (core.PROFILE, "bench-reference measures wall time", APPLICATION))[0]
-            for _ in range(round(PROFILE_WAIT_S / 0.1)):
-                if self.profile() in (None, core.PROFILE):
-                    break
-                self.sleep(0.1)
-            try:
-                self.check()
-            except BenchError as e:
-                raise core.GateExceeded(f"{e}, {PROFILE_WAIT_S} s after power-profiles-daemon's hold") from None
-        yield
+    def bundle(self, entries):
+        """The directory of the bundle of ENTRIES, whose parts are here. It lies in the tool cache: cloudlift uploads the
+        whole repository of a directory inside one."""
+        with tempfile.TemporaryDirectory(dir=self.parts.root.parent) as directory:
+            bundle.make(pathlib.Path(directory), entries, self.parts)
+            yield pathlib.Path(directory)
 
-    def release(self):
-        """The hold given back, if any (closing the connection gives it back too)."""
-        if self.cookie is None:
-            return
-        name, path = self.daemon
-        try:
-            self.bus.call(name, path, name, "ReleaseProfile", "u", (self.cookie,))
-        except (OSError, BusError):
-            pass
-        self.cookie = None
+    def prune(self):
+        self.parts.prune()
 
-    def restore(self):
-        """The daemon's profile from the open set again where it reads core.PROFILE and no one holds it."""
-        if not self.daemon or self.before in (None, core.PROFILE):
-            return
-        name, path = self.daemon
-        try:
-            active = self.bus.call(name, path, PROPERTIES, "Get", "ss", (name, "ActiveProfile"))[0][1]
-            holds = self.bus.call(name, path, PROPERTIES, "Get", "ss", (name, "ActiveProfileHolds"))[0][1]
-            if active == core.PROFILE and not holds:
-                self.bus.call(name, path, PROPERTIES, "Set", "ssv", (name, "ActiveProfile", ("s", self.before)))
-        except (OSError, BusError):
-            pass  # the daemon's own restore is all there is
-
-    def close(self):
-        if self.bus:
-            if self.daemon:
-                self.release()
-            self.restore()
-            self.bus.close()
-            self.bus = None
-
-
-
-def same_elfs(reference, keys, benchmarks, where):
-    """BenchError unless each of BENCHMARKS has an ELF in KEYS equal to that of sim's entry in REFERENCE (from WHERE):
-    another runner is compared on the same guest code."""
-    for b in benchmarks:
-        e = reference.get((sim.NAME, b))
-        if e is None or e["key"].get("elf") != keys[sim.NAME, b]["elf"]:
-            raise BenchError(f"{b}: its ELF is not that of sim's entry in {where}" if e else
-                             f"{b}: no sim entry in {where} to compare its ELF with")
-
-
-def runner_adapter(runner):
-    """sim's adapter with RUNNER, the runner of another tree's build, on the bench machine: its key's simulator part is
-    the hash of that runner and of its libraries."""
-    runner = pathlib.Path(runner).resolve()
-    if not runner.is_file():
-        raise BenchError(f"{runner}: no runner")
-
-    def key_parts():
-        return {"files": {n: common.sha256(p) for n, p in sorted({runner.name: runner,
-                                                                    **core.libraries(runner)}.items())}}
-    return types.SimpleNamespace(NAME=sim.NAME, TARGET=sim.TARGET, CORES=sim.CORES, __file__=sim.__file__,
-                                 key_parts=key_parts, command=lambda elf, run_dir, index: ([runner, elf], None, None))
-
-
-class Context:
-    """The CPUs by an adapter's cores, the ELFs, sim's runner (RUNNER: another tree's, sim alone, no instruction count),
-    every entry's key (its machine part of the CPUs its simulator runs on), the gates' monitor, and the overall
-    timeout's STOP_AT (monotonic, set by main); run_one, an attempt, and numbers, the tree's of `./x bench`."""
-    stop_at = None
-
-    def __init__(self, runner=None, hold=ProfileHold):
-        self.hold = hold().open()  # the daemon, or the profile checked, before anything is built; closed by close
-        try:
-            self.prepare(runner)
-        except BaseException:
-            self.hold.close()
-            raise
-
-    def prepare(self, runner):
-        self.runner = runner
-        self.adapters = {sim.NAME: runner_adapter(runner)} if runner else SIMULATORS
-        self.cpus = {n: core.choose_cpus(n) for n in sorted({a.CORES for a in self.adapters.values()})}
-        try:
-            self.elfs = {a.TARGET: build.elf_dir(a.TARGET) for a in self.adapters.values()}
-        except (build.BuildError, OSError) as e:
-            raise BenchError(f"bench build: {e}") from None
-        if not runner:
-            sim.build_runner()
-        with self.hold.attempt():  # the key records the EPP of the runs, which the held profile sets
-            machines = {n: core.machine_key(cpus) for n, cpus in self.cpus.items()}
-        parts = {s: a.key_parts() for s, a in self.adapters.items()}
-        self.keys = {(s, b): entry_key(machines[a.CORES], a, parts[s], self.elfs[a.TARGET] / f"{b}.elf", RUNS)
-                     for b in BENCHMARKS for s, a in self.adapters.items()}
-        self.index = iter(range(1, 1 << 30))
-        self.monitor = core.Monitor(sorted(set().union(*self.cpus.values())), profile_quiet=not self.hold.daemon)
-
-    def run_one(self, simulator, benchmark):
-        if self.monitor.thread is None:  # after the builds and the count: they keep every CPU
-            self.monitor.start()
-        a = self.adapters[simulator]
-        return core.run_adapter(a, benchmark, OUT, next(self.index), cpus=self.cpus, elf_dir=self.elfs[a.TARGET],
-                                monitor=self.monitor, stop_at=self.stop_at, hold=self.hold.attempt)
-
-    def close(self):
-        try:
-            self.monitor.close()
-        finally:
-            self.hold.close()
-
-    def numbers(self):
-        return None if self.runner else bench.tree_numbers()
+    def measure(self, directory, on_line):
+        """The jobs of the bundle DIRECTORY on a cloud machine, each line of its stdout to ON_LINE. cloudlift deletes its
+        machine on SIGINT."""
+        follow(["cloudlift", "run", "--instance", MACHINE["instance"], "--image", MACHINE["image"], "--timeout",
+                f"{MEASURE_MINUTES}m", "--workdir", directory, "--", MEASURE + shlex.quote(MACHINE["cpu"])],
+               "cloudlift", MEASURE_TIMEOUT, on_line, signal.SIGINT)
 
 
 def named(value, known, what):
-    """The names of the comma-separated VALUE (None: all KNOWN), each checked."""
-    names = list(known) if value is None else value.split(",")
+    """The names of the comma-separated VALUE (None: all KNOWN), each checked, and once."""
+    names = list(known) if value is None else list(dict.fromkeys(value.split(",")))
     if bad := [n for n in names if n not in known]:
         raise BenchError(f"unknown {what} {bad[0]!r}, one of {', '.join(known)}")
     return names
 
 
-def main(argv, context=Context, path=PATH, clock=time.monotonic):
+def main(argv, machines=Machines, path=PATH):
     ap = argparse.ArgumentParser(prog="bench-reference")
     ap.add_argument("--force", action="store_true",
                     help="run every selected entry, not only the missing or stale ones")
     ap.add_argument("--simulator", metavar="S,...", help=f"only these, of {', '.join(SIMULATORS)}")
     ap.add_argument("--benchmark", metavar="B,...", help="only these")
-    ap.add_argument("--check", action="store_true",
-                    help=f"run each accepted combination once more; flag a difference over {CHECK_LIMIT * 100:g} %%")
-    ap.add_argument("--timeout", type=float, default=TIMEOUT_MIN, metavar="MIN",
-                    help=f"of the whole command, in minutes (default {TIMEOUT_MIN})")
     ap.add_argument("--against", metavar="FILE|REF",
                     help="compare sim's entries with FILE's or with the file committed at REF; runs nothing")
-    ap.add_argument("--sim-runner", metavar="FILE",
-                    help="sim alone with this runner of another tree's build, on the benchmarks whose ELF is that "
-                         "of the reference file's sim entry; a runner of the bench machine, of a tree at connections "
-                         "feature 6c or later; no instruction count; needs --out")
-    ap.add_argument("--out", metavar="FILE", help="the entries' file instead of the reference file")
     a = ap.parse_args(argv)
     simulators = named(a.simulator, SIMULATORS, "simulator")
     benchmarks = named(a.benchmark, BENCHMARKS, "benchmark")
     if a.against:
         print(compare(load(path), against(a.against), benchmarks))
         return
-    if a.sim_runner and (not a.out or a.simulator not in (None, sim.NAME)):
-        raise BenchError("--sim-runner measures sim alone and needs --out")
-    simulators = [sim.NAME] if a.sim_runner else simulators
-    out = pathlib.Path(a.out).resolve() if a.out else path
-    ctx, held = (context(runner=a.sim_runner) if a.sim_runner else context()), load(out)
-    if a.sim_runner:
-        same_elfs(load(path), ctx.keys, benchmarks, path)
-    path = out
-    ctx.stop_at = stop_at = clock() + a.timeout * 60
-    why = stale(held, ctx.keys)
-    todo = to_run(why, ctx.keys, a.force, simulators, benchmarks)
-    print(f"{len(todo)} of {len(ctx.keys)} entries run", flush=True)
+    held, here, ours = load(path), machines(), sim.NAME in simulators
+    rivals = [s for s in simulators if s != sim.NAME]
+
+    def current(with_sim):
+        return here.rival_keys(rivals) | (here.sim_keys() if with_sim else {})
+
+    def selected():
+        return schedule(to_run(why, keys, a.force, simulators, benchmarks))
+    known = not ours or here.kept("sim")  # sim's keys need its runner
+    keys = current(ours and known)
+    why = stale(held, keys)
+    todo = selected()
+    if needed := {k for s, _ in todo for k in bundle.PARTS_OF[s]} | (set() if known else set(bundle.PARTS_OF[sim.NAME])):
+        here.provide(needed)
+    if not known:
+        keys |= here.sim_keys()  # the rivals' keys stay those of the parts' hashes
+        why = stale(held, keys)
+        todo = selected()
+    announce(todo, keys, why)
+    done = Entries(held, todo, keys, None, path)
+    if todo:
+        with here.bundle(todo) as directory:
+            now = current(ours)  # the keys hold what the bundle got, though a build may lie between
+            if changed := [e for e in todo if now[e] != keys[e]]:
+                raise BenchError(f"{changed[0][1]} {changed[0][0]}: an input has changed since the start; run it again")
+            if any(s == sim.NAME for s, _ in todo):
+                done.numbers = json.loads((directory / "numbers.json").read_text())
+            reason = "the machine sent no more"
+            try:
+                here.measure(directory, done.line)
+            except StepFailed as e:
+                reason = str(e)
+            done.end(reason)
+    if done.written:
+        print(f"wrote {path} ({len(done.written)} entries); commit it")
+    print(table(done.entries, {e: w for e, w in why.items() if e not in done.written}))
+    if unchecked := [s for s in SIMULATORS if s not in simulators]:
+        print(f"not checked whether stale: {', '.join(unchecked)}")
+    print(PRECISION)
+    for s, b in done.unsettled:
+        print(f"not settled after {core.RUNS['most']} runs: {b} {s}")
+    if done.failed:
+        for (s, b), reason in done.failed.items():
+            print(f"not measured: {b} {s}: {reason}")
+        raise BenchError(f"{len(done.failed)} of {len(todo)} combinations not measured, their old entries kept")
+    here.prune()
+
+
+def announce(todo, keys, why):
+    """What runs, and WHY."""
+    print(f"{len(todo)} of {len(keys)} entries run", flush=True)
     for e in todo:
         print(f"  {e[1]} {e[0]}: {why.get(e, 'forced')}", flush=True)
-    failed, check, written, log = {}, None, [held], core.ROOT / ATTEMPTS
-    try:
-        if todo:
-            numbers = ctx.numbers() if any(s == sim.NAME for s, _ in todo) else None
-
-            def record(e, r):  # as each is accepted: a stopped run loses none
-                if e[0] == sim.NAME and numbers:
-                    r["instructions"] = bench.window(numbers["benchmarks"][e[1]])
-                written[0] = write(written[0], ctx.keys, {e: r}, path)
-            results, failed = measured(todo, ctx.run_one, stop_at, clock, record, log)
-            if a.check:
-                check = checked(results, ctx.run_one, stop_at, clock, log)
-            if results:
-                print(f"wrote {path} ({len(results)} entries)" + ("" if a.out else "; commit it"))
-    finally:
-        if close := getattr(ctx, "close", None):
-            close()
-    held = written[0]
-    print(f"{table(held, {e: w for e, w in why.items() if e not in todo or e in failed})}\n{PRECISION}")
-    if check is not None:
-        print("\n".join(check_lines(check)))
-    if failed:
-        for (s, b), (reason, attempts) in failed.items():
-            print(f"not accepted: {b} {s}: {reason} ({attempts} attempts)")
-        raise BenchError(f"{len(failed)} of {len(todo)} combinations not accepted, nothing recorded for them")
 
 
 def on_signal(signum, _frame):
-    """A signal raises in this thread, so the run in progress kills its processes first; later ones are ignored."""
-    for sig in core.CLEANUP_SIGNALS:
+    """A signal raises in this thread, so what runs is stopped first; later ones are ignored."""
+    for sig in SIGNALS:
         signal.signal(sig, signal.SIG_IGN)
     raise BenchError(f"stopped by signal {signum}")
 
 
 if __name__ == "__main__":
-    for sig in core.CLEANUP_SIGNALS:
+    for sig in SIGNALS:
         signal.signal(sig, on_signal)
-    try:
-        os.environ["PATH"] = os.pathsep.join([*mold.env(), *filter(None, [os.environ.get("PATH")])])
-    except ToolError as e:
-        sys.exit(f"x bench-reference: {e}")
     common.command(main, "bench-reference")

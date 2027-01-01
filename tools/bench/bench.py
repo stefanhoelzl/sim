@@ -279,7 +279,7 @@ def realtime_summary(factors):
 def realtime_source(factors):
     """Where FACTORS (realtime) come from, as a line."""
     if not factors:
-        return "realtime: no measurement with instructions (./x bench-reference on a quiet machine)"
+        return "realtime: no measurement with instructions (./x bench-reference)"
     dates = sorted({date for _, date in factors.values()})
     return (f"realtime: measured {' to '.join(dict.fromkeys((dates[0], dates[-1])))} (./x bench-reference), scaled by the "
             "window's instructions: it assumes time proportional to instructions")

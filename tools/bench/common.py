@@ -3,6 +3,7 @@ the command helpers. No measuring code: `./x bench` (bench.py) and `./x bench-re
 import hashlib, pathlib, re, struct, subprocess, sys, tomllib
 
 import build
+from tool import arm_gcc
 from tool.install import ToolError
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -59,11 +60,11 @@ def run(cmd, env=None, timeout=COMMAND_TIMEOUT, cwd=ROOT, log=None):
     return r.stdout
 
 
-def command(main_function, name):
-    """MAIN_FUNCTION(the arguments after the command's name, sys.argv[1]) as the command NAME: a failure is one line and
-    exit 1."""
+def command(main_function, name, argv=None):
+    """MAIN_FUNCTION(ARGV, else the arguments after the command's name, sys.argv[1]) as the command NAME: a failure is
+    one line and exit 1."""
     try:
-        main_function(sys.argv[2:])
+        main_function(sys.argv[2:] if argv is None else argv)
     except BenchError as e:
         sys.exit(f"{name}: {e}")
     except ToolError as e:
@@ -113,15 +114,18 @@ def cpuinfo(root=pathlib.Path("/")):
     return {k.strip(): v.strip() for k, v in (line.split(":", 1) for line in first.splitlines() if ":" in line)}
 
 
-def best(runs):
-    """The best time of the reference RUNS."""
+def ratio_time(runs):
+    """The time of an entry's RUNS that the ratios and the realtime factor use: the fastest one's."""
     return min(r["window_s"] for r in runs)
 
 
-def ratio_time(runs):
-    """sim's time of its RUNS that the ratios and the realtime factor use: its one run (an entry of six runs, before the
-    gates: the best of the runs 1, 3, and 5)."""
-    return best(runs[0::2])
+def symbol(elf, name):
+    """The address of the symbol NAME of the file ELF."""
+    found = [p[0] for p in (line.split() for line in run([arm_gcc.path() / "bin/arm-none-eabi-nm", elf]).splitlines())
+             if len(p) == 3 and p[2] == name]
+    if not found:
+        raise BenchError(f"{elf}: no symbol {name}")
+    return int(found[0], 16)
 
 
 # The self-check

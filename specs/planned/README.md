@@ -14,6 +14,7 @@ to R82 are in `specs/planned/handler-tier/decisions.md` at commit `983c36404`; t
 at commit `e827e9bc2` (`git show e827e9bc2:specs/decisions.md`).
 
 ## Files
+- [bench-cloud.md](bench-cloud.md): `./x bench-reference` on a cloud machine, in building
 - [interceptors.md](interceptors.md): what an MPU, a cache, a security filter, and wait states need of the models on an
   access's way, beside what the dma milestone built
 

@@ -117,13 +117,14 @@ class RealtimeTest(unittest.TestCase):
         return bench.realtime(numbers(), self.path)
 
     def entry(self, b="embench-crc32", **changed):
-        """sim's entry of B, 10 s of guest time in 2 s (5.0) at 2 010 000 instructions; a None in CHANGED: no such key."""
+        """sim's entry of B, 10 s of guest time in 2 s, the faster run's (5.0), at 2 010 000 instructions; a None in CHANGED: no
+        such key."""
         e = {"simulator": "sim", "benchmark": b, "date": "2026-12-01T10:00:00Z", "cycles": 1_600_000_000,
-             "instructions": 2_010_000, "runs": [{"window_s": t} for t in (2.1, 1.0, 2.0, 1.0, 2.2, 1.0)], **changed}
+             "instructions": 2_010_000, "runs": [{"window_s": t} for t in (2.1, 2.0)], **changed}
         return {k: v for k, v in e.items() if v is not None}
 
     def test_the_measured_factor_is_scaled_by_the_window_s_instructions(self):
-        """Guards: our check runs 2, 4, and 6 (here faster), the generated code alone, or the ratio upside down."""
+        """Guards: the slower or the first of our runs, the generated code alone, or the ratio upside down."""
         found = self.factors(self.entry(), self.entry("embench-ud", instructions=502_500))
         self.assertEqual(found, {"embench-crc32": (10.0, "2026-12-01"), "embench-ud": (2.5, "2026-12-01")})
 

@@ -6,10 +6,10 @@ from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(HERE.parent / "bench"))  # the adapter and the test helper Work
+sys.path.insert(0, str(HERE.parent / "bench"))  # the bundle's parts and the test helper Work
 sys.path.insert(0, str(HERE.parent))  # tools/, for the package tool
 from tool import fetch, install, qemu  # noqa: E402
-from sims import qemu as qemu_adapter  # noqa: E402
+import bundle  # noqa: E402
 from test_wall_time import Work  # noqa: E402
 
 
@@ -51,11 +51,12 @@ class TreeTest(Work):
                 mock.patch.object(install, "link_programs", lambda b, programs: linked.extend(programs)):
             qemu.build(native, bin_dir)
         self.assertEqual(linked, [dest / qemu.PROGRAM])
-        elf, run = self.dir / "x.elf", self.dir / "run"
         with mock.patch.object(qemu, "NATIVE", native), mock.patch.object(qemu, "BIN", bin_dir), \
                 mock.patch.object(install, "run_step", side_effect=AssertionError("built again")):
             self.assertEqual(qemu.path().relative_to(qemu.NATIVE), dest.relative_to(native) / qemu.PROGRAM)
-            self.assertEqual(qemu_adapter.command(elf, run, 0)[0][0], qemu.path())
+            with mock.patch.object(bundle.common, "run"):  # strip
+                bundle.build_part("qemu", native.parent / "part")
+            self.assertTrue((native.parent / "part/bin/qemu-system-arm").exists())
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ board](bench-board.md)
 The benchmarks measure the simulator's speed, with two tools that each answer one question. `./x bench` answers
 what changed in sim between two commits: it counts host instructions under callgrind, the same numbers under any
 machine load, and the gate's speed check runs the same measurement. `./x bench-reference` answers how sim compares
-with QEMU with `-icount` and Renode as a user feels it: wall time, on a quiet machine. Both run the
+with QEMU with `-icount` and Renode as a user feels it: wall time, on a cloud machine. Both run the
 same benchmark firmware, which also runs as the `bench` test class, where each benchmark checks its own result.
 
 ```text
@@ -409,7 +409,7 @@ other stop. Then it waits for one byte on `go`. At `0` and `f` it has written th
 |---|---|
 | sim | the runner (`examples/shared/bench.rs` of `sim-model-bench`) runs with halting debug on, so `BKPT` halts the core; it resumes past `#1` and `#2` with `CortexM::resume`, and prints the guest cycles between the triggers |
 | QEMU with `-icount` (`mps2-an505`) | guest time is the instructions executed (`-icount shift=0,align=off,sleep=off`); without halting debug a `BKPT` escalates to HardFault; QEMU's `Trigger_Handler` speaks the protocol through semihosting files, moves the stacked `pc` past the `BKPT`, and returns; QEMU runs without a debugger |
-| Renode (STM32L552) | `BKPT` is DebugMonitor; `Trigger_Handler` sits alone on the last 4 KB page of the flash, where the one breakpoint of `gdb` reads the stacked `BKPT` and speaks the protocol; Renode runs with `SetGlobalAdvanceImmediately true`, in network isolation |
+| Renode (STM32L552) | `BKPT` is DebugMonitor; `Trigger_Handler` sits alone on the last 4 KB page of the flash, where the one breakpoint of `gdb` reads the stacked `BKPT` and speaks the protocol; Renode runs with `SetGlobalAdvanceImmediately true` |
 
 The guest time of a window is sim's cycles between the triggers at 160 MHz, for every simulator, so the tools compare
 each one on the same work. A `membench-registers`, `sigbench`, or `dmabench` window ends at events of its bench
@@ -473,83 +473,100 @@ holds the window's instructions of the gate build at that measurement. A benchma
   `target/speed.md` and the job summary.
 
 ## `./x bench-reference`
-`./x bench-reference` measures wall time outside the container, each simulator alone on its own cores, and keeps one
-entry per simulator and benchmark in `bench/reference/reference.json`. sim's runner is the example `bench` of
+`./x bench-reference` measures wall time, each simulator alone on its own cores, and keeps one entry per simulator and
+benchmark in `bench/reference/reference.json`. It measures on one type of cloud machine, which `cloudlift` starts and
+deletes; before that, an ssh-runner builds what this machine doesn't have yet. sim's runner is the example `bench` of
 `sim-model-bench`, on the bench machine. Every simulator runs every benchmark. `./x` lists the options.
 
+```text
+ here              ssh-runner, if a part is missing   here                   c8a.large           here
+ stale entries ──► build the missing parts ─────────► keep them, bundle ──► measure, print ──► verdicts, reference.json
+```
+
 ### Entries and keys
-An entry holds its key, its date, its accepted run with what the gates saw, and for sim the guest cycles and the
-window's instructions of `./x bench`. Its key holds:
-- the machine (`machine_key()`), with the CPU model, microcode, kernel release and command line, `amd_pstate`,
-  each pinned CPU's `energy_performance_preference`, boost, `smt/control`, the platform profile, the mains
-  supplies, and the pinned processors;
-- the sha256 of the measuring module, `tools/bench/core.py`, and of the simulator's adapter (`tools/bench/sims/`);
-- what the adapter names: binaries, libraries, versions, and harness inputs;
-- the hash of the ELF's loaded segments, and the number of runs, 1;
+An entry holds its key, its date, its runs with their times and, but for Renode, peak memories, the kernel and the
+microcode of the machine, and for sim the guest cycles and the window's instructions of `./x bench`. Its key holds:
+- the machine (`MACHINE` in `tools/bench/reference.py`): the instance type, the image's digest, and the CPU model;
+- the sha256 of the measuring script, `tools/bench/core.py`, and of the simulator's adapter (`tools/bench/sims/`);
+- what the adapter names. For a competitor these are its inputs: the pinned version, the module with its build's flags,
+  the device and the C model, the platform, and the pinned version of GDB. For sim it's the hash of its runner;
+- the hash of the ELF's loaded segments, and the rule for the number of runs;
 - for a `membench-registers`, `sigbench`, or `dmabench` ELF on QEMU with `-icount` and on Renode, the rate of its
   bench clock ([the guest's time](bench-board.md#the-guests-time)).
 
-The command runs the entries that are missing or whose key differs (`--force`: every selected one), benchmark by
-benchmark, sim first, and prints first what runs and why. A stale entry it doesn't run keeps its ratio and shows
-why it's stale.
+The command runs the entries that are missing or whose key differs (`--force`: every selected one), and prints first
+what runs and why. A competitor's key needs nothing built but the ELF files, and
+sim's needs its runner, which
+stays in the tool cache. So where nothing is stale and no source of sim has changed, no machine starts.
+A stale entry that the command doesn't run keeps its ratio and shows why it's stale.
 
-### Runs under gates
-The command tries each combination of benchmark and simulator until the gates accept one run:
+### The build
+`tools/bench/bundle.py` keeps four built parts in the tool cache, each in a directory named by the hash of its inputs:
 
-```text
- combination ──► pre-check ──► run to its end ──► check ──► accepted: written at once
-      ▲             │           (Monitor records)   │ a gate
-      │             │                               │ exceeded
-      │             ▼                               ▼
-      └──────── failed attempt ◄────────────────────┘     the overall timeout ──► not accepted, named
-          (every attempt a line of the attempts log)
-```
+| Part | Inputs |
+|---|---|
+| sim's runner | every file below `crates`, the Cargo files, `.cargo`, the linker, the toolchain's and mold's pins, the build's command, and the ssh-runner's setup (`SOURCES`) |
+| sim's numbers of `./x bench` | the inputs of the runner, the ELF files of the gate build, and the code that counts |
+| the library of the bench board, for Renode | the C model, and the module with the build's flags |
+| QEMU, without debug information | its version, the device, the C model, and the module with the build's flags |
+
+The hash takes the files as they lie on the disk, whether git knows them or not. The build of sim fails where
+cargo's list of the files it read names one of the repository that the hash lacks. Renode and GDB come as
+pinned downloads, which the tool cache holds already.
+
+Only where a part that the command needs is missing does an ssh-runner start. The client of the ssh-runner skill sends it
+the working tree, `bundle.py` builds the missing parts there, and the client brings them back. The build stops where the
+inputs have another hash there, as after an edit since the command began. Each part moves into its place once it's
+complete. The command stops the session on every exit and signal. The session installs valgrind and the packages of
+QEMU's build where a part needs them. A successful command deletes all but the last three used parts of each kind.
+
+The bundle is one directory, put together here for each command: the parts, Renode and GDB, the inputs of Renode, this
+machine's ELF files, `core.py`, and `jobs.json`. A job is an adapter's command, with placeholders for the bundle and the
+run's directory, the files and the variables it sets, and its cores. The command fails where an input of a key has
+changed by then.
+
+### The measurement
+`cloudlift run` uploads the bundle alone to a `c8a.large` and runs `core.py` in the image. The script fails where the
+CPU isn't the expected model or a program lacks a library. Then it runs the jobs one after another,
+all of one simulator before those of the next:
 
 - **The run's cores:** each adapter declares the physical cores of its simulator's busy threads (`CORES`), 2 for
-  Renode and 1 for the others. A run gets that many cores, one hardware thread each, those that the preferred-core
-  ranking of `amd_pstate` puts highest, core 0 only if needed; without the ranking files, the highest-numbered. The
-  run's siblings are those cores' other threads.
-- **The monitor** (`Monitor`) samples every 100 ms on a CPU outside the cores of any run. It records what each gate
-  sees and stops no run; `check()` judges the record after the run, so a refused run has its window time too.
-- **The gates:**
-  - the run's siblings: their mean busy share over the window, at most 20 % of one CPU;
-  - the other threads, neither the run's processors nor their siblings: the highest busy share of a 1 s window, less
-    the monitor's own, at most 15 % of them;
-  - mains power: a sample off a supply of the type Mains refuses the run; a machine without one passes;
-  - the platform profile: a sample of another profile than `performance` refuses the run.
-- **The pre-check** before each attempt waits, with no limit of its own, until every 1 s window of the last 5 s is
-  on mains power and within the load gates, and the temperature is under 90 °C.
-- **The platform profile:** the command holds `performance` from after the builds to its end, through
-  power-profiles-daemon's D-Bus `HoldProfile` (unprivileged; the client is the pinned `jeepney`). An attempt whose
-  profile reads another takes the hold again and fails as a gate if it doesn't read `performance` within 5 s. At its
-  end the command sets the profile it found again where the daemon left `performance` with no hold. Without the
-  daemon, the profile must already read `performance`; a machine without a profile passes.
-- **The window's time** runs from the go at stop `1` to the stop `2`, with no pause before it. The peak memory is
-  the simulator process's VmHWM, read while it waits at stop `2`.
-- **Attempts:** the command tries again only after a gate's refusal; any other failure (a wrong verdict, no guest
-  cycles, a crash, no debugger banner) ends its combination at once. The command writes an accepted run at once, so a
-  stopped command loses none. Every attempt appends a JSON line to `target/bench-reference/attempts.jsonl`, with its
-  verdict, window time, and record, and a line on the console.
-- **The overall timeout** (`--timeout`, 60 minutes by default) alone ends the attempts; it kills a run in progress.
-  The command then names each combination not accepted with its last reason and its attempts, and exits 1.
+  Renode and 1 for the others. The machine has 2 cores with one hardware thread each.
+- **The window's time** runs from the go at stop `1` to the stop `2`, with no pause before it. The peak memory of sim
+  and QEMU is the process's VmHWM, read while it waits at stop `2`. Renode's isn't recorded ([Limits](#limits)).
+- **The runs:** every simulator repeats each benchmark until the slower of its last two runs takes at most 5 % longer
+  than the faster, with 2 runs at least and 10 at most (`RUNS` in `core.py`). A benchmark that hasn't settled after 10
+  runs gets its entry too, and the command names it at the end. Each run of sim and of QEMU is a process of its own. One
+  Renode process serves all of Renode's benchmarks: after a run, GDB ends, and Renode's monitor clears the machine and
+  builds the next one for a new GDB. A failed run ends the process and the
+  benchmark's runs, and the next benchmark starts another process.
+- **The lines:** each run ends in one JSON line on the standard output, with its stops, time, peak memory (not
+  Renode's), output buffer, and `r0`. The command reads the lines as they arrive, checks each run's verdict, and writes
+  an entry, which holds every run, once the last one passes. sim's runs must all have equal guest cycles.
+
+A failed run, the timeout of 90 minutes, or a machine that the provider takes back loses only what hadn't run. The
+command names each combination it didn't measure with the reason, keeps its old entry, and exits 1; the next command runs
+it. What a run's verdict read, and the ends of its output, are in `target/bench/reference/<simulator>/<benchmark>/`.
 
 ### The output
-Per benchmark and simulator: the ratio, that simulator's time over sim's; the time; the real-time factor, sim's
-guest time over that time; the peak memory; and the date. The command states its precision: an accepted run is
-within about 7.5 % of a quiet run's time in nine of ten cases and about 11 % at most, so the ratios say which
-simulator is faster and by how much, not a difference of 3 %.
+Per benchmark and simulator: the ratio, that simulator's time over sim's; the time, the fastest of the entry's runs; the
+real-time factor, sim's guest time over that time; the peak memory, but for Renode; and the date. The command states its
+precision, the difference of a time between two full runs on two machines:
+
+| Simulator | Median benchmark | Nine in ten | At most |
+|---|---|---|---|
+| sim | 0.2 % | 1.4 % | 3.5 % |
+| QEMU with `-icount` | 0.2 % | 0.6 % | 2.7 % |
+| Renode | 1.7 % | 4.8 % | 12.7 % |
+
+Only sim has a target: its times in two full runs are within 5 % for every benchmark.
 
 On six ELFs of `dmabench`, QEMU with `-icount` and Renode execute 1 to 5 % more awake instructions than sim, which
 favors sim ([the limits](bench-board.md#limits) have each ELF's percent). The command doesn't print it, so a report of
 their numbers states the percent and its direction beside them.
 
-- `--check` runs each accepted combination once more under the same gates and flags a time more than 8 % off; it
-  records nothing.
-- `--against FILE|REF` prints sim's time per benchmark beside another reference file's, and runs nothing.
-- `--sim-runner FILE --out FILE` measures sim alone with another tree's runner on every benchmark whose ELF
-  equals that of sim's entry in the reference file, into that file, without instruction counts. The runner must run
-  the bench machine: a runner of a tree that runs the CPU-only machine fails `membench-registers`' run at its first
-  access to a bench peripheral.
+`--against FILE|REF` prints sim's time per benchmark beside another reference file's, and runs nothing. To measure
+another tree's sim, run the command in that tree.
 
 ## Limits
 - The approximate real-time factor assumes time proportional to instructions per benchmark. Across a large change of
@@ -558,12 +575,25 @@ their numbers states the percent and its direction beside them.
 - A host whose processor reports the `avx` flag while its `xsave` state lacks the vector registers, as some
   hypervisors do, gets another synthetic CPU from valgrind; its counts differ, and the speed check fails with
   `write it anew`.
-- QEMU without `-icount` and Renode keep their own notion of time; the real-time factor divides sim's guest time by
+- QEMU with `-icount` and Renode keep their own notion of time; the real-time factor divides sim's guest time by
   their wall time, so it compares speed on the same work.
-- Recent heavy load slows a run by 1 to 4 % that no gate sees.
 - `membench`'s proportions are mostly the study's estimates from source; a measurement that changes one makes a
   version 2 of its mix.
-- The reference measures one machine: its numbers hold for the machine of their key.
+- Other customers share the cloud machine's host. Nothing checks for their load: a disturbance that slows every run
+  of an entry stays in it.
+- A Renode process gets faster as .NET compiles its code anew, sometimes in steps, so a benchmark measured soon after the
+  start can settle too early. Seven benchmarks, each alone in a new process on two `c8a.large`, took 6.9 % longer in the
+  median than in a warm process, and at most 46 %: `irqbench-systick-wfi` took 1.07, 0.93, 0.93, and then 0.65 s. In a
+  full run this touches the first benchmarks, `coremark` before all.
+- The table has no memory for Renode, which takes about 360 MB whichever benchmark runs: about 350 MB for itself and its
+  machine-independent parts, and 10 to 18 MB, about 14 in the median, that a benchmark adds. Measured on a `c8a.large`,
+  ten benchmarks in two orders, each time as the peak over what was resident after the last machine's `Clear` and a
+  forced, compacting collection (`System.GC.Collect(2, Aggressive, True, True)` in the monitor). A figure per benchmark
+  would mislead: in the shared process it mixes in uncollected garbage, 385 to 750 MB in a full run, and about 3 MB that
+  Renode keeps of each GDB server it ever started, which neither `machine StopGdbServer` nor a collection frees.
+- No key holds the libraries that the image installs by apt, or the ssh-runner's C compiler and build packages, and no
+  hash of a part does: a newer compiler on the ssh-runner rebuilds nothing.
+- The reference measures one type of machine: its numbers hold for the machine of their key.
 
 ## Decisions
 The human decided each of these but the ones marked as the lead's.
@@ -577,30 +607,42 @@ The human decided each of these but the ones marked as the lead's.
 - The speed check fails only a stale file and reports rises. Why: the committed numbers are the record, and the human
   approves their rises with the merge.
 - No verdict uses the approximate real-time factor. Why: it's an estimate between measurements.
-- One accepted run per combination, under gates, instead of repeated runs. Why: on a busy machine, repeated runs
-  measured the load (FAILED_APPROACHES.md, "Wall clock on a loaded host").
-- No gate stops a run. Why: a refused run then has its window time, which the attempts log keeps to judge a limit
-  from data.
-- The load gates and their limits come from a controlled experiment of 99 runs per workload, quiet, loaded, from
-  cool, warm, and hot starts, under each profile (`specs/planned/vectors-and-speed/data/gates-2026-12-11/` at
-  `983c36404`). Why the siblings' mean share: the slowdown follows it, about 0.3 to 0.4 % a point, while 1 s peaks of
-  10 to 15 % cost nothing. Why 15 % for the other threads: two loaded other cores reached 17.6 to 18.9 % and cost 2.5
-  to 12 %; under 20 %, accepted runs were up to 19 % slower.
-- No clock gate, and no temperature refuses a run. Why: a run's time follows its mean clock, and a lower clock is
-  the chip's own heat, which every run over about 1.5 s reaches; a clock gate refused runs needlessly.
-- Mains power. Why: on battery a run has another energy preference and clock policy, which the key shows only
-  afterward.
-- The profile `performance`, held once for the whole command. Why: the profile sets the energy preference and the
-  clock policy; the pre-check's temperature limit keeps a held profile from running a waiting chip hot.
-- Cores by busy threads, the highest-ranked. Why: on one core's two threads, Renode took 41 to 58 % longer; sim and
-  QEMU on one CPU instead of two took 0.5 % and 0.1 % longer, within their spread.
-- Address randomization stays on. Why: turning it off made no measurable difference.
+- The measurement runs on a cloud machine alone, never on a laptop. Why: one way to measure, without a quiet machine.
+- A command builds only what's missing, and reuses the rest. Why: a full run took 26 minutes, 13 of them the build, and
+  QEMU changes rarely.
+- The build is always on an ssh-runner, and the machine is a `c8a.large`. Why: the cloud machine only measures, and no
+  run needs more than 2 cores. c8a.large has the steadiest times of the three types measured, and takes 38 % less time
+  than either other. The table has the difference of sim's faster of two runs across two machines per type, with 16 runs
+  on each, over 14 benchmarks, the least steady ones among them:
+
+  | Type | Median benchmark | At most | `coremark` |
+  |---|---|---|---|
+  | `c8a.large` | 1.4 % | 8.1 % (`embench-nsichneu`) | 1.0 % |
+  | `c7a.large` | 1.8 % | 22.2 % | 8.2 % |
+  | `c7i.xlarge` (Intel) | 2.4 % | 8.6 % | 6.6 % |
+
+  Like `c7a.large`, it has two full cores, each with one hardware thread.
+- Every simulator repeats a benchmark until two runs in a row are within 5 %, and the fastest run counts. Why: one rule
+  for all; it repeats where a disturbance slowed a run, as one QEMU run that took 57 % longer than another, or where
+  .NET still compiles, and costs little elsewhere. Of 73 benchmarks, two full runs would have
+  repeated at most 3 for sim, 2 for QEMU, and 9 for Renode. Accepted: a benchmark with a rare fast time
+  varies more than with a median. Between two `c7a.large`, one build's fastest of five runs differed by up to 42 %, its
+  median by 2.9 %.
+- One Renode process serves all of its benchmarks. Why: .NET compiles its code anew as it runs. Between two `c7a.large`,
+  the faster of two runs differed by up to 9 % in one process, and by up to 59 % with a process per benchmark. sim and
+  QEMU start in under 0.2 s and get a process per run.
+- A competitor's key holds its inputs, never a built binary or the builder's libraries. Why: each command builds on
+  another ssh-runner, and the command finds what's stale before one starts.
+- `cloudlift` and the client of the ssh-runner skill are host programs, as `ch` is for `./x hw`. Without either, the
+  command fails in one line.
+- Cores by busy threads. Why: on one core's two threads, Renode took 41 to 58 % longer; sim and QEMU on one CPU instead
+  of two took 0.5 % and 0.1 % longer, within their spread.
+- Address randomization stays on. Why: with it off (`setarch -R`), single benchmarks differed by up to 37 %, and that
+  needs a privileged container.
 - No pause before the window. Why: its cause, sim's stale branch targets slowing the host's branch predictor, ended
   when an unchained exit's patch site became a no-op instruction; 0 slow runs in 50.
 - QEMU runs without a debugger. Why: a GDB breakpoint makes QEMU run every instruction of its page one at a time,
   which stretched windows 3.7 to 22 times. Renode's handler sits alone on its page for the same reason.
-- `qemu-icount` is QEMU's adapter with the previous implementation's `-icount` arguments, keyed by QEMU's adapter
-  too.
 - The competitor build's sizes. Why: the shortest window on QEMU lasts about 0.54 s, so an empty window's round trip
   stays under 1 % of a window (0.7 % at worst when measured).
 - An ELF's hash covers its loaded segments only. Why: the debug strings name the worktree.
