@@ -17,8 +17,6 @@ The files of finished milestones, the spike reports, the [fact base](../facts/RE
   access's way, beside what the dma milestone built
 - [bench-board.md](bench-board.md): the bench board's peripherals not built and the bench firmware's images, beside
   those of the [architecture](../architecture/bench-peripherals.md)
-- [external-connections/](external-connections/README.md): one type for every internal digital signal, and one MCU
-  with external models on a board, joined by pads and nets, in planning
 - [interrupts.md](interrupts.md): the parts of the NVIC, the SCB, and SysTick that the interrupts milestone left, and
   what it deferred
 
@@ -36,4 +34,6 @@ crate at a rebase (`specs/planned/interrupts/rename-arch.py`). The floating-poin
 is at commit `c819a1fab` (`git show c819a1fab:specs/planned/floating-point/README.md`). The dma milestone, masters
 beside the core with lazy transfers through interceptors, and the bench DMA with `dmabench`, is at commit `70e57ea9b`
 (`git show 70e57ea9b:specs/planned/dma/README.md`), with its study of open firmware's DMA (`dma-report.md`) and its
-spikes.
+spikes. The external-connections milestone, one type for every digital signal and one MCU with external models on a
+board, joined by pads and nets, is at commit `6fec02ba8` (`git show
+6fec02ba8:specs/planned/external-connections/README.md`).

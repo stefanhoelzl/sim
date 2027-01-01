@@ -89,6 +89,8 @@ A decoder of a line with no clock, such as `Receiver` of `sim-model-bench` (modu
 time alone after a fall ([the bench UARTs](bench-board.md#the-uarts-in-sim)).
 
 ## Guarantees
+- An external model gives the same results at the same instants for a frame that a peripheral sets ahead and for the
+  same levels that firmware writes pin by pin.
 - A pad past its net's count doesn't compile.
 - A pad reads the same whichever of a wave's reactions runs first.
 
@@ -101,6 +103,9 @@ time alone after a fall ([the bench UARTs](bench-board.md#the-uarts-in-sim)).
   writes of GPIO's registers and 8 reads of the input register.
 
 ## Limits
+- A net that changes twice at one instant shows its readers both changes, a pulse of no width.
+- A voltage higher than a pin tolerates reads as high, and nothing reports it.
+- The GPIO model of `sim-model-bench` has no analog mode: a pin that an ADC reads gives its level too.
 - Where two pads drive one net, the first of them decides, and nothing reports it: voltages don't mix, and a pad puts no
   load on its net.
 - No voltage is below 0 V, and a curve, such as a sine, is a list of ramps, a wake-up of its source for each.
@@ -110,6 +115,22 @@ time alone after a fall ([the bench UARTs](bench-board.md#the-uarts-in-sim)).
   between two cycles can give another byte than the same edge by a level.
 
 ## Decisions
+- Released lines, pulls, and voltages exist only at pads and nets. Why: no model behind a pad has to handle them, and a
+  voltage wired to an interrupt line doesn't compile.
+- No frame as a value, and no type that bundles lines. Why: with one, a bit-banged line needs an adapter; each line is a
+  signal of its own, and a sample sees every line just before its instant, so lines that change together agree.
+- Decoders are the consumer's and pads convert; a connection converts nothing. Why: an output and its input always have
+  one type.
+- A protocol's model connects to the GPIO model alone, which leads its signals to pins by its own mux and has the
+  chip's connections to nets; an ADC reads its net by a pad of its own. Why: so the chip does it, and a signal has one
+  connection, not one per pin that it can reach.
+- A net is a model, not a step of the bus's delivery. Why: it's the one mechanism for fan-in, in a chip and outside;
+  resolving nets in the delivery saves about 300 host instructions per edge.
+- A released net keeps its level, not each reader the level that it read last. Why: two readers would otherwise
+  disagree, by when each read.
+- A voltage is a whole number of µV. Why: every host computes the same code of an ADC, where a float may differ.
+- Where two pads drive one net, the first decides. Why: open drain and pads that drive against each other come with the
+  first protocol that needs them, I2C.
 - A pad is the same type at both ends of a net, and its supply travels with its signal. Why: whether a high counts
   depends on the reader's threshold, which only the reading pad knows.
 - A pad compares the supplies in each question. Why: all inputs of a wave change before the first reaction, so a result
@@ -123,6 +144,12 @@ time alone after a fall ([the bench UARTs](bench-board.md#the-uarts-in-sim)).
 - The mark of a pad's own input is private. Why: a pad finds out that it has a net from the delivery of `Bus::new`, and
   the chip's author writes nothing for either case but the calls of `Pad::reads_own`.
 - An input register reads by a callback, not by bytes that wake-ups store. Why: a clock on a pin then costs nothing per
-  edge, and one port's change stores into no other target's bytes.
+  edge, and one port's change stores into no other target's bytes. Bytes behind a guard would make a poll cheaper, for a
+  second mechanism ([the spikes](#evidence)).
 - The port's other registers read by a callback too. Why: a target with both bytes and a read callback turns
   `Bus::READS_CHANGE` on, and every load of the machine then tests for changed code, up to 5.9 % of a window.
+
+## Evidence
+The measurements behind these decisions, and the variants that lost, are at commit `6fec02ba8`, in
+`specs/planned/external-connections/`: `pads-report.md` for nets, pads, and `IDR`; `analog.md` for voltages; `link.md`
+for the decoder; and `spikes/` for the scripts.
