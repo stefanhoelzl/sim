@@ -62,7 +62,7 @@ fn the_idle_event_of_bench_fifo_0_has_no_line() {
     ];
     let bus = run("its idle event", &[&start[..], &idle].concat());
     assert_eq!(
-        bus.state().board.fifo.ends[0].outs.values()[fifo::IDLE_LINE],
+        bus.state().chip.board.fifo.ends[0].outs.values()[fifo::IDLE_LINE],
         Digital::LOW
     );
 }

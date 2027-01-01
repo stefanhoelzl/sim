@@ -11,9 +11,9 @@
 //! callback, wake-up, or reaction stores a byte, so `Bus::<BenchMachine>::READS_CHANGE` stays false.
 //!
 //! What the C model has as `next` and `fire` is a peripheral's slot in the agenda, [`View::wake_at`], and its wake-up;
-//! what one does to another is a line of its `Outputs`, a connection of the bench machine, and a reaction. `BenchFlag` and
-//! `BenchPort` have neither, so their targets keep the bus's plain leaf (specs/architecture/agenda.md). `BenchDma` is a
-//! master of the bus: its wake-ups make its transfers.
+//! what one does to another is a line of its `Outputs`, a connection of the bench machine, and a reaction. `BenchFlag`
+//! and `BenchPort` have neither, so their targets keep the bus's plain leaf (specs/architecture/agenda.md). `BenchDma`
+//! is a master of the bus: its wake-ups make its transfers.
 //!
 //! # The clock
 //! - **The bench grid.** Every instant a model keeps is a [`BenchCycle`], the bench cycles since reset, whose instant
@@ -49,9 +49,12 @@
 //! - **The converter** wakes at each conversion's end, 3 721 bench edges after its start, pushes the code, and starts
 //!   the next one back to back; its input's time τ counts from `TIM0`'s start, the change of its `origin` input (mode
 //!   1), or the `EN` write.
-//! - **The clock block** holds the bus clock as a line, a `Digital` clock: the 48 MHz or 120 MHz source `divided` by `DIV`+1
-//!   at phase 0, so its edges are every (`DIV`+1)-th source edge from reset. Its switch is its reaction to `TIM3`'s
-//!   update.
+//! - **The clock block** holds the bus clock as a line, a `Digital` clock: the 48 MHz or 120 MHz source `divided` by
+//!   `DIV`+1 at phase 0, so its edges are every (`DIV`+1)-th source edge from reset. Its switch is its reaction to
+//!   `TIM3`'s update.
+//! - **A UART** holds a transmitter, which puts each frame onto its line as one signal and wakes at its end, and the
+//!   decoder of its receive line ([`uart::Receiver`]), which wakes at each byte's stop sample. Their lines go through
+//!   port A of [`crate::gpio`] and the bench machine's nets.
 //! - **The events:** the models count each kind as the C model's `bench_board_events` does ([`BoardEvents`]).
 //!
 //! The window is Device memory in the default memory map, so the core refuses an unaligned access as UNALIGNED before
@@ -76,9 +79,10 @@
 //! - **The hand-worked cases:** a module of `board/tests/` per peripheral, each case a unit test through a
 //!   `Bus<BenchMachine>` that wakes to each row's instant before its access, as `TrackedBus::wake` does; those of the
 //!   window in `board/tests.rs`. "time backwards" has no bus form, since sim's time never runs back.
-//! - **The order-free rules:** each case on `BenchMachine` and on a test chip of the same state, targets, and models
+//! - **The order-free rules:** each case on `BenchMachine` and on a test board of the same state, targets, and models
 //!   with the connections in the reverse order (`Swapped`), every read equal.
-//! - **The narrow accesses and the empty slots:** each a bus fault that changes nothing.
+//! - **The narrow accesses and the empty slots:** each a bus fault that changes nothing; the port alone answers a
+//!   narrow read.
 //! - **No allocation:** a small Thumb program on a `CortexM<BenchMachine>` that does each `sigbench` kernel's work in a
 //!   loop, run once to warm, then counted at 0. The benchmark binary can't count: it doesn't link the counting
 //!   allocator.
@@ -100,8 +104,9 @@
 //!   hand-worked case of the DMA on `Swapped`, but those of a refusal by a target's state, which run on `Refusing`.
 //! - **The loops settle** (specs/architecture/signals.md, "Limits"): `BenchDma` drives `LISTENS` into a counter, whose
 //!   `WRAP` comes back, and the `BenchFifo`s drive each other by `SENDS`. The reaction to `LISTENS` moves only the
-//!   counter's slot, the reactions to a request set no output, and the reaction to `SENDS` sets request lines and a slot
-//!   and never pulses `SENDS`. Exit: a wave that never ends, a hang at one instant. Tests: the traces, all lines at once.
+//!   counter's slot, the reactions to a request set no output, and the reaction to `SENDS` sets request lines and a
+//!   slot and never pulses `SENDS`. Exit: a wave that never ends, a hang at one instant. Tests: the traces, all lines
+//!   at once.
 //!
 //! The type [`BenchCycle`] carries `on-the-bench-grid`, and an access's instant comes in order by `changes-in-order`
 //! (specs/architecture/signals.md, "Invariants not enforced by types"); the models add no debug assertion of their
@@ -136,6 +141,7 @@ mod port;
 #[cfg(test)]
 mod tests;
 pub(crate) mod timer;
+pub(crate) mod uart;
 
 use core::num::NonZeroU64;
 
@@ -151,6 +157,7 @@ pub(crate) use fifo::{FifoEnd, Fifos};
 pub(crate) use flag::BenchFlag;
 pub(crate) use port::BenchPort;
 pub(crate) use timer::Timer;
+pub(crate) use uart::Uart;
 
 /// The bench window's base, the fixed base of every platform, which `bench/firmware/common/bench_regs.h` names too.
 pub(crate) const BENCH_PERIPHERALS: u32 = 0x4040_0000;
@@ -165,8 +172,11 @@ pub(crate) const TIM: [u32; 4] = [0x5000, 0x6000, 0x7000, 0x8000];
 pub(crate) const ADC: u32 = 0x9000;
 pub(crate) const CLK: u32 = 0xA000;
 pub(crate) const DMA: u32 = 0xB000;
+pub(crate) const UART: [u32; 2] = [0xF000, 0x1_0000];
+/// Port A of the bench GPIO ([`crate::gpio`]), whose pins the UARTs' lines go through.
+pub(crate) const PORTA: u32 = 0x1_1000;
 /// The slots that hold a peripheral, from the first on; the window's 32 end with empty ones.
-pub(crate) const FILLED_SLOTS: u32 = 15;
+pub(crate) const FILLED_SLOTS: u32 = 18;
 
 /// The callback ranges of every bench peripheral: one over its slot, both ways.
 const WHOLE_SLOT: &[CallbackRange] = &[CallbackRange {
@@ -294,7 +304,7 @@ fn register(access: &Access) -> Result<u32, BusFault> {
     }
 }
 
-/// The bench peripherals, each reset to its default.
+/// The bench peripherals but for the port, each reset to its default.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Board {
     pub(crate) flag: BenchFlag,
@@ -310,12 +320,15 @@ pub(crate) struct Board {
     pub(crate) clk: ClockBlock,
     /// `BenchDma`, its channels and its 2D unit.
     pub(crate) dma: BenchDma,
+    /// `UART0` and `UART1`.
+    pub(crate) uart: [Uart; 2],
 }
 
 /// The events that the bench peripherals counted since reset (specs/architecture/bench-board.md, "Events").
 ///
 /// Each kind as the C model's `bench_board_events` counts it: each timer's updates (not a forced one), its matches, and
-/// its captures, the converter's codes into its ring, and the clock block's switches.
+/// its captures, the converter's codes into its ring, the clock block's switches, and the bytes that each UART received
+/// into its FIFO.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BoardEvents {
     /// The updates of `TIM0` to `TIM3`.
@@ -328,20 +341,23 @@ pub struct BoardEvents {
     pub codes: u64,
     /// The clock block's switches.
     pub switches: u64,
+    /// The bytes received by `UART0` and `UART1`.
+    pub bytes: [u64; 2],
 }
 
 impl BoardEvents {
     /// The counts in the C model's order of its kinds: the wraps, the matches, the captures, the codes, the
-    /// switches.
+    /// switches, the bytes.
     #[must_use]
-    pub fn kinds(&self) -> [u64; 14] {
+    pub fn kinds(&self) -> [u64; 16] {
         // #[gamma::skip(literal.int_increment, reason = "every entry is written after")]
-        let mut kinds = [0; 14];
+        let mut kinds = [0; 16];
         kinds[..4].copy_from_slice(&self.wraps);
         kinds[4..8].copy_from_slice(&self.matches);
         kinds[8..12].copy_from_slice(&self.captures);
         kinds[12] = self.codes;
         kinds[13] = self.switches;
+        kinds[14..].copy_from_slice(&self.bytes);
         kinds
     }
 }
@@ -403,6 +419,7 @@ impl Board {
         let mut events = BoardEvents {
             codes: self.adc.codes(),
             switches: self.clk.switches(),
+            bytes: self.uart.each_ref().map(Uart::bytes),
             ..BoardEvents::default()
         };
         for (n, timer) in self.tim.iter().enumerate() {

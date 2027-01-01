@@ -14,37 +14,44 @@ use sim_model_bench::{BenchMachine, BoardEvents};
 use crate::harness::PS_PER_CYCLE;
 
 /// Each kernel's ELF: its calls in the gate's build and its events per call, every kind the models count, in the C
-/// model's order (`BoardEvents::kinds`): the timers' wraps, their matches, their captures, the codes, the switches.
-const PER_CALL: [(&str, u64, [u64; 14]); 5] = [
+/// model's order (`BoardEvents::kinds`): the timers' wraps, their matches, their captures, the codes, the switches, the
+/// UARTs' bytes.
+const PER_CALL: [(&str, u64, [u64; 16]); 6] = [
     // 9 wraps of TIM0.
     (
         "sigbench-periodic",
         1,
-        [9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        [9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     ),
     // 21 matches, 15 of TIM0 and 6 of TIM3, each captured (CAPSEL 1); 1 wrap of TIM0.
     (
         "sigbench-deadline",
         5,
-        [1, 0, 0, 0, 15, 0, 0, 6, 15, 0, 0, 6, 0, 0],
+        [1, 0, 0, 0, 15, 0, 0, 6, 15, 0, 0, 6, 0, 0, 0, 0],
+    ),
+    // 359 bytes: 48 at UART0 and 311 at UART1; TIM0, which times its gaps, never wraps.
+    (
+        "sigbench-serial",
+        1,
+        [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 48, 311],
     ),
     // 117 codes; 48 wraps of TIM0, the trigger.
     (
         "sigbench-sampling",
         1,
-        [48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 117, 0],
+        [48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 117, 0, 0, 0],
     ),
     // 96 captures of TIM2; 3 wraps of TIM0 and 48 of TIM1, with its 48 matches.
     (
         "sigbench-chain",
         4,
-        [3, 48, 0, 0, 0, 48, 0, 0, 0, 0, 96, 0, 0, 0],
+        [3, 48, 0, 0, 0, 48, 0, 0, 0, 0, 96, 0, 0, 0, 0, 0],
     ),
     // 4 switches, 21 wraps of TIM0, 4 of TIM3.
     (
         "sigbench-clocks",
         1,
-        [21, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4],
+        [21, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0],
     ),
 ];
 
@@ -57,7 +64,7 @@ pub(crate) fn check(name: &str, events: BoardEvents) {
     let expected = PER_CALL
         .iter()
         .find(|&&(kernel, ..)| kernel == name)
-        .map_or([0; 14], |&(_, calls, per_call)| per_call.map(|n| n * calls));
+        .map_or([0; 16], |&(_, calls, per_call)| per_call.map(|n| n * calls));
     assert_eq!(
         events.kinds(),
         expected,

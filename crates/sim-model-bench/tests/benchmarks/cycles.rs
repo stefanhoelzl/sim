@@ -17,14 +17,15 @@
 //! registers on 2026-12-23, a baseline whose oracle is its line, and its SysTick kernels' from the first run of
 //! `SysTick` on 2026-12-24 (specs/architecture/interrupts.md), whose oracle is their lines and the time model: a tick
 //! is its reload plus one cycles; sigbench's (specs/architecture/benchmarks.md, "sigbench") from connections feature
-//! 7's first run on 2026-12-14, a baseline whose oracle is their lines of `expected.txt`; fpbench's
+//! 7's first run on 2026-12-14, a baseline whose oracle is their lines of `expected.txt`, but K3's from its first run
+//! on sim on 2027-01-01, whose oracle is its line too; fpbench's
 //! (specs/architecture/benchmarks.md, "`fpbench`") from their first run on sim on 2026-12-30, a baseline of the cost
 //! table whose oracle is their lines, on which the competitors agree; and dmabench's
 //! (specs/architecture/benchmarks.md, "dmabench") from dma feature 5c's first run on 2026-12-28, a baseline whose oracle
 //! is their lines of `expected.txt`, the C model's counts (`events.rs`), and the cost table.
 
 /// Each benchmark's name and its cycles at the start trigger, the stop trigger, and the end.
-pub(crate) const STORED: [(&str, [u64; 3]); 84] = [
+pub(crate) const STORED: [(&str, [u64; 3]); 85] = [
     ("coremark", [28_201, 4_381_017, 4_395_924]),
     ("embench-aha-mont64", [15_699, 3_970_847, 3_971_523]),
     ("embench-crc32", [33_901, 4_736_812, 4_737_490]),
@@ -102,6 +103,7 @@ pub(crate) const STORED: [(&str, [u64; 3]); 84] = [
     ("irqbench-systick-preempt", [6_242, 4_010_394, 4_011_193]),
     ("sigbench-periodic", [6_284, 2_886_654, 2_887_436]),
     ("sigbench-deadline", [6_410, 4_033_504, 4_034_280]),
+    ("sigbench-serial", [374_371, 7_050_515, 7_051_288]),
     ("sigbench-sampling", [49_129, 3_143_268, 3_144_051]),
     ("sigbench-chain", [7_133, 4_025_951, 4_026_730]),
     ("sigbench-clocks", [6_212, 3_366_499, 3_367_268]),

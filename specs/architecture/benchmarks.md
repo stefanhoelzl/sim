@@ -219,10 +219,11 @@ each file and line).
 - **The lists:** `build.IRQBENCH_PENDSV` and `build.IRQBENCH_SYSTICK`, in `common.BENCHMARKS` behind `irqbench`'s.
 
 ## `sigbench`
-`sigbench` measures signals between the models of one chip: five kernels, K1 `periodic`, K2 `deadline`, K4
-`sampling`, K5 `chain`, and K6 `clocks`, and their mix, each the polled form of signal patterns that a study of open
-firmware found (`specs/planned/connections/signal-report.md` at `caefe55d3`). The kernels poll six bench peripherals,
-four timers, a converter, and a clock block ([the bench peripherals](bench-peripherals.md#the-timers));
+`sigbench` measures signals between models: six kernels, K1 `periodic`, K2 `deadline`, K3 `serial`, K4 `sampling`,
+K5 `chain`, and K6 `clocks`, each the polled form of signal patterns that a study of open firmware found
+(`specs/planned/connections/signal-report.md` at `caefe55d3`), and a mix of all but K3. K3's signals leave the chip
+through pins, and the others' stay in it. The kernels poll bench peripherals, four timers, a converter, a clock block,
+and two UARTs ([the bench peripherals](bench-peripherals.md#the-timers));
 [bench/firmware/sigbench/README.md](../../bench/firmware/sigbench/README.md) lists the kernels, how they build, and
 each kernel's events per call.
 
@@ -234,6 +235,10 @@ checks a value it reads at an instant the firmware picks, and never prints it.
 - **K2** prints the captures of its matches, which equal its deadlines, and the order its nodes ran; a deadline is a
   count from the timer's start, and a compare written behind the count (read before the write) fails the self-check.
   It checks `CMPOK`'s delay, 2 to 3 slow cycles.
+- **K3** prints the bytes of its bursts at matching settings, and of each burst between UARTs of different ones the
+  count of frames, of framing errors, and of parity errors. The instants of a frame's samples fix them, so a burst at
+  different settings goes into the transmit FIFO at once, and its frames follow each other without a gap whenever
+  firmware writes.
 - **K4** prints the codes of the triggered and back-to-back phases, whose samples lie at fixed counts from their phase's
   start, and of the software phase, which converts a held level.
 - **K5** prints the widths of its captures, which equal the table; never an absolute capture, which depends on when
@@ -649,9 +654,9 @@ The human decided each of these but the ones marked as the lead's.
   any share of long waits would fill the mix with one spinning read.
 - A run on the competitors checks the test firmware of code in RAM once, its expected file the record. Why: like a
   benchmark, it doesn't change, and a tool option would serve one check.
-- Only `sigbench` kernels whose signals are internal to the chip; K3 `serial` and K5's key matrix wait for the
-  [external connections](../planned/external-connections/README.md). Why: a line between two serial ports and a pin input are
-  external connections, a concern of their own.
+- K5's key matrix waits for a later feature of the
+  [external connections](../planned/external-connections/README.md), and K3 stays out of the mix until then. Why: the
+  matrix changes the mix's shares of events again, so its numbers change once.
 - `irqbench`'s target has no number in advance: sim faster than each competitor, then a profiling run. Why: the speed
   comes from the measurement, not from a guess.
 - `irqbench`'s unprivileged kernel enters the thread and leaves it by `SVC` inside each call. Why: the triggers and the

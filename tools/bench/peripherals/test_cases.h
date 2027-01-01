@@ -4,8 +4,8 @@
  *
  * The offsets are the docs', from the window's base, written here and in the tests and taken neither from the model nor
  * from the firmware's header. Each access is {kind, instant, offset, value, checked, expected}: `R` reads and, where
- * checked, expects the value; `W` writes; `X` reads and `Y` writes an offset in an empty slot or not a word's, which
- * must return BENCH_BOARD_UNMAPPED; `T` reads at an instant before the previous access's, which must return
+ * checked, expects the value; `W` writes; `X` reads and `Y` writes an offset in an empty slot, not a word's, or of
+ * a register that the C model leaves out, which must return BENCH_BOARD_UNMAPPED; `T` reads at an instant before the previous access's, which must return
  * BENCH_BOARD_TIME. No case reads a halfword of the window: bench_board_read has no width, and each host refuses a
  * narrower access.
  *
@@ -30,6 +30,7 @@ enum {
     FLAG = 0x0000, CTR = 0x1000, FIFO = 0x2000, PORT = 0x3000, PORT2 = 0x4000,
     TIM0 = 0x5000, TIM1 = 0x6000, TIM2 = 0x7000, TIM3 = 0x8000, ADC = 0x9000, CLK = 0xA000,
     DMA = 0xB000, FIFO2 = 0xC000, CTR2 = 0xD000, CTR3 = 0xE000,
+    UART0 = 0xF000, UART1 = 0x10000, PORTA = 0x11000,
 };
 #define AT(offset) (BENCH_BOARD_BASE + (offset)) /* a register's address, as a master writes it */
 

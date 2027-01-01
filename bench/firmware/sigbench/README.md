@@ -1,12 +1,12 @@
 # sigbench
 
-The firmware of `sigbench`, the connections milestone's benchmark: five kernels, K1 `periodic`, K2 `deadline`,
-K4 `sampling`, K5 `chain`, and K6 `clocks`, each the polled form of signal patterns of open firmware whose signals are
-internal to a chip, and their mix. K3 `serial` and K5's key matrix left with the external connections (the human's
-cut, 2026-12-13, [Feature 2b](#feature-2b)). The kernels come from the study's patterns and
-kernels (`specs/planned/connections/signal-report.md` at `caefe55d3`, "Benchmarks and kernels"); their printing
+The firmware of `sigbench`, the connections milestone's benchmark: six kernels, K1 `periodic`, K2 `deadline`,
+K3 `serial`, K4 `sampling`, K5 `chain`, and K6 `clocks`, each the polled form of signal patterns of open firmware, and a
+mix of all but K3. K3's signals alone leave the chip, by pins. K5's key matrix waits for a later feature of the external
+connections ([Feature 2b](#feature-2b)). The kernels come from the study's patterns and
+kernels (`specs/planned/connections/signal-report.md` at `caefe55d3`, "Benchmarks and kernels"). Their printing
 rule is from [benchmarks.md](../../../specs/architecture/benchmarks.md#sigbench), and their registers are
-`common/bench_regs.h`'s, the timers, the converter, and the clock block of
+`common/bench_regs.h`'s, the timers, the converter, the clock block, the UARTs, and the port of
 [the bench peripherals](../../../specs/architecture/bench-peripherals.md).
 They run on QEMU `-icount`, Renode, and sim's bench machine.
 
@@ -14,15 +14,16 @@ They run on QEMU `-icount`, Renode, and sim's bench machine.
 - `expected.txt`: each ELF's lines, which `common.verdict` checks.
 - `sigbench.h`: the kernels' entry points, membench's three per kernel, the rules every kernel keeps, and the timer
   helpers they share.
-- `periodic.c`, `deadline.c`, `sampling.c`, `chain.c`, `clocks.c`: K1, K2, K4, K5, K6, each with its table's items
+- `periodic.c`, `deadline.c`, `serial.c`, `sampling.c`, `chain.c`, `clocks.c`: K1 to K6, each with its table's items
   and the code of each in its header comment.
-- `main_sigbench.c`: the mix, the five kernels in a fixed sequence with repeat counts by events.
+- `main_sigbench.c`: the mix, every kernel but K3 in a fixed sequence with repeat counts by events.
 
 ## How they build
 As irqbench's kernels: each kernel's own ELF, `sigbench-<kernel>`, is `membench/main_kernel.c` with
-`MEMBENCH_ELF=sigbench_<kernel>`, its `MEMBENCH_CALLS` and `MEMBENCH_SCALE`, and the kernel's file; the mix, `sigbench`,
-is `main_sigbench.c` with every kernel's file and `MEMBENCH_SCALE`. Both link `membench/membench_common.c` and
-include `sigbench/`, `membench/`, and `common/`. The mix's debug build adds `-DBENCH_EVENTS`.
+`MEMBENCH_ELF=sigbench_<kernel>`, its `MEMBENCH_CALLS` and `MEMBENCH_SCALE`, and the kernel's file; the mix,
+`sigbench`, is `main_sigbench.c` with every kernel's file but `serial.c` and `MEMBENCH_SCALE`. Both link
+`membench/membench_common.c` and include `sigbench/`, `membench/`, and `common/`. The mix's debug build adds
+`-DBENCH_EVENTS`.
 
 ## One call of each kernel
 The events the mix's counts rest on, from each kernel's script, as QEMU `-icount`'s debug build measured them on each
@@ -32,6 +33,7 @@ kernel's own ELF (feature 2b); a call is the same on every platform, from any in
 |---|---|---|---:|
 | K1 `periodic` | 9 wraps of TIM0 | none | 18 ms |
 | K2 `deadline` | 21 matches: 15 of TIM0, 6 of TIM3 | 1 wrap of TIM0 | 5.0 ms |
+| K3 `serial` | 359 bytes: 314 in matched bursts, 45 frames of mismatched ones; 48 at UART0, 311 at UART1 | none | 42 ms |
 | K4 `sampling` | 117 codes | 48 wraps of TIM0, the trigger | 19 ms |
 | K5 `chain` | 96 captures | 3 wraps of TIM0, 48 of TIM1 | 6.3 ms |
 | K6 `clocks` | 4 switches, 21 wraps of TIM0, 4 of TIM3 | none | 21 ms |
@@ -106,6 +108,29 @@ Each choice where the specification leaves a reading open, with the line it rest
     while it is clear; a fast node's action sets it again. Rests on "whose bus clock firmware gates off while its list
     is empty".
 
+### K3 `serial`
+19. The bursts alternate direction, each starting after the previous burst's receiver showed IDLE; the call's first
+    starts after both UARTs are enabled on a high line. Rests on "it starts each burst after the receiver's `IDLE`".
+20. A matched burst never reads the receiver's SR before its last byte, so IDLE and OVR stay in it; then the kernel
+    polls it until IDLE, as `HAL_UARTEx_ReceiveToIdle` ends. Rests on "receives into a 16-byte FIFO by polling its count
+    ... and the idle flag".
+21. A mismatched burst ends two of the receiver's frames, plus 2 000 cycles, after the transmitter's TC, measured on
+    TIM0; IDLE must then be set if any frame came. Rests on "IDLE, set once the line has been high for one frame of the
+    receiver ... after a frame was received", which ends no burst of zero frames.
+22. A mismatched burst's frames, FE, and PE are checked against `init`'s run of the receiver's rule over the transmitted
+    line. `init` counts a fall at a frame's last sample, and a sample at an edge, as ambiguous and fails the self-check;
+    the script has none, so the kernel's line doesn't rest on the models' order at one instant. The kernel checks the
+    counts, not each received word. Rests on "checks the bytes of matching bursts and the error counts of the
+    mismatched".
+23. The probes go 115 200 baud, 9 600, 500 000 with even parity, and back to 115 200 without, one side then the other;
+    a reconfiguration writes CR 0, BRR, then CR. Rests on "every few bursts it changes the baud rate or format, first of
+    one side, then the other" and "probes at 9 600 and 500 000 baud".
+24. The gaps are 0, 100 us, 1 ms, and 250 us after the four first bursts, waited on TIM0 after the receiver's IDLE.
+    Rests on "bursts of 1-256 bytes with gaps of 0-1 ms".
+36. `init` gives `PA0` to `PA3` to the UARTs by one write of the port's MODE, which stays so, since no other kernel uses
+    a pin. Rests on the UARTs' lines going through pins ([the
+    port](../../../specs/architecture/bench-peripherals.md#the-gpio-port)).
+
 ### K4 `sampling`
 25. The kernel reads half a ring, 16 codes, once COUNT reaches 16, and HALF must have shown since the half before; FULL
     or OVR fails. The 1 000 /s phase reads one half, 16 ms; the 20 000 /s phase two; back to back four. Rests on "the
@@ -155,7 +180,8 @@ the estimates of [One call of each kernel](#one-call-of-each-kernel) with these 
 ## Feature 2b
 The human's cut (2026-12-13): the milestone keeps internal connections only, so `sigbench` keeps only kernels whose
 signals are internal ([benchmarks.md's Decisions](../../../specs/architecture/benchmarks.md#decisions)).
-1. K3 `serial` and its choices 19 to 24 are gone, with `serial.c`, its ELF, and its lines.
+1. K3 `serial` and its choices 19 to 24 left, with `serial.c`, its ELF, and its lines; the external connections brought
+   them back, with the same line and one write more, choice 36.
 2. K5 keeps its timer chain and loses the key matrix, its choices 30 and 31, and `sig_edges.h`; a call is 3 frames,
    6.3 ms, so the gate's build runs 4 calls per unit. Its `verify` checks the first bits of its frames' widths where it
    checked the keys' replay.

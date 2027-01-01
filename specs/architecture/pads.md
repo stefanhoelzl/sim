@@ -41,10 +41,11 @@ joins what its pads do to one signal. The connections and the waves of the [wiri
   delivery of `Bus::new` so always replaces it, and `Pad::reads_own` does nothing from there on.
 - **No edge at reset.** `Pad::edge` gives none while the signal before the change's instant is the pad's start, so a
   line that idles high makes no rise.
-- **The input register of a port** can be a read callback, as in the GPIO model of `sim-model-bench` (module `gpio`):
-  the model keeps a word of levels per port and a mask of the pins whose level it may not have. A pin's change sets its
-  bit in the mask, and a read samples the pins in the mask alone and takes out those that hold their level. A clock that
-  nobody reads so costs nothing.
+- **The registers of a port** can each be a read callback, as in the GPIO model of `sim-model-bench` (module `gpio`),
+  whose targets hold no bytes. The configuration and the output data read from the model's fields. For the input
+  register the model keeps a word of levels per port and a mask of the pins whose level it may not have. A pin's change
+  sets its bit in the mask, and a read samples the pins in the mask alone and takes out those that hold their level. A
+  clock that nobody reads so costs nothing.
 
 ### Decoders
 A protocol's decoder, such as `Reader` of `sim-model-bench` (module `link`), reads the lines of a clocked protocol. Its
@@ -67,8 +68,11 @@ model takes two lines' changes at one instant changes no word.
   so give equal words at equal instants.
 - **An answer** goes out ahead on the clock's rises (`Digital::rises`), to the word's end or the clock's last rise. On a
   clock that firmware toggles the model sets one level at each rise, and on one of irregular rises it wakes at each.
-- **A frame** starts at the rise of select, and an edge counts where select is high just before it. While select is low, the
-  external model has no wake-up and walks no edges, so a clock that runs on costs it nothing.
+- **A frame** starts at the rise of select, and an edge counts where select is high just before it. While select is low,
+  the external model has no wake-up and walks no edges, so a clock that runs on costs it nothing.
+
+A decoder of a line with no clock, such as `Receiver` of `sim-model-bench` (module `board::uart`), takes its samples by
+time alone after a fall ([the bench UARTs](bench-board.md#the-uarts-in-sim)).
 
 ## Guarantees
 - A pad past its net's count doesn't compile.
@@ -76,11 +80,11 @@ model takes two lines' changes at one instant changes no word.
 
 ## Performance
 - On a guest's store into the GPIO model of `sim-model-bench`, with a net and two reading pads per pin, three waves, in
-  host instructions: 1 181 for a store that changes one pin, and 9 091 for one that changes 16. A load of the input
-  register and a test of a bit of it cost 290 while all pins hold.
+  host instructions: 1 085 for a store that changes one pin, and 8 995 for one that changes 16. A load of the input
+  register and a test of a bit of it cost 281 while all pins hold.
 - A byte exchanged with the external model of `sim-model-bench`'s module `link`, by accesses on the bus, both ends
-  included, in host instructions: 16 955 by the peripheral, a write and a read of `DATA`, of which the steps along
-  the clock's edges are 6 696; and 33 444 by 16 writes of GPIO's registers and 8 reads of the input register.
+  included, in host instructions: 16 952 by the peripheral, a write and a read of `DATA`, of which the steps along
+  the clock's edges are 6 696; and 32 260 by 16 writes of GPIO's registers and 8 reads of the input register.
 
 ## Limits
 - A net carries a digital signal and a supply, no analog value.
@@ -95,3 +99,5 @@ model takes two lines' changes at one instant changes no word.
   the chip's author writes nothing for either case but the calls of `Pad::reads_own`.
 - An input register reads by a callback, not by bytes that wake-ups store. Why: a clock on a pin then costs nothing per
   edge, and one port's change stores into no other target's bytes.
+- The port's other registers read by a callback too. Why: a target with both bytes and a read callback turns
+  `Bus::READS_CHANGE` on, and every load of the machine then tests for changed code, up to 5.9 % of a window.

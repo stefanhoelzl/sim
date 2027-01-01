@@ -124,14 +124,15 @@ IRQBENCH_TICKS = {"irqbench-systick-poll": (160_000, 91_415), "irqbench-systick-
 # Per platform layer, SysTick's count in instructions, None where it is a cycle (sim, and Unicorn's layer, built as
 # sim's), and what a period has over the reload: 1 count, but none on Renode (measured, the same report).
 SYSTICK_COUNTS = {"sim": (None, 1), "qemu-an505": (50, 1), "renode-l552": (100, 0), "unicorn": (None, 1)}
-# sigbench (specs/architecture/benchmarks.md, "sigbench"; bench/firmware/sigbench/): its five kernels, each built
+# sigbench (specs/architecture/benchmarks.md, "sigbench"; bench/firmware/sigbench/): its six kernels, each built
 # from membench/main_kernel.c with {its name: (its entry points' prefix in sigbench.h, its calls per unit of its
-# MEMBENCH_SCALE)}, then the mix, built from main_sigbench.c with the repeat counts of its source (None). The calls size
-# each kernel's window in the gate's build to about 4 M bench cycles, a whole call at least, as membench's. In
-# common.BENCHMARKS, after irqbench's, with sim's bench models (connections feature 7); common.verdict checks their
-# lines, of bench/firmware/sigbench/expected.txt.
+# MEMBENCH_SCALE)}, then the mix of all but serial, built from main_sigbench.c with the repeat counts of its source
+# (None). The calls size each kernel's window in the gate's build to about 4 M bench cycles, a whole call at least, as
+# membench's. In common.BENCHMARKS, after irqbench's, with sim's bench models (connections feature 7); common.verdict
+# checks their lines, of bench/firmware/sigbench/expected.txt.
 SIGBENCH = {**{f"sigbench-{k}": (f"sigbench_{k}", calls)
-               for k, calls in {"periodic": 1, "deadline": 5, "sampling": 1, "chain": 4, "clocks": 1}.items()},
+               for k, calls in {"periodic": 1, "deadline": 5, "serial": 1, "sampling": 1, "chain": 4,
+                                "clocks": 1}.items()},
             "sigbench": None}
 # fpbench (specs/architecture/benchmarks.md, bench/firmware/fpbench/): the hard-float kernels, each built with FP_CFLAGS
 # from membench/main_kernel.c with {its name: (its entry points' prefix in fpbench.h, its calls in the gate's build, its
@@ -432,7 +433,7 @@ def build(stage, coremark, embench, build_sizes):
             defs = [f"-DMEMBENCH_SCALE={scale['kernels']}", f"-DMEMBENCH_ELF={kernel[0]}",
                     f"-DMEMBENCH_CALLS={kernel[1]}"]
         else:
-            srcs = [sig / "main_sigbench.c", *sources.values()]
+            srcs = [sig / "main_sigbench.c", *(s for k, s in sources.items() if k != "sigbench-serial")]
             defs = [f"-DMEMBENCH_SCALE={scale['mixes']}"]
         link(stage / f"{name}.elf", target, [*common, *srcs, membench / "membench_common.c"], [], incs, defs)
     fp, incs = FW / "fpbench", [FW / "fpbench", irq, membench, FW / "common"]

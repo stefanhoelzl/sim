@@ -13,7 +13,8 @@
  * access sets its interrupt inputs to bench_board_lines and its timer to the new bench_board_next.
  *
  * An offset is a word's offset from BENCH_BOARD_BASE. bench_board_read and bench_board_write return 0;
- * BENCH_BOARD_UNMAPPED for an offset that isn't a word's or lies in an empty slot; BENCH_BOARD_TIME for an instant in
+ * BENCH_BOARD_UNMAPPED for an offset that isn't a word's, lies in an empty slot, or is one of the port's registers that
+ * this model leaves out; BENCH_BOARD_TIME for an instant in
  * an earlier bench cycle than the previous access's, to any slot, or the previous bench_board_advance's. Either is a
  * bus error for the host, and neither changes the state. An offset inside a slot that names no register reads 0 and
  * ignores a write.
@@ -33,7 +34,7 @@
 
 /* The kinds of event that bench_board_events counts (specs/architecture/bench-board.md, "Events"): a timer's update
  * (not a forced one), a match, a capture into a timer's FIFO, a code into the converter's ring, a switch of the clock
- * block; BenchDma's beats and their bytes, the 2D unit's pixels and their output's bytes, the channels' blocks, halves,
+ * block, a byte into a UART's receive FIFO; BenchDma's beats and their bytes, the 2D unit's pixels and their output's bytes, the channels' blocks, halves,
  * and marks; the idle events of both BenchFifos; and BenchDma's beats of the channel n alone, whose sum is
  * BENCH_BOARD_BEATS. */
 #define BENCH_BOARD_WRAP(n) (n)
@@ -41,16 +42,17 @@
 #define BENCH_BOARD_CAPTURE(n) (8 + (n))
 #define BENCH_BOARD_CODE 12
 #define BENCH_BOARD_SWITCH 13
-#define BENCH_BOARD_BEATS 14
-#define BENCH_BOARD_BEAT_BYTES 15
-#define BENCH_BOARD_PIXELS 16
-#define BENCH_BOARD_PIXEL_BYTES 17
-#define BENCH_BOARD_BLOCKS 18
-#define BENCH_BOARD_HALVES 19
-#define BENCH_BOARD_MARKS 20
-#define BENCH_BOARD_IDLES 21
-#define BENCH_BOARD_CHANNEL_BEATS(n) (22 + (n))
-#define BENCH_BOARD_KINDS 30
+#define BENCH_BOARD_BYTE(n) (14 + (n))
+#define BENCH_BOARD_BEATS 16
+#define BENCH_BOARD_BEAT_BYTES 17
+#define BENCH_BOARD_PIXELS 18
+#define BENCH_BOARD_PIXEL_BYTES 19
+#define BENCH_BOARD_BLOCKS 20
+#define BENCH_BOARD_HALVES 21
+#define BENCH_BOARD_MARKS 22
+#define BENCH_BOARD_IDLES 23
+#define BENCH_BOARD_CHANNEL_BEATS(n) (24 + (n))
+#define BENCH_BOARD_KINDS 32
 
 /* The interrupt lines: BenchDma's channel n is line n, its 2D unit line 8, the second BenchFifo's idle event line 9.
  * Line n is the interrupt BENCH_BOARD_IRQ + n on every machine. */

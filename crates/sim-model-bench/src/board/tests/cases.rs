@@ -78,7 +78,7 @@ pub(super) const fn descriptor(a: u32, words: [u32; 5]) -> [Op; 5] {
 /// The ten lines after every operation up to the cycle `c`, bit n line n.
 pub(super) fn lines<C: Chip<State = BenchMachine>>(bus: &mut Bus<C>, c: u64) -> u32 {
     bus.wake(at(c));
-    let board = &bus.state().board;
+    let board = &bus.state().chip.board;
     let bit = |(n, line): (u32, &Digital)| u32::from(*line == Digital::HIGH) << n;
     let idle = &board.fifo.ends[1].outs.values()[fifo::IDLE_LINE];
     (0..)

@@ -6,17 +6,17 @@
 //! A plan that names a byte too many makes a block eager that conflicts with nothing; one that names a byte too few makes a
 //! block lazy whose units would then lie in no order with the other's.
 
-use sim::memory::{Chip, Step, Transfer, View, Width};
+use sim::memory::{Board, Chip, Step, Transfer, View, Width};
 use sim::time::Instant;
 
 use super::at;
 use super::cases::Op::{M, R, S, W};
 use super::cases::{END, OWN, Op, RAM, RAM4, counts, descriptor, run_on, start_at};
-use crate::BenchMachine;
 use crate::board::BenchCycle;
 use crate::board::dma::BenchDma;
 use crate::board::dma_2d::Unit;
 use crate::machine::Eager;
+use crate::{BenchChip, BenchMachine};
 
 /// The channels 0 to 2, and the 2D unit.
 const D: u32 = 0xB000;
@@ -262,12 +262,11 @@ fn steps(dma: &mut BenchDma, t: u64, answers: &[u32]) -> (Vec<Option<Step>>, Opt
 }
 
 /// The DMA of `C` after `parts`, whose last write is at the instant of its wake-up.
-fn dma_after<C: Chip<State = BenchMachine>>(parts: &[&[Op]]) -> BenchDma {
-    run_on::<C>("a wake-up by hand", parts)
-        .state()
-        .board
-        .dma
-        .clone()
+fn dma_after<B: Board<State = BenchMachine, Chip: Chip<State = BenchChip>>>(
+    parts: &[&[Op]],
+) -> BenchDma {
+    let bus = run_on::<B>("a wake-up by hand", parts);
+    B::chip(bus.state()).board.dma.clone()
 }
 
 /// A beat and a pixel due at 4: the beat's read and write, then the pixel's, whose answers are the unit's, and each makes

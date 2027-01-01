@@ -19,7 +19,8 @@ DEVICE = "qemu-bench-peripherals.c"
 # The files of the bench board's C model, the one list that QEMU's build, the library's, Renode's key, and the C tests
 # take; the .c files are its sources (sources).
 MODEL = ["bench_board.h", "bench_board_internal.h", "bench_board.c", "bench_clocks.c", "flag.c", "counter.c", "fifo.c",
-         "port.c", "timer.c", "converter.c", "clock_block.c", "dma.c", "dma_2d.c"]
+         "port.c", "timer.c", "converter.c", "clock_block.c", "dma.c", "dma_2d.c", "uart.c",
+         "gpio.c"]
 NATIVE = fetch.CACHE / "native"
 BIN = fetch.CACHE / "bin"
 PROGRAM = "bin/qemu-system-arm"

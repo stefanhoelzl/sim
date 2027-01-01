@@ -1,7 +1,7 @@
 //! The bench GPIO model: two ports of 16 pins with a mode, a pull, and a mux per pin, each pin a [`Pad`] on its net.
 //!
-//! It is for the tests and the measurements of pads and nets (specs/architecture/pads.md); its registers
-//! are no real chip's.
+//! It is for the tests and the measurements of pads and nets (specs/architecture/pads.md), and port A carries the lines
+//! of the bench machine's UARTs; its registers are no real chip's.
 //!
 //! ```text
 //!  registers of port A and B ──► outputs: a pad per pin ──► nets
@@ -11,8 +11,9 @@
 //!  IDR ◄── levels, and the pins whose level they may not have
 //! ```
 //!
-//! `IDR` is a register with a read callback. A change of a pin only marks it; a read at `t` samples the marked pins
-//! alone, and unmarks those that keep their level. So a clock that nobody reads costs nothing.
+//! No register holds bytes: a callback reads each one from the model's state. A change of a pin only marks it for
+//! `IDR`; a read at `t` samples the marked pins alone, and unmarks those that keep their level. So a clock that nobody
+//! reads costs nothing.
 //!
 //! Function `f` of pin `p`, counted over both ports, is the chip's signal `(p + f) % 4`: 0 and 1 leave the chip, 2 and
 //! 3 enter it as signals 0 and 1.
@@ -68,10 +69,23 @@ impl PortState {
             _ => &mut self.mux,
         }
     }
+
+    /// The value of the register at `offset`, a word's, but for `IDR`. Never inlined: with this match inside, the port's
+    /// read is too large to inline into the bus's, and firmware polls `IDR`, which doesn't come here.
+    #[inline(never)]
+    const fn value(&self, offset: u32) -> u32 {
+        match offset {
+            MODE => self.mode,
+            PULL => self.pull,
+            MUX => self.mux,
+            ODR => self.odr,
+            _ => 0,
+        }
+    }
 }
 
 /// The GPIO model: the state of both ports. Each of a chip's two targets is a [`Port`] of it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Gpio {
     /// The signals that enter the chip, and what each pin does to its net.
     outs: PinOutputs<ENTERING, PINS>,
@@ -296,38 +310,36 @@ fn bits(mut word: u32) -> impl Iterator<Item = usize> + Clone {
     })
 }
 
-/// Port `P` of the model as a target of the chip, A 0 and B 1. The registers hold plain bytes, which a word writes.
+/// Port `P` of the model as a target of the chip, A 0 and B 1: one callback range over its registers, both ways, and no
+/// bytes. A read takes any width, a write a word.
 #[derive(Debug)]
 pub struct Port<'a, const P: usize>(pub &'a mut Gpio);
 
 impl<const P: usize> MemoryView for Port<'_, P> {
     const SIZE: u32 = IDR + 4;
-    const BACKED: u32 = IDR;
-    const RANGES: &'static [CallbackRange] = &[
-        CallbackRange {
-            start: 0,
-            end: IDR,
-            read: false,
-            write: true,
-        },
-        CallbackRange {
-            start: IDR,
-            end: IDR + 4,
-            read: true,
-            write: true,
-        },
-    ];
+    const BACKED: u32 = 0;
+    const RANGES: &'static [CallbackRange] = &[CallbackRange {
+        start: 0,
+        end: Self::SIZE,
+        read: true,
+        write: true,
+    }];
 
     #[inline]
     fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
-        let levels = self.0.levels(P, access.instant()) >> (8 * (access.offset() - IDR));
-        Ok(levels & (u32::MAX >> (32 - 8 * access.width().bytes())))
+        let (offset, lane) = (access.offset() & !3, access.offset() & 3);
+        let word = if offset == IDR {
+            self.0.levels(P, access.instant())
+        } else {
+            self.0.ports[P].value(offset)
+        };
+        Ok(word >> (8 * lane) & (u32::MAX >> (32 - 8 * access.width().bytes())))
     }
 
     #[inline]
     fn write(
         &mut self,
-        view: &mut View<'_>,
+        _: &mut View<'_>,
         _: usize,
         access: Access,
         value: u32,
@@ -341,12 +353,10 @@ impl<const P: usize> MemoryView for Port<'_, P> {
             ODR => value & 0xFFFF,
             IDR => return Ok(()),
             offset => {
-                let _ = view.store(offset, Width::W32, value);
                 gpio.configure(P, offset, value, at);
                 return Ok(());
             }
         };
-        let _ = view.store(ODR, Width::W32, odr);
         gpio.put(P, odr, at);
         Ok(())
     }
