@@ -290,6 +290,7 @@ impl Ranges {
     pub(super) fn free(&self, (base, len): (u32, u32), write: bool) -> u32 {
         let memory = AddressRange {
             start: base.into(),
+            // #[gamma::skip(expr.increment, reason = "a range that starts at the memory's end is then met too, and leaves `len` bytes free, as where none is met")]
             end: u64::from(base) + u64::from(len),
             read: !write,
             write,
@@ -332,6 +333,8 @@ impl Ranges {
         for (_, range) in &self.list {
             let (other, end) = table::touched(range);
             let shared = (first.max(other), past.min(end));
+            // #[gamma::skip(relational.lt_to_le, reason = "a span of no page marks none")]
+            // #[gamma::skip(cond.always_true, reason = "a span of no page marks none")]
             if shared.0 < shared.1 {
                 table.mark(shared);
             }

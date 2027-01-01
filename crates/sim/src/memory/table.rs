@@ -123,6 +123,8 @@ impl Table {
         }
         let mut tables = TABLES.lock().unwrap_or_else(PoisonError::into_inner);
         let top = *tables.entry(id).or_insert_with(built::<C>);
+        // #[gamma::skip(stmt.delete_call, reason = "a cache: the registry answers the same table, under its lock")]
+        // #[gamma::skip(option.some_to_none, reason = "a cache: the registry answers the same table, under its lock")]
         LAST.set(Some((id, top)));
         top
     }

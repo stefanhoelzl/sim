@@ -263,6 +263,7 @@ pub(crate) struct LastCycle(Kept<(Instant, BenchCycle)>);
 impl LastCycle {
     /// [`BenchCycle::of`] `at`.
     pub(crate) fn of(&mut self, at: Instant) -> BenchCycle {
+        // #[gamma::skip(cond.always_true, reason = "a shortcut: the cycle of the same instant is the same, computed again")]
         if self.0.0.0 != at {
             self.0.0 = (at, BenchCycle::of(at));
         }
@@ -273,6 +274,7 @@ impl LastCycle {
 /// Brings `line` to `high`; a line that is there already isn't set, so that nothing is delivered.
 pub(crate) fn drive(line: &mut Output<Level>, high: bool) {
     let level = Level::from(high);
+    // #[gamma::skip(cond.always_true, reason = "a shortcut: an input takes no value that it holds, so a line set to its level delivers nothing")]
     if line.value() != level {
         line.set(level);
     }

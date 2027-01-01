@@ -105,6 +105,8 @@ use crate::time::{AccessInstant, Instant};
 mod agenda;
 #[cfg(test)]
 mod counted;
+#[cfg(test)]
+mod due;
 mod index;
 mod intercept;
 mod master;
@@ -850,6 +852,7 @@ fn react<C: Chip, W: Connect<C>>(state: &mut C::State, view: &mut View<'_>, next
     (W::REACTION)(state, view, change);
     let from = Consumer::<C, W>::FROM;
     let set = set_of::<C>(state, from);
+    // #[gamma::skip(call_result.default, reason = "it returns nothing")]
     mark_set(next, from, set);
 }
 
@@ -1626,6 +1629,7 @@ fn set_of<C: Chip>(state: &mut C::State, (first, past): (u16, u16)) -> u64 {
         if (C::CONNECTIONS[usize::from(k)].pending)(state) {
             // Cold, since an operation mostly sets no output: a unit of `dmabench-periph` costs about 110 host
             // instructions less than with a shift and an `or` for each connection, 68 of them by the hint.
+            // #[gamma::skip(stmt.delete_call, reason = "a hint to the compiler: it only costs")]
             core::hint::cold_path();
             set |= 1 << ((k - first) % 64);
         }
@@ -1650,6 +1654,7 @@ fn any_set<C: Chip>(state: &mut C::State, (first, past): (u16, u16)) -> bool {
 
 /// Adds the connections of the range `every` to `wave`.
 fn mark(wave: &mut [u64], every: (u16, u16)) {
+    // #[gamma::skip(call_result.default, reason = "it returns nothing")]
     mark_set(wave, every, u64::MAX);
 }
 
@@ -1723,6 +1728,7 @@ impl Hull {
 
     /// The hull `addresses`; none where it is empty.
     fn over(addresses: &Range<u64>) -> Self {
+        // #[gamma::skip(cond.always_false, reason = "an empty range gives a hull of no address either, and every caller drops such a hull before it joins one")]
         if addresses.is_empty() {
             return Self::EMPTY;
         }
@@ -1786,6 +1792,7 @@ fn deliver<C: Chip, const W: usize>(
     at: Instant,
 ) -> Delivered {
     let mut wave = [0; W];
+    // #[gamma::skip(call_result.default, reason = "it returns nothing")]
     mark_set(&mut wave, first, set);
     waves::<C, W>(reach, wave, at)
 }
@@ -1798,6 +1805,7 @@ fn deliver_every<C: Chip, const W: usize>(reach: Reach<'_, C::State>, at: Instan
     )]
     let every = (0, C::CONNECTIONS.len() as u16);
     let mut wave = [0; W];
+    // #[gamma::skip(call_result.default, reason = "it returns nothing")]
     mark(&mut wave, every);
     waves::<C, W>(reach, wave, at)
 }
@@ -1812,6 +1820,7 @@ fn delivered<C: Chip>(
     at: Instant,
     now: &mut Instant,
 ) -> Delivered {
+    // #[gamma::skip(cond.always_false, reason = "a shortcut: the delivery of no connection changes nothing")]
     if set == 0 {
         return Delivered::NONE;
     }
@@ -1878,7 +1887,6 @@ fn react_wave<C: Chip, const W: usize>(
     (state, region, agenda): Reach<'_, C::State>,
     wave: &[u64; W],
     at: Instant,
-    // #[gamma::skip(parameter.default_shadow, reason = "a reaction's instant reaches only its debug check")]
 ) -> (Hull, [u64; W]) {
     let models = All::<C>::MODELS;
     let (mut stored, mut next) = (Hull::EMPTY, [0; W]);
@@ -1973,6 +1981,7 @@ fn wakes<C: Chip>(
     (mut through, until): (Instant, WakeUntil),
     mut stored: impl FnMut(Hull),
 ) -> (Instant, bool) {
+    // #[gamma::skip(literal.bool_flip, reason = "only an access's wake-ups use it, which come only where `moved` is set already and ends the run")]
     let mut core = false;
     // The one descent of an instant: its first slot, a model's where one is due.
     while let Some((slot, at)) = agenda.first_through(through) {
@@ -1984,6 +1993,10 @@ fn wakes<C: Chip>(
             master::wake::<C, _>(slot, (reach, now), at, &mut stored)
         };
         // #[gamma::skip(logical.or_to_and, reason = "a wake-up due inside an access has its slot before the run's end, so `moved` already ends the run, or the access is past the end, where the budget ends it")]
+        // #[gamma::skip(stmt.delete_assign, reason = "only an access's wake-ups use it, which come only where `moved` is set already and ends the run")]
+        // #[gamma::skip(logical.or_remove_left, reason = "only an access's wake-ups use it, which come only where `moved` is set already and ends the run")]
+        // #[gamma::skip(logical.or_remove_right, reason = "only an access's wake-ups use it, which come only where `moved` is set already and ends the run")]
+        // #[gamma::skip(assign_value.default, reason = "only an access's wake-ups use it, which come only where `moved` is set already and ends the run")]
         core = core || changed;
         if changed && until == WakeUntil::CoreInput {
             through = at;
@@ -2105,6 +2118,7 @@ fn before_general<C: Chip>(
     if !accessing.by_master {
         agenda.complete(at);
     }
+    // #[gamma::skip(relational.ge_to_gt, reason = "the access reached its target's leaf, so its page's route isn't 0, and marked it lies above ROUTES")]
     let marked = |access: &AddressRange| agenda.table.marked(access.first()) >= ROUTES;
     if let Some(access) = accessing.woken.filter(marked) {
         walk::<C>((&mut *state, &mut *region, &mut *agenda), access, at);
@@ -2208,6 +2222,7 @@ fn wake_model<C: Chip, const W: usize, const S: usize>(
         "a wake-up sets its own slot after its instant, or empties it"
     );
     let from = Slot::<C, S>::FROM;
+    // #[gamma::skip(call_result.default, reason = "it returns nothing")]
     mark_set(wave, from, set_of::<C>(state, from));
     own
 }
@@ -2484,6 +2499,7 @@ impl<'m, C: Chip, A: Fn() -> AccessInstant<'m>> table::Visit<C> for ReadLeaf<'_,
 fn read_followed<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     leaf: ReadLeaf<'_, C, A>,
 ) -> Result<(u32, Option<Change>), BusFault> {
+    // #[gamma::skip(call_result.default, reason = "it returns nothing")]
     follow(leaf.parts.state, Leaf::<C, I>::COUNT, (leaf.at)());
     read_plain::<C, I, A>(leaf)
 }
@@ -2527,6 +2543,7 @@ fn read_wired<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     let access = access_at(target, leaf.transfer, &leaf.at);
     let parts = leaf.parts.wired::<C>()?;
     let (answer, _) = watched_general::<C, I, _, true>(parts, (access, false), |state, view| {
+        // #[gamma::skip(call_result.default, reason = "it returns nothing")]
         follow(state, Leaf::<C, I>::COUNT, access.instant());
         (target.read)(state, view, access)
     });
@@ -2894,6 +2911,7 @@ impl<'m, C: Chip, A: Fn() -> AccessInstant<'m>> table::Visit<C> for WriteLeaf<'_
 fn write_followed<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     leaf: WriteLeaf<'_, C, A>,
 ) -> Result<Option<Change>, BusFault> {
+    // #[gamma::skip(call_result.default, reason = "it returns nothing")]
     follow(leaf.parts.state, Leaf::<C, I>::COUNT, (leaf.at)());
     write_plain::<C, I, A>(leaf)
 }
@@ -2952,6 +2970,7 @@ fn read_watched<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     let access = access_at(target, leaf.transfer, &leaf.at);
     let mut parts = leaf.parts;
     own_first::<C, I>(&mut parts, access);
+    // #[gamma::skip(call_result.default, reason = "it returns nothing")]
     follow(parts.state, Leaf::<C, I>::COUNT, access.instant());
     let mut view =
         Leaf::<C, I>::view(parts.region)?.holding(parts.agenda.slots(), Leaf::<C, I>::MODEL);
@@ -2976,6 +2995,7 @@ fn write_watched<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     own_first::<C, I>(&mut parts, access);
     let mut view =
         Leaf::<C, I>::view(parts.region)?.holding(parts.agenda.slots(), Leaf::<C, I>::MODEL);
+    // #[gamma::skip(literal.int_increment, reason = "a write's value, which the last line drops")]
     let done = (target.write)(parts.state, &mut view, access, leaf.bits).map(|()| 0);
     let own = view.changed();
     (Leaf::<C, I>::ENDING)(parts, done, own, access).map(|(_, change)| change)
@@ -3678,6 +3698,7 @@ impl<C: Chip> Bus<C> {
         at: impl Fn() -> M,
     ) -> Result<(u32, Option<Change>), BusFault> {
         let route = self.route(transfer.addr);
+        // #[gamma::skip(logical.and_remove_left, reason = "a constant that leaves the test out on a chip that lists no interceptor, which marks no page")]
         if All::<C>::INTERCEPTS
             && route >= ROUTES
             && let Some(on) = All::<C>::INTERCEPTING
@@ -3711,6 +3732,7 @@ impl<C: Chip> Bus<C> {
         at: impl Fn() -> M,
     ) -> Result<Option<Change>, BusFault> {
         let route = self.route(transfer.addr);
+        // #[gamma::skip(logical.and_remove_left, reason = "a constant that leaves the test out on a chip that lists no interceptor, which marks no page")]
         if All::<C>::INTERCEPTS
             && route >= ROUTES
             && let Some(on) = All::<C>::INTERCEPTING

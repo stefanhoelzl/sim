@@ -19,7 +19,9 @@ mod dma_lazy;
 mod dma_traces;
 mod fifo;
 mod flag;
+mod plans;
 mod port;
+mod slots;
 mod timer;
 
 use sim::memory::{Bus, BusFault, Chip, Shape, Transfer, Width};

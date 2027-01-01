@@ -6,12 +6,14 @@
 //! instant and value, the memories at each return to host code, and the core's end are equal, in one run and in slices.
 //! No transfer writes into code.
 
+use core::ops::Range;
+
 use sim::memory::{
     Access, AddressRange, Bus, BusFault, Bytes, CallbackRange, Chip, Connection, Interceptor,
     Master, MemoryView, Shape, Step, Target, Transfer, View, Width,
 };
 use sim::signal::{Input, Level, Output};
-use sim::time::{Clock, Instant};
+use sim::time::{Clock, Freq, Instant};
 use sim_arch_armv8m::Fpu;
 use sim_engine::__private::stats;
 use sim_engine::Translator;
@@ -516,32 +518,59 @@ fn a_clone_in_the_middle_of_a_transfer_goes_on_by_itself() {
     assert_eq!(look(&core), look(&whole));
 }
 
-/// Slices of a loop that starts a lazy transfer again and again, warm: host code goes on with a range standing and units
-/// due, whose bytes the bus writes there, and nothing is compiled again.
-#[test]
-fn returns_with_a_range_standing_compile_nothing() {
+/// The loop of [`compiles_nothing`], from `start` on: the core's clock has its edge 0 there.
+fn looping_from(start: Instant) -> CortexM<Board<true>> {
     // MOVS r0, #0xC8, 13 words, one every 1.5 cycles; STR r0, [r4, #GO]; a MOVS and 16 NOPs; B back to the first.
     let mut looped = setup();
     looped.extend([0x20C8, str(0, 4, imm(GO)), 0x2101]);
     looped.extend([0xBF00; 16]);
     looped.push(0xE7EB);
-    let mut core = machine_of::<true>(&looped, true);
-    let slices = |core: &mut CortexM<Board<true>>, from: u64| {
+    let mut bus = machine_of::<true>(&looped, true).bus().clone();
+    let freq = Freq::from_hz(160_000_000).expect("160 MHz is a frequency");
+    bus.state_mut().clock = Input::new(Clock::new(freq, start));
+    let translator = Translator::new().expect("the translator builds");
+    CortexM::new(config(FLASH, true), bus, translator)
+}
+
+/// Slices of a loop that starts a lazy transfer again and again, warm: host code goes on with a range standing and units
+/// due, whose bytes the bus writes there, and nothing is compiled again. 499 returns, the one `n` at cycle 97 x `n`,
+/// from 501 to 999, those of `share` in one test, so that each stays far from the watchdog's limit.
+///
+/// The loop takes [`LOOP`] cycles, so a core that starts a whole number of loops later is at each return where one that
+/// starts at instant 0 is, but for its count of cycles. It starts no earlier than the share's warm-up needs: as many
+/// returns as the loop has cycles, which, 97 and 52 coprime, stop at each of them once.
+fn compiles_nothing(share: Range<u64>) {
+    let warm = share.start - LOOP..share.start;
+    let mut core = looping_from(at(97 * warm.start / LOOP * LOOP));
+    let slices = |core: &mut CortexM<Board<true>>, returns: Range<u64>| {
         let mut moved = 0;
-        for n in 1..500 {
-            core.run_until(at(from + 97 * n));
+        for n in returns {
+            core.run_until(at(97 * n));
             let copier = core.bus().state().copier;
             moved += u32::from(copier.lazy && copier.moved > 0);
         }
         moved
     };
-    slices(&mut core, 0);
+    slices(&mut core, warm);
     let compiled = |core: &CortexM<Board<true>>| {
         let stats = stats(translator(core));
         (stats.blocks, stats.flushes)
     };
     let before = compiled(&core);
-    let moved = slices(&mut core, 97 * 500);
+    let moved = slices(&mut core, share);
     assert_eq!(compiled(&core), before);
-    assert!(moved > 100, "{moved} returns in a transfer");
+    // A tenth of what the 499 returns must reach together: more than 100.
+    assert!(moved > 10, "{moved} returns in a transfer");
+}
+
+/// The cycles of the loop, by `costs::m4`: two MOVS 2, the STR 2, 16 NOPs 16, and the B 3; and the interrupt of the
+/// transfer's end in each, its entry 12, the handler's LDR 2, STR 2, and BX 3, and its return 10.
+const LOOP: u64 = 52;
+
+mod returns_with_a_range_standing_compile_nothing {
+    use super::compiles_nothing;
+    sim_test_support::test_each!(compiles_nothing; [
+        from_501 = 501..550, from_550 = 550..600, from_600 = 600..650, from_650 = 650..700, from_700 = 700..750,
+        from_750 = 750..800, from_800 = 800..850, from_850 = 850..900, from_900 = 900..950, from_950 = 950..1000,
+    ]);
 }

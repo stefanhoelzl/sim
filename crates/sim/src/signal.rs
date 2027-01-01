@@ -430,6 +430,7 @@ impl sealed::When for Instant {
 impl sealed::When for AccessInstant<'_> {
     #[inline]
     fn count(self, edges: &Edges) -> u64 {
+        // #[gamma::skip(cond.always_false, reason = "the fast path, whose general path gives the same")]
         if edges.is_one_to_one_at(self) {
             return edges.constants.base.wrapping_add(self.cycle().get());
         }
@@ -503,6 +504,7 @@ impl Edges {
     /// compared, else at its instant.
     #[inline(never)]
     fn count_by_value(&self, at: AccessInstant<'_>) -> u64 {
+        // #[gamma::skip(cond.always_false, reason = "the count at the cycle's instant is that by the constants: it only costs")]
         if self
             .constants
             .core

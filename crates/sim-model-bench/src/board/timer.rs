@@ -363,6 +363,7 @@ impl Timer {
             ARR => self.arr_next.unwrap_or(self.arr),
             CNT => self.cnt(t),
             SR => {
+                // #[gamma::skip(relational.gt_to_ge, cond.always_true, reason = "a shortcut: with no compare pending there is none to settle")]
                 if self.cmpoks > 0 {
                     self.settle(BenchCycle::of(t.into()));
                 }

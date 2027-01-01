@@ -188,6 +188,7 @@ impl Emitter<'_> {
     /// ([`Self::below_frame_limit`]), by one test. Whether there is such a memory; without one it writes no code.
     pub(super) fn frame_address(&mut self, sp: Rd, write: bool, slow: DynamicLabel) -> bool {
         let Some((k, memory)) = self.frame_memory(write) else {
+            // #[gamma::skip(return_value.default, reason = "the default of a bool is the false it returns")]
             return false;
         };
         let (sp, base) = (sp.id(), memory.base.wrapping_neg().cast_signed());

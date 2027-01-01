@@ -204,7 +204,10 @@ impl Copy {
         let (to, out) = part(output)?;
         let bytes = len.checked_div(plan.units)?;
         let above = to.wrapping_sub(from);
-        let fits = len == out && bytes > 0 && len % plan.units == 0;
+        let fits = len == out
+            // #[gamma::skip(relational.gt_to_ge, reason = "a unit of 0 bytes is left only to a copy of no byte, whose empty ranges make it eager")]
+            && bytes > 0
+            && len % plan.units == 0;
         (fits && !(1..bytes).contains(&above)).then_some(Self { from, to, bytes })
     }
 }
@@ -335,9 +338,11 @@ impl<const N: usize> Transfers<N> {
         let mut one = Running::of(plan);
         let mut lazy = one.take_plain(view, plan);
         // Only a lazy one's order with another can show: the master keeps that of two eager ones.
+        // #[gamma::skip(cond.always_true, reason = "an eager transfer stays eager at a conflict with another eager one, which stays eager too")]
         let others = if lazy { self.on } else { self.lazy } & !Self::bit(n);
         for k in bits(others) {
             if self.running[k].is_some_and(|other| one.conflicts(&other)) {
+                // #[gamma::skip(assign_value.default, reason = "false is the default")]
                 lazy = false;
                 self.eager(view, k);
             }
@@ -398,6 +403,7 @@ impl<const N: usize> Transfers<N> {
         mut transform: impl FnMut(usize, Range<u32>, &mut Bytes<'_>) -> Result<(), BusFault>,
     ) {
         for n in bits(self.lazy) {
+            // #[gamma::skip(literal.int_increment, reason = "a lazy channel has a transfer, so the number for none is never taken")]
             let due = self.running[n].map_or(0, |one| one.due(through));
             let units = self.moved[n]..due;
             if units.is_empty() {

@@ -282,6 +282,14 @@ The human's, 2026-12-31.
   `a_node_past_the_tree_is_set_nowhere` on numbers, their checks kept, in place of a function kept for tests; the
   text of `View::wake` and `View::wake_at` gets "A wake-up at the last instant that an `Instant` holds never comes,
   and `View::wake` answers none for it."
+- On the built code (the human, 2027-01-01): the mutation run finishes as the process defines. The two tests that the
+  watchdog aborts in the instrumented build, `returns_with_a_range_standing_compile_nothing` of `sim-model-cortex-m`
+  and the seeds' blocks of `sim-model-bench`'s lazy `BenchDma`, are split into smaller ones, their cases and
+  assertions unchanged; the 315 survivors of the author's rerun are sorted, each by a test or by a reason; then
+  `./x mutants` runs again with `--survivors`. A tooling backlog item, `A-mutants-false-kills`. `Interceptor::catch_up`'s
+  sentence: "A catch-up never goes past a wake-up of the master that is still to come: its instant lies before it.
+  The one right before the wake-up goes through the wake-up's instant." The text of `specs/architecture/` and of
+  `FAILED_APPROACHES.md` as built.
 - From feature 11's diff read, done here: the sentence in `Interceptor::catch_up`'s text that a catch-up never goes
   past the master's own pending wake-up; `Edges::count_at`'s mark goes by change 4.
 

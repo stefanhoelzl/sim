@@ -130,6 +130,7 @@ enum Outputs {
 impl Code {
     /// [`Code::new`] of a bus whose chip lists an interceptor where `intercepts`.
     pub(crate) fn of(intercepts: bool) -> Self {
+        // #[gamma::skip(cond.always_true, reason = "on a chip that lists no interceptor each fetch then asks for an output, and none stands: it only costs")]
         let outputs = if intercepts {
             Outputs::Apart
         } else {
@@ -267,6 +268,7 @@ impl Code {
         self.key = CodeKey::fresh();
         self.ranges = [Range::default(); MAX_TARGETS];
         self.count = 0;
+        // #[gamma::skip(cond.always_true, reason = "on a chip that lists no interceptor each fetch then asks for an output, and none stands: it only costs")]
         if self.outputs != Outputs::None {
             self.outputs = Outputs::Apart;
         }

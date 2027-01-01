@@ -96,6 +96,7 @@ impl BenchFlag {
                 self.flags = Flags::Pending {
                     at: t.after(self.delay.into()),
                 };
+                // #[gamma::skip(stmt.delete_call, reason = "each access of STATUS settles the flags first, and nothing else looks at them")]
                 self.settle(t);
             }
             DELAY => self.delay = value & DELAY_BITS,

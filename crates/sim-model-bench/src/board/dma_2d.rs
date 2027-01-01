@@ -166,6 +166,7 @@ impl Default for Unit {
             alpha: 0xFF,
             at: BenchCycle::NEVER,
             lazy: None,
+            // #[gamma::skip(literal.int_increment, reason = "a reset value that every start sets again before a read")]
             pixel: (0, 0),
             stage: Stage::Output,
         }
@@ -318,7 +319,9 @@ impl Unit {
                 let format = self.format(Surface::Foreground);
                 if self.mode() == Mode::Blend {
                     self.read_background(format.color(value))
-                } else if format == output {
+                } else if
+                // #[gamma::skip(cond.always_false, reason = "a shortcut: a pixel to a color and back to its own format is itself")]
+                format == output {
                     self.write_output(value)
                 } else {
                     self.write_output(output.bits(format.color(value)))
