@@ -373,7 +373,7 @@ cycle, with no instant between, where it has the constants of the core's clock.
   interrupt line 417 more, the core's next run included.
 
 ## Limits
-- A UART's lines, decoders, and analog values aren't built ([external
+- A UART's lines and analog values aren't built ([external
   connections](../planned/external-connections/README.md)).
 - A board has one chip.
 - The wake-up of a model with several targets reaches the bytes of the first one only.

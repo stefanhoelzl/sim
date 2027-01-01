@@ -7,6 +7,7 @@
 //!           └──────────┘  └ registers of port A and B
 //! ```
 
+use core::fmt::Debug;
 use core::num::NonZeroU32;
 
 use sim::memory::{
@@ -24,14 +25,14 @@ use sim_model_bench::memory::{Flash, Ram};
 use sim_model_cortex_m::CortexMChip;
 
 /// The bases of the two ports, of the shifter, the flash, and the RAM.
-pub(super) const PORT: [u32; 2] = [0x4200_0000, 0x4200_0400];
-pub(super) const SHIFTER: u32 = 0x4200_0800;
-pub(super) const FLASH: u32 = 0x0800_0000;
-pub(super) const RAM: u32 = 0x2000_0000;
+pub(crate) const PORT: [u32; 2] = [0x4200_0000, 0x4200_0400];
+pub(crate) const SHIFTER: u32 = 0x4200_0800;
+pub(crate) const FLASH: u32 = 0x0800_0000;
+pub(crate) const RAM: u32 = 0x2000_0000;
 
 /// The supply of every pad, and its threshold.
-pub(super) const VDD: MicroVolts = MicroVolts::from_mv(3_300);
-pub(super) const THRESHOLD: MicroVolts = MicroVolts::from_mv(1_650);
+pub(crate) const VDD: MicroVolts = MicroVolts::from_mv(3_300);
+pub(crate) const THRESHOLD: MicroVolts = MicroVolts::from_mv(1_650);
 
 /// The shifter's registers: a write of `DATA` sends a byte, a write of `CLOCK` starts an endless clock of that many
 /// hertz, or stops it for 0.
@@ -39,12 +40,12 @@ pub(super) const DATA: u32 = 0;
 pub(super) const CLOCK: u32 = 4;
 
 /// A bit of the shifter in ps, and half of it.
-pub(super) const BIT: u64 = 1_000_000;
-pub(super) const HALF: u64 = 500_000;
+pub(crate) const BIT: u64 = 1_000_000;
+pub(crate) const HALF: u64 = 500_000;
 
 /// The peripheral that sends a byte, the lowest bit first, its clock's rise in the middle of each bit.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Shifter {
+pub(crate) struct Shifter {
     outs: Outputs<Digital, LEAVING>,
     /// The two signals that enter the chip.
     pub(super) ins: [Input<Digital>; ENTERING],
@@ -95,33 +96,68 @@ impl MemoryView for Shifter {
     }
 }
 
-/// The chip.
+/// The chip, `S` the peripheral whose signals its pins carry.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Mcu {
+pub(crate) struct Mcu<S = Shifter> {
     flash: Flash<0x1000>,
     ram: Ram<0x1000>,
     pub(super) gpio: Gpio,
-    pub(super) shifter: Shifter,
+    pub(crate) shifter: S,
     clock: Input<Digital>,
 }
 
+/// A peripheral at `SHIFTER`, whose outputs leave the chip as the signals 0 and 1.
+pub(crate) trait Serial: MemoryView + Clone + Debug + PartialEq + 'static {
+    /// Its model, where it has one, and its connections into the chip.
+    const MODELS: &'static [Model<Mcu<Self>>];
+    const CONNECTIONS: &'static [Connection<Mcu<Self>>];
+    fn outputs(&mut self) -> &mut Outputs<Digital, LEAVING>;
+}
+
+impl Serial for Shifter {
+    const MODELS: &'static [Model<Mcu>] = &[gpio()];
+    const CONNECTIONS: &'static [Connection<Mcu>] = &[
+        Connection::of::<Pins, 0, Enters<0>>(),
+        Connection::of::<Pins, 1, Enters<1>>(),
+        Connection::of::<Sent, 0, Leaves<0>>(),
+        Connection::of::<Sent, 1, Leaves<1>>(),
+    ];
+
+    fn outputs(&mut self) -> &mut Outputs<Digital, LEAVING> {
+        &mut self.outs
+    }
+}
+
 impl Mcu {
-    /// The chip at reset, its core on `clock`.
+    /// The chip at reset with the shifter, its core on `clock`.
     pub(super) fn new(clock: Digital) -> Self {
+        let shifter = Shifter {
+            outs: Outputs::new([Digital::LOW; LEAVING]),
+            ins: [Input::new(Digital::LOW); ENTERING],
+        };
+        Self::with(shifter, clock)
+    }
+}
+
+impl<S: Serial> Mcu<S> {
+    /// The chip at reset with `shifter`, its core on `clock`.
+    pub(crate) fn with(shifter: S, clock: Digital) -> Self {
         Self {
             flash: Flash,
             ram: Ram,
             gpio: Gpio::new(VDD, THRESHOLD),
-            shifter: Shifter {
-                outs: Outputs::new([Digital::LOW; LEAVING]),
-                ins: [Input::new(Digital::LOW); ENTERING],
-            },
+            shifter,
             clock: Input::new(clock),
         }
     }
 }
 
-const fn port<const P: usize>() -> Target<Mcu> {
+/// The GPIO model, which never wakes, for a list of models.
+pub(crate) const fn gpio<S: Serial>() -> Model<Mcu<S>> {
+    Model::at(&PORT, |_, _, _| {})
+}
+
+const fn port<S: Serial, const P: usize>() -> Target<Mcu<S>> {
     Target {
         base: PORT[P],
         shape: Shape::of::<Port<'_, P>>(),
@@ -134,37 +170,37 @@ const fn port<const P: usize>() -> Target<Mcu> {
 
 /// The GPIO model's outputs, the input of each pin's pad, and the signals that leave the chip by its pins; the
 /// shifter's outputs, and its inputs.
-pub(super) struct Pins;
-pub(super) struct Pin<const P: usize>;
-struct Leaves<const S: usize>;
-struct Sent;
+pub(crate) struct Pins;
+pub(crate) struct Pin<const P: usize>;
+pub(crate) struct Leaves<const N: usize>;
+pub(crate) struct Sent;
 struct Enters<const S: usize>;
 
-impl Producer<Mcu> for Pins {
+impl<S: Serial> Producer<Mcu<S>> for Pins {
     type Outputs = PinOutputs<ENTERING, PINS>;
     const MODEL: Option<ModelId> = Some(ModelId::Target(PORT[0]));
-    const OUTPUTS: fn(&mut Mcu) -> &mut Self::Outputs = |m| m.gpio.outputs();
+    const OUTPUTS: fn(&mut Mcu<S>) -> &mut Self::Outputs = |m| m.gpio.outputs();
 }
 
-impl<const P: usize> Consumer<Mcu> for Pin<P> {
+impl<S: Serial, const P: usize> Consumer<Mcu<S>> for Pin<P> {
     type Value = PadInput;
     const MODEL: Option<ModelId> = Some(ModelId::Target(PORT[P / 16]));
-    const INPUT: fn(&mut Mcu) -> &mut Input<PadInput> = |m| m.gpio.pin(P);
-    const REACTION: fn(&mut Mcu, &mut View<'_>, Change<PadInput>) = |m, _, _| m.gpio.on_pin(P);
+    const INPUT: fn(&mut Mcu<S>) -> &mut Input<PadInput> = |m| m.gpio.pin(P);
+    const REACTION: fn(&mut Mcu<S>, &mut View<'_>, Change<PadInput>) = |m, _, _| m.gpio.on_pin(P);
 }
 
-impl<const S: usize> Consumer<Mcu> for Leaves<S> {
+impl<S: Serial, const N: usize> Consumer<Mcu<S>> for Leaves<N> {
     type Value = Digital;
     const MODEL: Option<ModelId> = Some(ModelId::Target(PORT[0]));
-    const INPUT: fn(&mut Mcu) -> &mut Input<Digital> = |m| m.gpio.signal(S);
-    const REACTION: fn(&mut Mcu, &mut View<'_>, Change<Digital>) =
-        |m, _, change| m.gpio.on_signal(S, change.at);
+    const INPUT: fn(&mut Mcu<S>) -> &mut Input<Digital> = |m| m.gpio.signal(N);
+    const REACTION: fn(&mut Mcu<S>, &mut View<'_>, Change<Digital>) =
+        |m, _, change| m.gpio.on_signal(N, change.at);
 }
 
-impl Producer<Mcu> for Sent {
+impl<S: Serial> Producer<Mcu<S>> for Sent {
     type Outputs = Outputs<Digital, LEAVING>;
     const MODEL: Option<ModelId> = Some(ModelId::Target(SHIFTER));
-    const OUTPUTS: fn(&mut Mcu) -> &mut Self::Outputs = |m| &mut m.shifter.outs;
+    const OUTPUTS: fn(&mut Mcu<S>) -> &mut Self::Outputs = |m| m.shifter.outputs();
 }
 
 impl<const S: usize> Consumer<Mcu> for Enters<S> {
@@ -173,7 +209,7 @@ impl<const S: usize> Consumer<Mcu> for Enters<S> {
     const INPUT: fn(&mut Mcu) -> &mut Input<Digital> = |m| &mut m.shifter.ins[S];
 }
 
-impl Chip for Mcu {
+impl<S: Serial> Chip for Mcu<S> {
     type State = Self;
     const TARGETS: &'static [Target<Self>] = &[
         Target {
@@ -188,25 +224,20 @@ impl Chip for Mcu {
             read: |m, view, access| sim::memory::read(&mut m.ram, view, access),
             write: |m, view, access, value| sim::memory::write(&mut m.ram, view, access, value),
         },
-        port::<0>(),
-        port::<1>(),
+        port::<S, 0>(),
+        port::<S, 1>(),
         Target {
             base: SHIFTER,
-            shape: Shape::of::<Shifter>(),
+            shape: Shape::of::<S>(),
             read: |m, view, access| sim::memory::read(&mut m.shifter, view, access),
             write: |m, view, access, value| sim::memory::write(&mut m.shifter, view, access, value),
         },
     ];
-    const MODELS: &'static [Model<Self>] = &[Model::at(&PORT, |_, _, _| {})];
-    const CONNECTIONS: &'static [Connection<Self>] = &[
-        Connection::of::<Pins, 0, Enters<0>>(),
-        Connection::of::<Pins, 1, Enters<1>>(),
-        Connection::of::<Sent, 0, Leaves<0>>(),
-        Connection::of::<Sent, 1, Leaves<1>>(),
-    ];
+    const MODELS: &'static [Model<Self>] = S::MODELS;
+    const CONNECTIONS: &'static [Connection<Self>] = S::CONNECTIONS;
 }
 
-impl CortexMChip for Mcu {
+impl<S: Serial> CortexMChip for Mcu<S> {
     const CLOCK: fn(&Self) -> &Input<Digital> = |m| &m.clock;
     const FPU: Fpu = Fpu::NONE;
 }
@@ -232,7 +263,7 @@ pub(super) struct Probe {
 }
 
 /// The probe's pad, and the chip's.
-pub(super) const PAD: Pad = Pad::new(VDD, THRESHOLD);
+pub(crate) const PAD: Pad = Pad::new(VDD, THRESHOLD);
 
 impl Probe {
     /// The probe with its pads released.
