@@ -41,11 +41,11 @@ const PER_CALL: [(&str, u64, [u64; 16]); 6] = [
         1,
         [48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 117, 0, 0, 0],
     ),
-    // 96 captures of TIM2; 3 wraps of TIM0 and 48 of TIM1, with its 48 matches.
+    // 96 captures of TIM2 and 8 wraps of TIM3; 3 wraps of TIM0 and 48 of TIM1, with its 48 matches.
     (
         "sigbench-chain",
-        4,
-        [3, 48, 0, 0, 0, 48, 0, 0, 0, 0, 96, 0, 0, 0, 0, 0],
+        2,
+        [3, 48, 0, 8, 0, 48, 0, 0, 0, 0, 96, 0, 0, 0, 0, 0],
     ),
     // 4 switches, 21 wraps of TIM0, 4 of TIM3.
     (

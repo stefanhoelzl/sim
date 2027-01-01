@@ -11,7 +11,7 @@ model and the Rust models both keep. `BenchFlag`, the first
 [`membench-registers`](benchmarks.md#membench), which poll a flag, read a time base, re-read a status register, move
 items through a FIFO, stream set and clear writes, and reprogram a port; the four timers, the converter, and the clock
 block serve [`sigbench`](benchmarks.md#sigbench), whose kernels poll their signals, and so do the two UARTs and the GPIO
-port that carries their lines. `BenchDma` is a second master of the
+port that carries their lines and those of a keyboard. `BenchDma` is a second master of the
 bus, with two more `BenchCounter`s and a second `BenchFifo` to pace it, in [a file of its own](bench-dma.md).
 
 ```text
@@ -26,6 +26,7 @@ bus, with two more `BenchCounter`s and a second `BenchFifo` to pace it, in [a fi
  ADC                         CLK ──bus clock, a gate each──► TIM0 to TIM3    CLK: the switch
 
  UART0 ──transmit──► PORTA: PA0 ──► a net ──► PA3 ──► UART1, and back by PA1, a net, and PA2
+                     PORTA ──rows, play──► a keyboard outside the chip ──columns──► PORTA
 ```
 
 `TIM0` to `TIM3` are the timers, `ADC` is the converter, and `CLK` is the clock block; [the
@@ -319,23 +320,52 @@ and the registers.
 ## The GPIO port
 Slot 17, `PORTA` at +0x11000, a port of the bench GPIO. +0x00 `MODE` holds two bits a pin, 2 its alternate function,
 which is for `PA0` `UART0`'s transmit line, for `PA1` `UART1`'s, for `PA2` `UART0`'s receive line, and for `PA3`
-`UART1`'s. One net joins `PA0` with `PA3`, and one `PA1` with `PA2`, so a `MODE` of `0xAA` joins the UARTs. The C model
-has `MODE` alone, which keeps its value and does nothing, since its UARTs are always joined; the slot's other offsets
-are a bus error there. sim has the whole port, 24 bytes ([pads](pads.md)), and a bus fault past it. sim's port alone
-answers a narrow read, and faults a narrow write.
+`UART1`'s. One net joins `PA0` with `PA3`, and one `PA1` with `PA2`, so a `MODE` of `0xAA` joins the UARTs. +0x10
+`SETCLR` sets the pins of its lower half and clears those of its upper half, which wins; +0x14 `IDR` holds the pins'
+levels. sim has the whole port, 24 bytes ([pads](pads.md)), and a bus fault past it. The C model has these three
+registers, and the slot's other offsets are a bus error there; `MODE` keeps its value and does nothing in it, since its
+UARTs are always joined and its keyboard's pins always outputs. Its `SETCLR` keeps the rows and play alone, and its
+`IDR` gives those and the columns, and 0 for every other pin, where sim's has the level of each. Two kernels use the
+port, so each changes its own pins' bits of `MODE` alone. sim's port alone answers a narrow read, and faults a narrow
+write.
 
 | Case | Accesses, in order | Reads |
 |---|---|---|
-| the port | `@0 R PORTA.MODE`, `@0 W PORTA.MODE 0xAA`, `@0 R PORTA.MODE`, and in the C model `@0 R` +0x11004 and +0x11014 and `@0 W` +0x11010 | 0, `0xAA`, each a bus error |
+| the port | `@0 R PORTA.MODE`, `@0 W PORTA.MODE 0xAA`, `@0 R PORTA.MODE`, and in the C model `@0 R` +0x11004 and +0x11018 and `@0 W` +0x1100C | 0, `0xAA`, each a bus error |
 | past the port's registers | `@0 R` +0x11018 and +0x11FFC, and a beat of `BenchDma` from +0x11018 | each a bus error, and `ERR` |
+
+## The keyboard
+An external model behind the port: four rows by six columns, with a key at each crossing. `PA4` to `PA7` drive its rows,
+`PA14` its play line, and `PA8` to `PA13` read its columns, so a `MODE` of `0x1000_5500` joins it.
+- A column is high where a high row has a key down on it, else low, by the board's pull.
+- A rise of play starts a list of key changes with every key up, and a low of play lets go of every key. A write
+  that sets a play already high starts nothing.
+- The list, a key's row and column: (1, 3) down for the scan 2 and up for 4; (0, 5) down for 5; (1, 1), (1, 4), and (2,
+  0) down for 6; (3, 4) down for 7; and all of them up for 8. The entries for the scan n lie (2n − 1) × 80 000 cycles
+  after play's rise, half a millisecond before the scan at n ms, so no simulator's timing decides what K5 reads.
+- A read of `IDR` at the instant of an entry comes before it.
+- A write of `SETCLR` counts at once in the C model, also for a read at its instant, since two accesses can share one on
+  Renode. On sim the pins show it from the next instant on, and no core makes both accesses at one.
+
+| Case | Accesses, in order | Reads |
+|---|---|---|
+| a key | `@0 W PORTA.MODE 0x10005500`, `@1 W PORTA.SETCLR 0x4020`, `PORTA.IDR` at 240001, 240002, 560001, and 560002 | `0x4020`, `0x4820`, `0x4820`, `0x4020` (row 1, column 3 down at 240 001 and up at 560 001) |
+| every row | the same, then `@880003 W PORTA.SETCLR 0xF0`, `PORTA.IDR` at 1040001 and 1040002, 1200001, and 1200002 | `0x73F0`, `0x73F0`, `0x73F0`, `0x40F0` (columns 0, 1, 4, and 5; row 3, column 4 joins row 1's) |
+| play falls and rises | the same, `@300000 W PORTA.SETCLR 0x40000000`, `@900000 R PORTA.IDR`, `@1000000 W PORTA.SETCLR 0x4000`, `PORTA.IDR` at 1240000 and 1240001 | `0x0020`, `0x4020`, `0x4820` |
 
 ## Decisions
 - One specification for both models, a section per peripheral and no list of peripherals per benchmark. Why: a
   peripheral can serve several benchmarks, and a peripheral more adds a section without a change to the others.
 - A stop that also changes `CKSEL` holds the count of the source the timer ran on, in both models. Why: the other
   reading mixed the new source's count with the old one's base.
-- The C model has only `MODE` of the port. Why: the kernels use no other register, and a line always joined
-  needs no model of pins.
+- The keyboard is a model that replays one list; there is no player of recorded lines. Why: nothing else would use one.
+- K5 starts the list by a play line. Why: the list then starts when firmware is ready, on every simulator, and a call
+  doesn't depend on the instant it starts at.
+- K5's list has three copies, in K5, in the C model, and in `BenchMachine`. Why: sharing it by a header changes five
+  build files of the tools. The traces fail where the two models' differ, and K5's self-check where its own differs in a
+  key that a scan reads.
+- The C model has only `MODE`, `SETCLR`, and `IDR` of the port. Why: the kernels use no other register, and a line
+  always joined needs no model of pins.
 - The UARTs' lines go through pins and nets on sim. Why: the kernel then measures an external connection, and a byte
   that firmware makes with the port reaches the receiver like one of a UART.
 - `READY` puts `BenchFifo`'s timed side at reset. Why: `membench`'s kernels and cases don't change, and a kernel can

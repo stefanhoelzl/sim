@@ -44,7 +44,7 @@ static const struct slot SLOTS[] = {
     [14] = {.peripheral = &bench_board_counter, .state = STATE(counter[2]), .order = 1},
     [15] = {.peripheral = &bench_board_uart, .state = STATE(uart[0]), .order = 7},
     [16] = {.peripheral = &bench_board_uart, .state = STATE(uart[1]), .order = 7},
-    [17] = {.peripheral = &bench_board_gpio, .state = STATE(gpio), .only = 1u << 0},
+    [17] = {.peripheral = &bench_board_gpio, .state = STATE(gpio), .only = 1u << 0 | 1u << 4 | 1u << 5},
 };
 enum { SLOT_COUNT = sizeof SLOTS / sizeof SLOTS[0] };
 

@@ -251,13 +251,30 @@ struct bench_uart_regs {
 #define UART_RDR_PE (1u << 9)
 #define UART_FIFO_DEPTH 16u
 
-/* PORTA (+0x11000), of a GPIO of which the kernels use MODE alone: two bits a pin, 2 its alternate function. That of PA0
- * is UART0's transmit line, of PA1 UART1's, of PA2 UART0's receive line, of PA3 UART1's; outside the chip, a net joins
- * PA0 with PA3, and one PA1 with PA2. */
+/* PORTA (+0x11000), of a GPIO of which the kernels use three registers. MODE holds two bits a pin: 0 an input, 1 an
+ * output, 2 its alternate function. A SETCLR write sets the pins of its lower half and clears those of its upper half,
+ * which wins. IDR holds the pins' levels. Two kernels use the port, so each changes its own pins' bits of MODE alone.
+ * - The UARTs, K3: the alternate function of PA0 is UART0's transmit line, of PA1 UART1's, of PA2 UART0's receive
+ *   line, of PA3 UART1's; outside the chip, a net joins PA0 with PA3, and one PA1 with PA2.
+ * - The keyboard, K5: 4 rows by 6 columns. PA4 to PA7 drive its rows, and PA8 to PA13 read its columns, which are low
+ *   but where a key that is down passes on its row's high. PA14 drives its play line, whose rise starts the list of the
+ *   keys' changes with every key up. */
 struct bench_gpio_regs {
     volatile uint32_t MODE;
+    uint32_t reserved[3];
+    volatile uint32_t SETCLR;
+    volatile uint32_t IDR;
 };
 #define PORTA_MODE_UARTS 0xAAu
+#define PORTA_MODE_UARTS_MASK 0xFFu
+#define PORTA_MODE_KEYS 0x10005500u
+#define PORTA_MODE_KEYS_MASK 0x3FFFFF00u
+#define PORTA_CLEAR(pins) ((uint32_t)(pins) << 16) /* in SETCLR */
+#define KEYS_ROWS 4u
+#define KEYS_ROW(n) (0x10u << (n))
+#define KEYS_ROW_PINS 0xF0u
+#define KEYS_COLUMNS(idr) (((idr) >> 8) & 0x3Fu)
+#define KEYS_PLAY 0x4000u
 
 /* The board's interrupts, on every platform; their handlers are in vectors_lines.c. */
 #define BENCH_IRQ_CHANNEL(n) (100u + (n))
@@ -294,5 +311,6 @@ _Static_assert(sizeof(struct bench_dma_channel_regs) == 0x20, "a channel's regis
 _Static_assert(offsetof(struct bench_dma_2d_regs, ALPHA) == 0x28, "ALPHA at +0x128");
 _Static_assert(offsetof(struct bench_clock_block_regs, EVENTS) == 0xFFC, "CLK EVENTS at +0xFFC");
 _Static_assert(offsetof(struct bench_uart_regs, TXCNT) == 0x18, "UART TXCNT at +0x18");
+_Static_assert(offsetof(struct bench_gpio_regs, IDR) == 0x14, "PORTA IDR at +0x14");
 
 #endif

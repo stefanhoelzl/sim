@@ -266,7 +266,7 @@ static uint32_t burst_mismatched(uint32_t h, struct bench_uart_regs *tx, struct 
 }
 
 void sigbench_serial_init(void) {
-    PORTA->MODE = PORTA_MODE_UARTS;
+    PORTA->MODE = (PORTA->MODE & ~PORTA_MODE_UARTS_MASK) | PORTA_MODE_UARTS;
     uint32_t r = 0x2545F491u;
     for (uint32_t i = 0u; i < PATTERN_BYTES; i++) pattern[i] = (uint8_t)(mb_rand(&r) >> 24);
     /* The script's settings, side by side, for what each mismatched burst must give. */

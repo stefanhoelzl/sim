@@ -1,11 +1,9 @@
-/* sigbench, version 2 (specs/planned/connections/signal-report.md at caefe55d3, "Benchmarks and kernels"): K1, K2, K4,
- * K5, and K6 in a fixed sequence, each with its repeat count; K3 left with the external connections
- * (specs/architecture/benchmarks.md, "Decisions", 2026-12-13). The proportions count events
- * (specs/architecture/bench-board.md, "Events"): a model event the firmware consumes, of the kinds each kernel
- * consumes. count = the proportion x the sequence's events / the kernel's events per call, rounded, from each kernel's
- * events per call, which QEMU -icount's debug build measured on the kernel's own ELF
- * (specs/planned/connections/sigbench-competitors-report.md at caefe55d3, "Feature 2b"). The sequence is 6 077 events,
- * its shares within 0.16 points of the report's, and about 3.9 s of guest time; K1's 10 ms periods take most of it.
+/* sigbench, version 3 (specs/planned/connections/signal-report.md at caefe55d3, "Benchmarks and kernels"): K1 to K6 in
+ * a fixed sequence, each with its repeat count. The proportions count events (specs/architecture/bench-board.md,
+ * "Events"): a model event the firmware consumes, of the kinds each kernel consumes. count = the proportion x the
+ * sequence's events / the kernel's events per call, rounded, from each kernel's events per call
+ * (README.md, "One call of each kernel"). The sequence is 8 761 events, its shares within 0.4 points of the report's,
+ * and about 3.9 s of guest time; K1's 10 ms periods take most of it.
  *
  * As membench's mixes (membench/membench_mix.h): every kernel's init before the window, then MEMBENCH_SCALE repeats of
  * the sequence between the triggers, then every kernel's verify (r0 is all of them) and each kernel's line
@@ -15,11 +13,12 @@
 #include "sigbench.h"
 
 #define SEQUENCE(X)                                                                                                    \
-    X(sigbench_periodic, 144) /* 21.4 % of   9 events per call: 9 wraps */                                           \
-    X(sigbench_deadline, 140) /* 48.4 % of  21: 15 fast and 6 slow matches */                                       \
-    X(sigbench_sampling, 7)   /* 13.6 % of 117: 16 + 32 triggered, 65 back to back, 4 by software */                 \
-    X(sigbench_chain, 4)      /*  6.2 % of  96: 96 captures */                                                       \
-    X(sigbench_clocks, 22)    /* 10.4 % of  29: 4 switches, 21 of TIM0's wraps, 4 of TIM3's */
+    X(sigbench_periodic, 127) /* 13.0 % of   9 events per call: 9 wraps */                                           \
+    X(sigbench_deadline, 124) /* 29.7 % of  21: 15 fast and 6 slow matches */                                       \
+    X(sigbench_serial, 7)     /* 28.7 % of 359: 314 bytes of matched bursts, 45 frames of mismatched ones */          \
+    X(sigbench_sampling, 6)   /*  8.0 % of 117: 16 + 32 triggered, 65 back to back, 4 by software */                 \
+    X(sigbench_chain, 12)     /* 14.2 % of 104: 96 captures, 8 of TIM3's wraps */                                    \
+    X(sigbench_clocks, 19)    /*  6.3 % of  29: 4 switches, 21 of TIM0's wraps, 4 of TIM3's */
 
 #define MIX_INIT(kernel, count) kernel##_init();
 #define MIX_SUM(kernel, count) uint32_t kernel##_sum = 0;

@@ -7,10 +7,9 @@
 //! windows laid out as the STM32U585's nonsecure peripherals in the 16 MB at `0x4000_0000` (APB1, APB2, and AHB1;
 //! RM0456 Rev 7 §2.3.2 Table 6, the SVD's windows); and the 18 bench peripherals from `0x4040_0000`, a slot of 4 KB
 //! each, with their models and the 47 connections between them and into the core (specs/architecture/bench-board.md,
-//! "Concepts"). The last is port A of the bench GPIO, whose pins carry the UARTs' lines; its window is its six
-//! registers alone.
-//! A dummy is an [`Absent`] window of its size, which answers every access with a bus fault; an address in no window
-//! is the route's bus fault.
+//! "Concepts"). The last is port A of the bench GPIO, whose pins carry the UARTs' lines and a keyboard's; its window is
+//! its six registers alone. A dummy is an [`Absent`] window of its size, which answers every access with a bus fault;
+//! an address in no window is the route's bus fault.
 //!
 //! The dummies make an access to a bench peripheral find its route through a crowded 16 MB, as on a real chip, so the
 //! route costs every benchmark what it would cost firmware; the CPU-only machine's two windows hid that cost. The
@@ -23,11 +22,16 @@
 //! interrupts 100 to 109, of 110.
 //!
 //! # The nets
-//! The machine is a board ([`sim::memory::Board`]): the chip, and two nets that join its pins.
+//! The machine is a board ([`sim::memory::Board`]): the chip, two nets that join its pins, and a
+//! [`Keyboard`] behind 11 more.
 //!
 //! ```text
 //!  UART0 TX ──► PA0 ──► net "serial0" ──► PA3 ──► UART1 RX
 //!  UART0 RX ◄── PA2 ◄── net "serial1" ◄── PA1 ◄── UART1 TX
+//!
+//!  PA4 to PA7  ──► nets "row0" to "row3" ───────────► keyboard
+//!  PA14        ──► net "play" ──────────────────────► keyboard
+//!  PA8 to PA13 ◄── nets "column0" to "column5" ◄───── keyboard
 //! ```
 //!
 //! # A target per peripheral
@@ -62,8 +66,10 @@ use sim::memory::{
     self, Access, BusFault, Chip, Connection, Consumer, Counted, Interceptor, LineOf, Master,
     Model, ModelId, NetOf, OnChip, PadOf, Producer, Shape, Target, View,
 };
-use sim::signal::{Change, Digital, Input, MicroVolts, Net, Outputs, PadInput, PinOutputs};
-use sim::time::{Freq, Instant};
+use sim::signal::{
+    Change, Digital, Input, MicroVolts, Net, Outputs, PadInput, PadOutput, PinOutputs, Pull,
+};
+use sim::time::{Freq, Instant, SimDuration};
 use sim_arch_armv8m::Fpu;
 use sim_model_cortex_m::{CortexMChip, Line, Lines};
 
@@ -74,9 +80,10 @@ use crate::board::{
 };
 use crate::cpu_only::{CpuOnly, FLASH, FLASH_SIZE, SRAM, SRAM_SIZE, TestMachine};
 use crate::gpio::{ENTERING, Gpio, PINS, Port};
+use crate::keyboard::{KeyChange, Keyboard};
 use crate::memory::{Absent, Flash, Ram};
 
-/// The bench machine, a board: the chip, and the two nets that join its pins.
+/// The bench machine, a board: the chip, the two nets that join its pins, and the keyboard with its nets.
 ///
 /// ```
 /// use sim_model_bench::BenchMachine;
@@ -97,6 +104,11 @@ pub struct BenchMachine {
     pub(crate) chip: BenchChip,
     /// From `UART0` to `UART1`, and back.
     nets: [Net<2>; 2],
+    keyboard: Keyboard,
+    /// What the keyboard reads: its rows, then play.
+    scanned: [Net<1>; 5],
+    /// The keyboard's columns, which the board pulls down.
+    columns: [Net<2>; 6],
 }
 
 /// The bench machine's chip: the CPU-only machine's flash and SRAM, the core's lines, and the bench peripherals, with
@@ -905,22 +917,195 @@ impl<B: Chip<State = BenchMachine>, const N: usize> NetOf<B> for Wire<N> {
     const NET: fn(&mut BenchMachine) -> &mut Net<2> = |b| &mut b.nets[N];
 }
 
-/// The connections between the pins and the nets of a board of the bench machine's state.
-struct Joints<B>(PhantomData<B>);
+/// K5's list of key changes (specs/architecture/bench-peripherals.md, "The
+/// keyboard"), as `chain.c` and the C model have it: the
+/// scan, the row and the column of the key, and whether it goes down or up, half a millisecond before the scan, one per
+/// millisecond from 1 on.
+const KEYS: &[KeyChange] = &{
+    let list = [
+        (2, 1, 3, true),
+        (4, 1, 3, false),
+        (5, 0, 5, true),
+        (6, 1, 1, true),
+        (6, 1, 4, true),
+        (6, 2, 0, true),
+        (7, 3, 4, true),
+        (8, 0, 5, false),
+        (8, 1, 1, false),
+        (8, 1, 4, false),
+        (8, 2, 0, false),
+        (8, 3, 4, false),
+    ];
+    let mut keys = [KeyChange {
+        after: SimDuration::from_ps(0),
+        row: 0,
+        column: 0,
+        down: false,
+    }; 12];
+    let mut k = 0;
+    while k < list.len() {
+        let (scan, row, column, down) = list[k];
+        keys[k] = KeyChange {
+            after: SimDuration::from_ps((2 * scan - 1) * 500_000_000),
+            row,
+            column,
+            down,
+        };
+        k += 1;
+    }
+    keys
+};
 
-impl<B> Joints<B>
-where
-    B: memory::Board<State = BenchMachine, Chip: Chip<State = BenchChip>>,
-{
-    const ALL: [Connection<B>; 8] = [
-        Connection::of::<OnChip<Pins>, 0, PadOf<Wire<0>, 0>>(),
-        Connection::of::<OnChip<Pins>, 3, PadOf<Wire<0>, 1>>(),
-        Connection::of::<OnChip<Pins>, 1, PadOf<Wire<1>, 0>>(),
-        Connection::of::<OnChip<Pins>, 2, PadOf<Wire<1>, 1>>(),
-        Connection::of::<LineOf<Wire<0>>, 0, OnChip<Pin<0>>>(),
-        Connection::of::<LineOf<Wire<0>>, 0, OnChip<Pin<3>>>(),
-        Connection::of::<LineOf<Wire<1>>, 0, OnChip<Pin<1>>>(),
-        Connection::of::<LineOf<Wire<1>>, 0, OnChip<Pin<2>>>(),
+/// The name of the keyboard's model.
+const KEYBOARD: &str = "keyboard";
+
+/// The net of the keyboard's row `N`, or of play at 4.
+struct Scanned<const N: usize>;
+
+impl<B: Chip<State = BenchMachine>, const N: usize> NetOf<B> for Scanned<N> {
+    type Net = Net<1>;
+    const NAME: &'static str = ["row0", "row1", "row2", "row3", "play"][N];
+    const NET: fn(&mut BenchMachine) -> &mut Net<1> = |b| &mut b.scanned[N];
+}
+
+/// The net of the keyboard's column `N`: its first pad is the keyboard's, its second one the chip's.
+struct Column<const N: usize>;
+
+impl<B: Chip<State = BenchMachine>, const N: usize> NetOf<B> for Column<N> {
+    type Net = Net<2>;
+    const NAME: &'static str = [
+        "column0", "column1", "column2", "column3", "column4", "column5",
+    ][N];
+    const NET: fn(&mut BenchMachine) -> &mut Net<2> = |b| &mut b.columns[N];
+}
+
+/// What the keyboard does to its columns.
+struct Keys;
+
+impl<B: Chip<State = BenchMachine>> Producer<B> for Keys {
+    type Outputs = Outputs<PadOutput, 6>;
+    const MODEL: Option<ModelId> = Some(ModelId::Name(KEYBOARD));
+    const OUTPUTS: fn(&mut BenchMachine) -> &mut Self::Outputs = |b| b.keyboard.outputs();
+}
+
+/// The keyboard's row `N`.
+struct Row<const N: usize>;
+
+impl<B: Chip<State = BenchMachine>, const N: usize> Consumer<B> for Row<N> {
+    type Value = PadInput;
+    const MODEL: Option<ModelId> = Some(ModelId::Name(KEYBOARD));
+    const INPUT: fn(&mut BenchMachine) -> &mut Input<PadInput> = |b| b.keyboard.row(N);
+    const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<PadInput>) =
+        |b, view, change| b.keyboard.on_row(view, change.at);
+}
+
+/// The keyboard's play line.
+struct Play;
+
+impl<B: Chip<State = BenchMachine>> Consumer<B> for Play {
+    type Value = PadInput;
+    const MODEL: Option<ModelId> = Some(ModelId::Name(KEYBOARD));
+    const INPUT: fn(&mut BenchMachine) -> &mut Input<PadInput> = |b| b.keyboard.play();
+    const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<PadInput>) =
+        |b, view, change| b.keyboard.on_play(view, change.at);
+}
+
+/// A net with the pin `P` of port A on its pad `PAD`.
+trait OnPin<B: Bench, const P: usize, const PAD: usize>: NetOf<B> {
+    /// What the pin does to the net, and what it reads from it.
+    const CONNECTIONS: [Connection<B>; 2];
+}
+
+impl<B: Bench, T: NetOf<B>, const P: usize, const PAD: usize> OnPin<B, P, PAD> for T {
+    const CONNECTIONS: [Connection<B>; 2] = [
+        Connection::of::<OnChip<Pins>, P, PadOf<T, PAD>>(),
+        Connection::of::<LineOf<T>, 0, OnChip<Pin<P>>>(),
+    ];
+}
+
+/// A board of the bench machine's state and blocks: its lists are constants, which only the compiler evaluates.
+trait Bench: memory::Board<State = BenchMachine, Chip: Chip<State = BenchChip>> {
+    /// The board's connections: the UARTs' nets to their two pins, the rows' and play's to a pin and the keyboard, and
+    /// the keyboard's columns to a pin each.
+    const ALL_CONNECTIONS: [Connection<Self>; 41];
+    /// The board's models: the nets, and the keyboard.
+    const ALL_MODELS: [Model<BenchMachine>; 14];
+    /// Both lists in the reverse order.
+    #[cfg(test)]
+    const REVERSED_CONNECTIONS: [Connection<Self>; 41] = {
+        let mut out = Self::ALL_CONNECTIONS;
+        out.reverse();
+        out
+    };
+    #[cfg(test)]
+    const REVERSED_MODELS: [Model<BenchMachine>; 14] = {
+        let mut out = Self::ALL_MODELS;
+        out.reverse();
+        out
+    };
+}
+
+impl<B: memory::Board<State = BenchMachine, Chip: Chip<State = BenchChip>>> Bench for B {
+    const ALL_CONNECTIONS: [Connection<Self>; 41] = {
+        let pins = [
+            <Wire<0> as OnPin<Self, 0, 0>>::CONNECTIONS,
+            <Wire<0> as OnPin<Self, 3, 1>>::CONNECTIONS,
+            <Wire<1> as OnPin<Self, 1, 0>>::CONNECTIONS,
+            <Wire<1> as OnPin<Self, 2, 1>>::CONNECTIONS,
+            <Scanned<0> as OnPin<Self, 4, 0>>::CONNECTIONS,
+            <Scanned<1> as OnPin<Self, 5, 0>>::CONNECTIONS,
+            <Scanned<2> as OnPin<Self, 6, 0>>::CONNECTIONS,
+            <Scanned<3> as OnPin<Self, 7, 0>>::CONNECTIONS,
+            <Scanned<4> as OnPin<Self, 14, 0>>::CONNECTIONS,
+            <Column<0> as OnPin<Self, 8, 1>>::CONNECTIONS,
+            <Column<1> as OnPin<Self, 9, 1>>::CONNECTIONS,
+            <Column<2> as OnPin<Self, 10, 1>>::CONNECTIONS,
+            <Column<3> as OnPin<Self, 11, 1>>::CONNECTIONS,
+            <Column<4> as OnPin<Self, 12, 1>>::CONNECTIONS,
+            <Column<5> as OnPin<Self, 13, 1>>::CONNECTIONS,
+        ];
+        let keyboard = [
+            Connection::of::<LineOf<Scanned<0>>, 0, Row<0>>(),
+            Connection::of::<LineOf<Scanned<1>>, 0, Row<1>>(),
+            Connection::of::<LineOf<Scanned<2>>, 0, Row<2>>(),
+            Connection::of::<LineOf<Scanned<3>>, 0, Row<3>>(),
+            Connection::of::<LineOf<Scanned<4>>, 0, Play>(),
+            Connection::of::<Keys, 0, PadOf<Column<0>, 0>>(),
+            Connection::of::<Keys, 1, PadOf<Column<1>, 0>>(),
+            Connection::of::<Keys, 2, PadOf<Column<2>, 0>>(),
+            Connection::of::<Keys, 3, PadOf<Column<3>, 0>>(),
+            Connection::of::<Keys, 4, PadOf<Column<4>, 0>>(),
+            Connection::of::<Keys, 5, PadOf<Column<5>, 0>>(),
+        ];
+        let mut all = [keyboard[0]; 41];
+        let (pins, mut k) = (pins.as_flattened(), 0);
+        while k < all.len() {
+            all[k] = if k < pins.len() {
+                pins[k]
+            } else {
+                keyboard[k - pins.len()]
+            };
+            k += 1;
+        }
+        all
+    };
+    const ALL_MODELS: [Model<BenchMachine>; 14] = [
+        <Wire<0> as NetOf<Self>>::MODEL,
+        <Wire<1> as NetOf<Self>>::MODEL,
+        <Scanned<0> as NetOf<Self>>::MODEL,
+        <Scanned<1> as NetOf<Self>>::MODEL,
+        <Scanned<2> as NetOf<Self>>::MODEL,
+        <Scanned<3> as NetOf<Self>>::MODEL,
+        <Scanned<4> as NetOf<Self>>::MODEL,
+        <Column<0> as NetOf<Self>>::MODEL,
+        <Column<1> as NetOf<Self>>::MODEL,
+        <Column<2> as NetOf<Self>>::MODEL,
+        <Column<3> as NetOf<Self>>::MODEL,
+        <Column<4> as NetOf<Self>>::MODEL,
+        <Column<5> as NetOf<Self>>::MODEL,
+        Model::named(KEYBOARD, |b: &mut BenchMachine, view, at| {
+            b.keyboard.wake(view, at);
+        }),
     ];
 }
 
@@ -963,14 +1148,8 @@ pub(crate) struct Swapped;
 impl memory::Board for Swapped {
     type Chip = SwappedChip;
     type State = BenchMachine;
-    const MODELS: &'static [Model<BenchMachine>] = &[
-        <Wire<1> as NetOf<Self>>::MODEL,
-        <Wire<0> as NetOf<Self>>::MODEL,
-    ];
-    const CONNECTIONS: &'static [Connection<Self>] = &{
-        let [a, b, c, d, e, f, g, h] = Joints::<Self>::ALL;
-        [h, g, f, e, d, c, b, a]
-    };
+    const MODELS: &'static [Model<BenchMachine>] = &Self::REVERSED_MODELS;
+    const CONNECTIONS: &'static [Connection<Self>] = &Self::REVERSED_CONNECTIONS;
 
     fn chip(state: &BenchMachine) -> &BenchChip {
         &state.chip
@@ -1061,11 +1240,8 @@ pub(crate) struct WithChip<C>(PhantomData<C>);
 impl<C: Chip<State = BenchChip>> memory::Board for WithChip<C> {
     type Chip = C;
     type State = BenchMachine;
-    const MODELS: &'static [Model<BenchMachine>] = &[
-        <Wire<0> as NetOf<Self>>::MODEL,
-        <Wire<1> as NetOf<Self>>::MODEL,
-    ];
-    const CONNECTIONS: &'static [Connection<Self>] = &Joints::<Self>::ALL;
+    const MODELS: &'static [Model<BenchMachine>] = &Self::ALL_MODELS;
+    const CONNECTIONS: &'static [Connection<Self>] = &Self::ALL_CONNECTIONS;
 
     fn chip(state: &BenchMachine) -> &BenchChip {
         &state.chip
@@ -1191,11 +1367,8 @@ impl Chip for BenchChip {
 impl memory::Board for BenchMachine {
     type Chip = BenchChip;
     type State = Self;
-    const MODELS: &'static [Model<Self>] = &[
-        <Wire<0> as NetOf<Self>>::MODEL,
-        <Wire<1> as NetOf<Self>>::MODEL,
-    ];
-    const CONNECTIONS: &'static [Connection<Self>] = &Joints::<Self>::ALL;
+    const MODELS: &'static [Model<Self>] = &Self::ALL_MODELS;
+    const CONNECTIONS: &'static [Connection<Self>] = &Self::ALL_CONNECTIONS;
 
     fn chip(state: &Self) -> &BenchChip {
         &state.chip
@@ -1221,7 +1394,12 @@ impl TestMachine for BenchMachine {
             board: Board::default(),
             gpio: Gpio::new(VDD, THRESHOLD),
         };
-        let nets = [const { Net::new() }; 2];
-        Self { chip, nets }
+        Self {
+            chip,
+            nets: [const { Net::new() }; 2],
+            keyboard: Keyboard::new(VDD, THRESHOLD, KEYS),
+            scanned: [const { Net::new() }; 5],
+            columns: [const { Net::pulled(Pull::Down, VDD) }; 6],
+        }
     }
 }
