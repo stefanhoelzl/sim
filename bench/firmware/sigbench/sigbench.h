@@ -1,7 +1,8 @@
 /* The kernels of sigbench (specs/planned/connections/signal-report.md at caefe55d3, "Benchmarks and kernels"; their
  * bench peripherals: specs/architecture/bench-peripherals.md): K1 `periodic` to K6 `clocks`, the polled forms of the
- * signal patterns of open firmware; K3 `serial`'s signals alone leave the chip. Each kernel has membench's three entry
- * points (membench.h), so that a kernel's own ELF is built from membench/main_kernel.c:
+ * signal patterns of open firmware; K3 `serial`'s signals and those of K5 `chain`'s key matrix leave the chip. Each
+ * kernel has membench's three entry points (membench.h), so that a kernel's own ELF is built from
+ * membench/main_kernel.c:
  *   <kernel>_init()   sets up the kernel's data, outside the measured window;
  *   <kernel>_call()   runs one repetition on the same script and returns that call's checksum; a call's result does
  *                     not depend on how many calls ran before it, nor on which kernel ran before it in the mix;

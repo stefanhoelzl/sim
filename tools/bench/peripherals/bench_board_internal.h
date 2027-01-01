@@ -157,6 +157,8 @@ struct uart { /* uart.c */
 
 struct gpio { /* gpio.c */
     uint32_t mode;
+    uint32_t driven; /* the rows' and play's pins that SETCLR left high */
+    uint64_t start;  /* play's rise, while it is high */
 };
 
 struct bench_board {

@@ -219,13 +219,14 @@ each file and line).
 - **The lists:** `build.IRQBENCH_PENDSV` and `build.IRQBENCH_SYSTICK`, in `common.BENCHMARKS` behind `irqbench`'s.
 
 ## `sigbench`
-`sigbench` measures signals between models: six kernels, K1 `periodic`, K2 `deadline`, K3 `serial`, K4 `sampling`,
-K5 `chain`, and K6 `clocks`, each the polled form of signal patterns that a study of open firmware found
-(`specs/planned/connections/signal-report.md` at `caefe55d3`), and a mix of all but K3. K3's signals leave the chip
-through pins, and the others' stay in it. The kernels poll bench peripherals, four timers, a converter, a clock block,
-and two UARTs ([the bench peripherals](bench-peripherals.md#the-timers));
-[bench/firmware/sigbench/README.md](../../bench/firmware/sigbench/README.md) lists the kernels, how they build, and
-each kernel's events per call.
+`sigbench` measures signals between models: six kernels, K1 `periodic`, K2 `deadline`, K3 `serial`, K4 `sampling`, K5
+`chain`, and K6 `clocks`, each the polled form of signal patterns that a study of open firmware found
+(`specs/planned/connections/signal-report.md` at `caefe55d3`), and a mix of all six. Two kernels' signals leave the chip
+through pins, K3's to the other UART and K5's to a keyboard, and the others' stay in it. The kernels poll bench
+peripherals, four timers, a converter, a clock block, two UARTs, and a port of pins ([the bench
+peripherals](bench-peripherals.md#the-timers));
+[bench/firmware/sigbench/README.md](../../bench/firmware/sigbench/README.md) lists the kernels, how they build, and each
+kernel's events per call.
 
 ### What a kernel prints
 A kernel prints only values fixed by the models' own instants: captures, codes, counts at model events. A kernel
@@ -241,8 +242,8 @@ checks a value it reads at an instant the firmware picks, and never prints it.
   firmware writes.
 - **K4** prints the codes of the triggered and back-to-back phases, whose samples lie at fixed counts from their phase's
   start, and of the software phase, which converts a held level.
-- **K5** prints the widths of its captures, which equal the table; never an absolute capture, which depends on when
-  `TIM2` started.
+- **K5** prints the widths of its captures, which equal the table, and the columns it reads at each scan of the
+  keyboard, which equal its own copy of the list; never an absolute capture, which depends on when `TIM2` started.
 - **K6** prints its switches and `TIM0`'s wraps between `TIM3`'s updates: a switch happens at `TIM3`'s update, and the
   kernel writes `TIM0`'s new `ARR` before reading `SWF`, so a late write is `CLK`'s `OVR`. The clock block changes
   only its timers' rates, and the core runs at 160 MHz on every platform, so K6's lines don't depend on the core's
@@ -654,9 +655,6 @@ The human decided each of these but the ones marked as the lead's.
   any share of long waits would fill the mix with one spinning read.
 - A run on the competitors checks the test firmware of code in RAM once, its expected file the record. Why: like a
   benchmark, it doesn't change, and a tool option would serve one check.
-- K5's key matrix waits for a later feature of the
-  [external connections](../planned/external-connections/README.md), and K3 stays out of the mix until then. Why: the
-  matrix changes the mix's shares of events again, so its numbers change once.
 - `irqbench`'s target has no number in advance: sim faster than each competitor, then a profiling run. Why: the speed
   comes from the measurement, not from a guess.
 - `irqbench`'s unprivileged kernel enters the thread and leaves it by `SVC` inside each call. Why: the triggers and the

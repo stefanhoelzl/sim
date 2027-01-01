@@ -19,6 +19,7 @@ mod dma_lazy;
 mod dma_traces;
 mod fifo;
 mod flag;
+mod keyboard;
 mod plans;
 mod port;
 mod slots;
@@ -486,7 +487,7 @@ fn the_c_model_s_traces_replay_exactly() {
             _ => panic!("{}: not a line of a trace: {line}", place()),
         }
     }
-    assert_eq!(traces, 64);
+    assert_eq!(traces, 72);
 }
 
 /// A halfword of a Thumb encoding from `value`, which fits.

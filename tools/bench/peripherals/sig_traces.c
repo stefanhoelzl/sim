@@ -37,15 +37,15 @@ enum {
     UART1 = 0xB000, PORTA = 0xC000,
     CTRL = 0x00, PSC = 0x04, ARR = 0x08, CNT = 0x0C, SR = 0x10, EGR = 0x14, CCR = 0x18, CAPT = 0x1C, CAPN = 0x20,
     BURST = 0x24, TABLE = 0x40,
-    CR = 0x00, BRR = 0x04, TDR = 0x08, RDR = 0x0C, RXCNT = 0x14, MODE = 0x00,
+    CR = 0x00, BRR = 0x04, TDR = 0x08, RDR = 0x0C, RXCNT = 0x14, MODE = 0x00, SETCLR = 0x10, IDR = 0x14,
     START = 0x04, DR = 0x08, COUNT = 0x0C, LVL = 0x14,
     SRC = 0x00, DIV = 0x04, CSR = 0x08, ENR = 0x0C,
 };
 
-enum { SCENARIOS = 8, TRACES = 8, ACCESSES = 160, LINES = 512, LINE = 64 };
+enum { SCENARIOS = 9, TRACES = 8, ACCESSES = 160, LINES = 512, LINE = 64 };
 /* A seed holds its scenario's number, so a new scenario comes last. */
 static const char *const NAMES[SCENARIOS] = {"periodic", "deadline", "sampling", "chain", "chain-trgen", "clocks",
-                                             "registers", "serial"};
+                                             "registers", "serial", "keys"};
 
 /* A trace in the making: its lines, and whether it reached an open rule. */
 static char lines[LINES][LINE];
@@ -285,6 +285,43 @@ static void serial(void) {
     }
 }
 
+/* The rows high in SET, a bit each from row 0, by one write; then IDR, 1 to 100 cycles later: in one cycle the models
+ * differ, since sim's pins show a write from the next instant on, and no core makes two accesses there. */
+static void scan(uint32_t set) {
+    w(PORTA + SETCLR, (0xFu & ~set) << 20 | set << 4);
+    now += 1 + below(100);
+    r(PORTA + IDR);
+}
+
+/* K5's list, from play's rise at a random instant, three times, the second time cut by play's fall: IDR with some rows
+ * high just before, at, and just after the instant of each scan's entries, then each row alone, so that every key shows
+ * between every two entries. */
+static void keys(void) {
+    w(PORTA + MODE, 0x10005500);
+    for (int run = 0; run < 3; run++) {
+        uint32_t last = run == 1 ? 1 + below(8) : 8;
+        now += 1 + below(1000);
+        w(PORTA + SETCLR, 0x4000);
+        uint64_t start = now;
+        for (uint32_t n = 1; n <= last; n++) {
+            uint64_t entries = start + (2 * n - 1) * 80000ull;
+            uint32_t set = 1 + below(15);
+            now = entries - 2 - below(60);
+            w(PORTA + SETCLR, (0xFu & ~set) << 20 | set << 4);
+            now = entries - 1 + below(3);
+            r(PORTA + IDR);
+            for (uint32_t row = 0; row < 4; row++) {
+                now += 2 + below(30000);
+                scan(1u << row);
+            }
+        }
+        now += 1 + below(30000);
+        w(PORTA + SETCLR, 0x40000000);
+        now += 1 + below(100);
+        r(PORTA + IDR);
+    }
+}
+
 int main(void) {
     board = bench_board_create();
     if (!board) return 1;
@@ -304,7 +341,8 @@ int main(void) {
             case 4: chain(1); break;
             case 5: clocks(); break;
             case 6: registers(); break;
-            default: serial(); break;
+            case 7: serial(); break;
+            default: keys(); break;
             }
             if (dropped || nlines >= LINES) continue;
             printf("trace %s %llu\n", NAMES[s], (unsigned long long)seed);

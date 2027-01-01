@@ -2,10 +2,9 @@
 
 The firmware of `sigbench`, the connections milestone's benchmark: six kernels, K1 `periodic`, K2 `deadline`,
 K3 `serial`, K4 `sampling`, K5 `chain`, and K6 `clocks`, each the polled form of signal patterns of open firmware, and a
-mix of all but K3. K3's signals alone leave the chip, by pins. K5's key matrix waits for a later feature of the external
-connections ([Feature 2b](#feature-2b)). The kernels come from the study's patterns and
-kernels (`specs/planned/connections/signal-report.md` at `caefe55d3`, "Benchmarks and kernels"). Their printing
-rule is from [benchmarks.md](../../../specs/architecture/benchmarks.md#sigbench), and their registers are
+mix of all six. K3's signals and those of K5's key matrix leave the chip, by pins. The kernels come from the study's
+patterns and kernels (`specs/planned/connections/signal-report.md` at `caefe55d3`, "Benchmarks and kernels"). Their
+printing rule is from [benchmarks.md](../../../specs/architecture/benchmarks.md#sigbench), and their registers are
 `common/bench_regs.h`'s, the timers, the converter, the clock block, the UARTs, and the port of
 [the bench peripherals](../../../specs/architecture/bench-peripherals.md).
 They run on QEMU `-icount`, Renode, and sim's bench machine.
@@ -16,18 +15,19 @@ They run on QEMU `-icount`, Renode, and sim's bench machine.
   helpers they share.
 - `periodic.c`, `deadline.c`, `serial.c`, `sampling.c`, `chain.c`, `clocks.c`: K1 to K6, each with its table's items
   and the code of each in its header comment.
-- `main_sigbench.c`: the mix, every kernel but K3 in a fixed sequence with repeat counts by events.
+- `main_sigbench.c`: the mix, the six kernels in a fixed sequence with repeat counts by events.
 
 ## How they build
 As irqbench's kernels: each kernel's own ELF, `sigbench-<kernel>`, is `membench/main_kernel.c` with
 `MEMBENCH_ELF=sigbench_<kernel>`, its `MEMBENCH_CALLS` and `MEMBENCH_SCALE`, and the kernel's file; the mix,
-`sigbench`, is `main_sigbench.c` with every kernel's file but `serial.c` and `MEMBENCH_SCALE`. Both link
+`sigbench`, is `main_sigbench.c` with every kernel's file and `MEMBENCH_SCALE`. Both link
 `membench/membench_common.c` and include `sigbench/`, `membench/`, and `common/`. The mix's debug build adds
 `-DBENCH_EVENTS`.
 
 ## One call of each kernel
 The events the mix's counts rest on, from each kernel's script, as QEMU `-icount`'s debug build measured them on each
-kernel's own ELF (feature 2b); a call is the same on every platform, from any instant, after any other kernel.
+kernel's own ELF (feature 2b; K5's with its matrix in feature 2); a call is the same on every platform, from any
+instant, after any other kernel.
 
 | Kernel | Its events per call ([Events](../../../specs/architecture/bench-board.md#events)) | Other events its models make | Guest time |
 |---|---|---|---:|
@@ -35,7 +35,7 @@ kernel's own ELF (feature 2b); a call is the same on every platform, from any in
 | K2 `deadline` | 21 matches: 15 of TIM0, 6 of TIM3 | 1 wrap of TIM0 | 5.0 ms |
 | K3 `serial` | 359 bytes: 314 in matched bursts, 45 frames of mismatched ones; 48 at UART0, 311 at UART1 | none | 42 ms |
 | K4 `sampling` | 117 codes | 48 wraps of TIM0, the trigger | 19 ms |
-| K5 `chain` | 96 captures | 3 wraps of TIM0, 48 of TIM1 | 6.3 ms |
+| K5 `chain` | 96 captures, 8 wraps of TIM3 | 3 wraps of TIM0, 48 of TIM1 | 14 ms |
 | K6 `clocks` | 4 switches, 21 wraps of TIM0, 4 of TIM3 | none | 21 ms |
 
 ## Choices
@@ -57,11 +57,10 @@ Each choice where the specification leaves a reading open, with the line it rest
 6. The mix's debug build writes 1 to CLK's `+0xFFC` after the window. Rests on "a debug build of the C model prints its
    counts at a write to `CLK` + 0xFFC, which only a debug build of the mix's ELF makes after its window"; the value is
    not given.
-7. The mix's counts make 6 077 events per sequence, shares within 0.16 points of the report's, and about 3.9 s of
-   guest time. Rests on "the mix's measured shares of events match the report's proportions within 0.5 points": K4's
-   117 and K5's 96 events per call need a sequence of thousands of events for that; the shorter sequences within 0.5
-   points, of 1.1 s and 2.2 s, come within 0.46 and 0.47, too near the bound, and this one is the next (feature 2b;
-   feature 2's were 8 755 events with K3's 359 per call).
+7. The mix's counts make 8 761 events per sequence, shares within 0.4 points of the report's, and about 3.9 s of guest
+   time. Rests on "the mix's measured shares of events match the report's proportions within 0.5 points", the
+   proportions before the cut: K1 13.1 %, K2 29.7 %, K3 28.4 %, K4 8.3 %, K5 14.0 %, and K6 6.4 %. K3's 359 events per
+   call need a sequence of thousands of events for that. The counts are feature 2's.
 8. The counts count only the kinds the note gives each kernel. The models make events of those kinds in other
    kernels too (the table's fourth column: K4's and K5's timer wraps are wraps, as K1's and K6's), so the debug build's
    totals per kind can't split the shares by kernel; each kernel's events per call, from its own ELF, can. Rests on "A
@@ -127,9 +126,9 @@ Each choice where the specification leaves a reading open, with the line it rest
     one side, then the other" and "probes at 9 600 and 500 000 baud".
 24. The gaps are 0, 100 us, 1 ms, and 250 us after the four first bursts, waited on TIM0 after the receiver's IDLE.
     Rests on "bursts of 1-256 bytes with gaps of 0-1 ms".
-36. `init` gives `PA0` to `PA3` to the UARTs by one write of the port's MODE, which stays so, since no other kernel uses
-    a pin. Rests on the UARTs' lines going through pins ([the
-    port](../../../specs/architecture/bench-peripherals.md#the-gpio-port)).
+36. `init` gives `PA0` to `PA3` to the UARTs by a read and a write of the port's MODE, which keeps the other pins' bits,
+    since K5 uses the port too; each kernel's pins stay so. Rests on the UARTs' lines going through pins
+    ([the port](../../../specs/architecture/bench-peripherals.md#the-gpio-port)).
 
 ### K4 `sampling`
 25. The kernel reads half a ring, 16 codes, once COUNT reaches 16, and HALF must have shown since the half before; FULL
@@ -148,6 +147,15 @@ Each choice where the specification leaves a reading open, with the line it rest
     pulse widths".
 29. Every width is folded in, the high part of each bit and the low part between bits, 31 per frame. Rests on "K5
     prints the widths of its captures, which equal the table".
+30. After the scan n the kernel takes row (n - 1) mod 4 high and the other rows low by one write of SETCLR, and reads
+    the columns by one read of IDR, 8 scans per call. Rests on "one row per millisecond of timer time".
+31. The list of key changes is this kernel's `key_changes`, written from the report's K5; the C model's and sim's are
+    the same list. K5's self-check compares each scan with it. Play's rise starts the list just before TIM3's start, and
+    an entry lies half a millisecond before its scan, so the few cycles between the two starts decide nothing. Rests on
+    [the keyboard](../../../specs/architecture/bench-peripherals.md#the-keyboard).
+37. `init` makes `PA4` to `PA7` and `PA14` outputs and leaves `PA8` to `PA13` inputs, and a call starts and ends with
+    play and every row low. Rests on "a low of play lets go of every key": a call so doesn't depend on the calls before
+    it.
 
 ### K6 `clocks`
 32. Timer A is the 1 ms tick, TIM0 on the bus clock, and the switches come every 5 ms, 5 of A's periods, 200 /s.
@@ -167,8 +175,9 @@ Each choice where the specification leaves a reading open, with the line it rest
 ## Changes in the integration
 Feature 2's author changed the kernels only where the integration needed it:
 1. `chain.c`'s edge list moved into `sig_edges.h`, which `chain.c` and the C model both include, so the list the
-   kernel replays and the one the model applies can't drift (the lead's decision on choice 31). The kernel's
-   instructions that use it are unchanged; `edges` and `EDGE_COUNT` are now `sig_edges` and `SIG_EDGE_COUNT`.
+   kernel replays and the one the model applies can't drift (the lead's decision on choice 31), until feature 2b;
+   the list has three copies now. The kernel's instructions that use it are unchanged;
+   `edges` and `EDGE_COUNT` are now `sig_edges` and `SIG_EDGE_COUNT`.
 
 Nothing else changed: the six kernels and the mix passed their self-checks on QEMU `-icount` and Renode as written.
 The mix's counts stayed as `main_sigbench.c` had them: measured per call on each kernel's own ELF, the events were the
@@ -178,13 +187,12 @@ flight when the phase ends; the shares were within 0.33 points of the report's
 the estimates of [One call of each kernel](#one-call-of-each-kernel) with these measured counts.
 
 ## Feature 2b
-The human's cut (2026-12-13): the milestone keeps internal connections only, so `sigbench` keeps only kernels whose
-signals are internal ([benchmarks.md's Decisions](../../../specs/architecture/benchmarks.md#decisions)).
-1. K3 `serial` and its choices 19 to 24 left, with `serial.c`, its ELF, and its lines; the external connections brought
-   them back, with the same line and one write more, choice 36.
-2. K5 keeps its timer chain and loses the key matrix, its choices 30 and 31, and `sig_edges.h`; a call is 3 frames,
-   6.3 ms, so the gate's build runs 4 calls per unit. Its `verify` checks the first bits of its frames' widths where it
-   checked the keys' replay.
-3. The mix's counts follow the new proportions (choice 7). The kernels K1, K2, K4, and K6 are unchanged, byte for
-   byte (`common.elf_hash`), and print their lines of before
-   (`specs/planned/connections/sigbench-competitors-report.md` at `caefe55d3`, "Feature 2b").
+The human's cut (2026-12-13): the milestone kept internal connections only, so `sigbench` lost what left the chip. The
+external connections brought it back:
+1. K3 `serial` and its choices 19 to 24 left, with `serial.c`, its ELF, and its lines. It is back with the same line,
+   its pins given to the UARTs in `init`, choice 36.
+2. K5's key matrix left, with its choices 30 and 31 and `sig_edges.h`. It is back with the same line, `0x323cc25f`, on
+   the keyboard behind the port's pins in place of a block of its own, and its list is in `chain.c`. A call is 14 ms, so
+   the gate's build runs 2 calls per unit.
+3. The mix's counts and lines are feature 2's again (choice 7). The kernels K1, K2, K4, and K6 stayed the same, byte for
+   byte (`common.elf_hash`).

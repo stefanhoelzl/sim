@@ -64,7 +64,7 @@ idle = 0
 instructions = 2409237
 
 [sigbench-serial]
-elf = "feb79c0011b6a17955527ddaaba283f6bc543cd325405f14ab89a9fb0ef39d08"
+elf = "48b3c217765d26324e63ffff8bbb8e9a8406849944dc4fd1223c413045fa33ce"
 cycles = 6676144
 idle = 0
 instructions = 4353566
@@ -76,10 +76,10 @@ idle = 0
 instructions = 2476398
 
 [sigbench-chain]
-elf = "14f2ae842993f4f9116d3e5bb3e90e63644445c326db6901581572740ab70b1f"
-cycles = 4018818
+elf = "f7ec24032f0e58a18c7387b95ea7161d64aa1712a3770b2bdc86fb9a73cb1035"
+cycles = 4569601
 idle = 0
-instructions = 2751206
+instructions = 3295753
 
 [sigbench-clocks]
 elf = "0cc28552d1e9f764c2d5a089ea5f6ae984622299ce73dba59e92475cf56fd36c"
@@ -88,10 +88,10 @@ idle = 0
 instructions = 1807469
 
 [sigbench]
-elf = "790cf82017310e203e95f0f192eb1603740d8606a042cf23a22805ef60dfdf22"
-cycles = 627171327
+elf = "03e80cca5fc02b70cdac017b46f288bcc1bbdb07d468c8c74bad0541e5cf28fc"
+cycles = 622270141
 idle = 0
-instructions = 373305665
+instructions = 376153800
 
 [dmabench-copy]
 elf = "f10e6d6bf3c83e31699f250b3315e71ee0b8acced9ef8572a21f7b4ec6911778"

@@ -1,7 +1,7 @@
 # Milestone: external-connections
 
 Status: planning; the [concept](concept.md) agreed with the human (2026-12-30), the milestone review done and its
-findings settled below, the spike done ([report](spike-report.md)) and decided, features 1, 3, 4, 5, and 6 done.
+findings settled below, the spike done ([report](spike-report.md)) and decided, features 1 and 3 to 7 done.
 
 ## Goal
 Models outside the MCU connect to its pins: a flash, a sensor, a display, a test partner. Every digital
@@ -32,7 +32,7 @@ Proposed; each design note may split or merge them.
 | 4 | [Pads and nets](pads.md): supplies, thresholds, and pulls, with a bench GPIO model of two ports and its mux; outputs of two value types in one model | 3 | spike done ([report](pads-report.md)) and decided; done |
 | 5 | [The bench protocol](link.md): a bench peripheral that shifts a word out and in by a clock and two data lines, with a GPIO as select, an external model that answers, and the decoder of both; the same exchange by GPIO writes, cut at every edge | 4 | done |
 | 6 | [The bench UART](uart.md) with its decoder, and `sigbench`'s kernel K3 `serial` | 4 | done |
-| 7 | An external model that replays a list of edges, and K5's pin matrix | 4 | open |
+| 7 | [The keyboard](keys.md), an external model that replays a list of key changes, and K5's pin matrix; the mix with K3 and the new K5 | 4 | done |
 | 8 | `Waveform` and `Analog`, its conversion by the pad's thresholds, and the first model that reads or drives a voltage | 4 | open |
 
 Features 6 and 7 add their models to the C model that QEMU and Renode run, too.

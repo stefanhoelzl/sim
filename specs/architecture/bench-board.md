@@ -35,19 +35,19 @@ comparison compares like work.
      └──► sim: BenchMachine, a target per peripheral ──► BenchFlag, BenchCounter x 3, BenchFifo x 2,
                                                          BenchPort x 2, Timer x 4, Converter, ClockBlock,
                                                          BenchDma, a master of the bus, Uart x 2 (board.rs),
-                                                         and Gpio (gpio.rs)
+                                                         Gpio (gpio.rs), and outside the chip Keyboard (keyboard.rs)
                                                           │ outputs set
                                                           ▼
                      waves along the chip's 47 connections, ten into the core's lines, and the
-                     board's 8; slots in the agenda
+                     board's 41; slots in the agenda
 ```
 
 ## Concepts
-- **The bench machine:** `sim-model-bench`'s `BenchMachine`, a board ([pads](pads.md)): its chip, `BenchChip`, and the
-  two nets that join the port's pins. The chip holds the memories of the CPU-only machine, the dummy windows of
-  the STM32U585's peripherals, and the bench window. QEMU and Renode present the window to every benchmark; plain QEMU
-  answers it with a bus error, and Unicorn has none ([the guest's time](#the-guests-time)). Flash and SRAM stay each
-  board's: the platform layers place them, and no benchmark's output depends on them.
+- **The bench machine:** `sim-model-bench`'s `BenchMachine`, a board ([pads](pads.md)): its chip, `BenchChip`, the two
+  nets that join the port's pins, and the keyboard with its 11 nets. The chip holds the memories of the CPU-only
+  machine, the dummy windows of the STM32U585's peripherals, and the bench window. QEMU and Renode present the window to
+  every benchmark; plain QEMU answers it with a bus error, and Unicorn has none ([the guest's time](#the-guests-time)).
+  Flash and SRAM stay each board's: the platform layers place them, and no benchmark's output depends on them.
 - **The bench window:** 32 slots of 4 KB at the fixed base `0x4040_0000`, to `0x4041_FFFF`, where no platform has
   anything, neither QEMU's `mps2-an505`, Renode's STM32L552, nor sim's bench machine. Each peripheral fills a slot, but
   the port, which ends after its registers. An access to an empty slot is a bus error. A narrower access than a word is
@@ -189,9 +189,9 @@ writes a source late may still change a beat that was due. Firmware on the compe
 ## The models in sim
 `sim-model-bench`'s module `board` has a module per peripheral: `BenchFlag`, `BenchCounter`, the `BenchFifo`s (`Fifos`),
 `BenchPort`, `Timer`, `Converter`, `ClockBlock`, `BenchDma`, and `Uart`, each a `MemoryView` with a 4 KB target of
-`BenchMachine`. Port A of the GPIO model of its module `gpio` ([pads](pads.md)) is a target of 24 bytes. The two
-`BenchFifo`s are one model behind two targets, the two ends of one wire. They have the C model's form in sim's terms,
-and no mechanism of their own:
+`BenchMachine`. Port A of the GPIO model of its module `gpio` ([pads](pads.md)) is a target of 24 bytes, and the
+external model behind its pins is `Keyboard` of its module `keyboard`. The two `BenchFifo`s are one model behind two targets,
+the two ends of one wire. They have the C model's form in sim's terms, and no mechanism of their own:
 
 | Part | C model | sim |
 |---|---|---|
@@ -211,6 +211,12 @@ access](signals.md#a-count-at-an-access)). The models' design is in the rustdoc 
   the samples ahead and takes them all at the stop sample, its one wake-up per byte. A line known ahead and one
   that firmware toggles so cost the same. A start that the line takes back before its sample costs one wake-up more, at
   that sample. The idle line costs none: only `SR`'s read sees it, and follows the line up to its instant.
+
+### The keyboard in sim
+`Keyboard` works out its columns anew at each reaction and wake-up, from what the rows,
+play, and the list hold from the instant on, so the order of two changes at one instant changes nothing. It wakes at
+the list's next entry, once per instant of the list, and at the next edge of a row with a key down, where the row's
+signal tells an edge ahead, such as a clock's. Play holds a level between its changes: an edge ahead starts nothing.
 
 ### `BenchDma` in sim
 `BenchDma` is the machine's one master beside the core. No model reads the state of another: a request is a line.
@@ -265,9 +271,9 @@ unit's pixels and their output's bytes, and the blocks, halves, marks, and idle 
 `BenchMachine::dma_events`, whose `DmaEvents::kinds` has the C model's order. It takes an instant, since the model notes
 an idle event that no enable waits for at its next operation only. A refused beat counts as no beat, and a block whose
 status word the bus refuses as no block. No kernel prints them. A kernel's events are the kinds it consumes, K1 wraps;
-K2 matches; K3 bytes; K4 codes; K5 captures; K6 switches and wraps. The mix's shares of events come from QEMU `-icount`:
-a debug build of the C model (`BENCH_BOARD_PRINT_EVENTS`) prints its counts at a write to `CLK` + 0xFFC. Only a debug
-build of firmware makes that write (`BENCH_EVENTS`): `sigbench`'s mix after its window, and
+K2 matches; K3 bytes; K4 codes; K5 captures and `TIM3`'s wraps; K6 switches and wraps. The mix's shares of events come
+from QEMU `-icount`: a debug build of the C model (`BENCH_BOARD_PRINT_EVENTS`) prints its counts at a write to `CLK` +
+0xFFC. Only a debug build of firmware makes that write (`BENCH_EVENTS`): `sigbench`'s mix after its window, and
 [`dmabench`](benchmarks.md#dmabench) at both ends of the window. Each `sigbench` kernel's events per call are in [the
 kernels' README](../../bench/firmware/sigbench/README.md#one-call-of-each-kernel).
 
@@ -296,9 +302,11 @@ kernels' README](../../bench/firmware/sigbench/README.md#one-call-of-each-kernel
 A pulse is high for one bench cycle from its event's instant (`BenchCycle::trigger`), and a reaction to one acts on the
 pulse's rise (`Change::edge`). A timer pulses `BUS_UPDATE` at an update only while `CKSEL` is 3.
 
-`Board::CONNECTIONS` holds 8: of each net, what its two pins do to it, and what it gives both. A byte so reaches the
-other UART in the waves of the write that sends it: the transmit line, the pin, the net, the other pin, the receive
-line.
+`Board::CONNECTIONS` holds 41. Of each of the UARTs' two nets, four: what its two pins do to it, and what it gives both.
+A byte so reaches the other UART in the waves of the write that sends it: the transmit line, the pin, the net, the other
+pin, the receive line. Of each of the keyboard's 11 nets, three: what the pin does to it, what it gives the pin, and the
+keyboard's end, which reads a row or play and drives a column. A scan of K5's so reads the keys in the waves of its
+write: the row's pin, the net, the keyboard, the column's net, the pin.
 
 ## Two changes in one wave
 A consumer that takes two changes in one wave takes them in the list's order, which `reactions-are-local`
@@ -346,6 +354,10 @@ of the filled slots, unaligned offsets, a write to an empty slot, and `bench_boa
   and `test_events.c`, each compiled with the host's `cc` and run by `tools/bench/test_peripherals.py` in `./x
   test-tools tools/bench`, `bench_board_events` after the wrap, chain, code, and switch cases among them; the same cases
   as unit tests in `sim-model-bench`'s `board/tests/`. A wrong rule in the C model would pass every competitor alike.
+- **The keyboard** (`tests/unit/keyboard.rs`) on a board of its own, each script with the connections in both orders and
+  the lines of one instant set in one wave and in turn: rows, play, and the list changing 1 ps before, at, and 1 ps
+  after each other, and random lists and lines against a reference that looks at each 1 ps, the wake-ups too. The
+  traces' scenario `keys` reads every row between every two entries, so a difference of the models' two lists shows.
 - **The UARTs** (`board/tests/uarts.rs`): the same bytes by `UART0` and by writes of the port at the instants of the
   same edges, at equal and at different settings, and with `UART1` turned off and on or its `BRR` changed a cycle
   before, at, and a cycle after each edge and sample; a byte of `UART0` that firmware reads from the port's `IDR`; the
@@ -395,16 +407,18 @@ of the filled slots, unaligned offsets, a write to an empty slot, and `bench_boa
     model, two edges that sim's `OUTPUT`, a level set twice, delivers as none.
   - A trigger that restarts a counting timer at the instant of its own event: the C model drops it by its fixed order
     (converter, `TIM0` to `TIM3`), and sim fires it, since the wake-ups of an instant come before its waves.
-- Firmware that forgets the port's `MODE` passes on the competitors, whose UARTs are always joined, and hears nothing on
-  sim.
+- Firmware that forgets the port's `MODE` passes on the competitors, whose UARTs are always joined and whose
+  keyboard is always connected, and hears nothing on sim.
+- Play raised at the instant 0 starts the keyboard's list in the C model and not on sim, where a level from reset is no
+  edge ([pads](pads.md#how-it-works)). No core writes there, since it runs instructions before its first store.
 - The C model and the Rust models are two models of one behavior; the competitors share the C model, so their
   agreement checks the adapters and the firmware, and the Rust models are the independent check. For `BenchFlag`,
   which the traces don't reach, the hand-worked cases and the checksums are the only checks of agreement, the
   checksums only on what the kernels reach. A difference goes to the rule here, not to a test's edit.
 - The rates of the bench clock leave three gaps:
   - **In a mix, only the window holds sim's instructions.** `sigbench`'s runs at one rate, its window's average of
-    1.680, while its kernels' own rates are 1.25 to 1.86: on a competitor an event of K4 holds 0.74 of sim's
-    instructions and one of K6 1.11, on 3.4 % and 11.8 % of the mix's guest time. So does `membench-registers`' mix, at
+    1.654, while its kernels' own rates are 1.25 to 1.86: on a competitor an event of K4 holds 0.76 of sim's
+    instructions and one of K6 1.12, on 3.0 % and 10.3 % of the mix's guest time. So does `membench-registers`' mix, at
     1.543 for kernels of 1.32 to 1.69, and `dmabench`'s, at 1.945 for kernels of 1.40 to 2.00.
   - **A window that spins through a fixed time and also computes** has two rates, and its ELF one, their average. The
     computing is as many instructions at any rate, while the spin, which costs sim more cycles per instruction, holds

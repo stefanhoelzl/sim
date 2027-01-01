@@ -8,9 +8,10 @@
 //! The peripherals' time is the guest's: each access happens at its cycle of the bench clock, 160 MHz, since reset
 //! (specs/architecture/bench-board.md, "The guest's time").
 //!
-//! One of them is port A of [`gpio`], two ports of pins with pads, whose pins two nets join: the bench machine is a
-//! board. The models of [`link`], a peripheral and an external model that exchange words by a bench protocol, are on no
-//! bench machine: the tests and the measurements of pads and nets run them on boards of their own, with a GPIO each.
+//! One of them is port A of [`gpio`], two ports of pins with pads. Two nets join four of its pins, and a [`keyboard`],
+//! an external model that replays a list of key changes, is on 11 more: the bench machine is a board. The models of
+//! [`link`], a peripheral and an external model that exchange words by a bench protocol, are on no bench machine: the
+//! tests and the measurements of pads and nets run them on boards of their own, with a GPIO each.
 
 #![forbid(unsafe_code)]
 
@@ -21,6 +22,7 @@ use sim_test_support as _;
 mod board;
 pub mod cpu_only;
 pub mod gpio;
+pub mod keyboard;
 pub mod link;
 mod machine;
 pub mod memory;
