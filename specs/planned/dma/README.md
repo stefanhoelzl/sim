@@ -56,7 +56,7 @@ Proposed; each design note may split or merge them.
 | 9 | Interceptors in the bus: a chip's list of interceptors, each with its place in the order; a range configured at run time, for reads, writes, or both, whose access by any master first calls the catch-up and passes; the page's mark in the route's entry and a bus's own table from its first change; a lazy model's catch-up, called before the model's own functions, before an access to a range it configured, and when control returns to host code, with the turn; its user a test DMA on a chip without a map, the core's accesses through the helper only until feature 10; a spike of the walk, a callback, and a range's set and release, before the interface is fixed; public API: the interceptor's interface ([note](interceptors-bus.md)) | 8 | done |
 | 10 | Interceptors in the engine: on a chip that lists an interceptor each inline access compares with a limit read from the context, which a change of a configured range writes, so that an access above it takes the helper and the walk; a chip that lists none keeps its immediates ([the measured forms](spikes/watches/forms.md)); the exception frames' and the small ranges' routines' tests with them; public API: none for a peripheral's author, the limit's place for an architecture's ([note](interceptors-engine.md)); it also fixes what listing an interceptor costs the eager transfers | 9 | done |
 | 11 | Lazy transfers ([note](lazy-transfers.md)), in the described form: a master hands the framework a plan of a transfer, its ranges, its units, and its clock; `Transfers` decides lazy or eager, sets the ranges, and moves the units due at a catch-up, a plain copy by itself and every other unit by the master's transform; the order of one instant with its enumeration ([watches.md](watches.md)); code fetched from a lazy transfer's output runs one instruction at a time while it stands; the worst cases no firmware has, and NimBLE's CCM, as correctness tests; the contending test DMA; `BenchDma` lazy where its endpoints are plain; feature 9's two slow cells split; `View::is_intercepted` deleted; public API: `TransferPlan`, `Transfers`, and `Bytes`' copies | 10 | done |
-| 12 | Profiling for optimizations (the human, 2026-12-31): a profile of what the milestone added to the register path and to an eager unit, `membench-registers` about 11 % over `main` (guest time 3.5 points, the bench DMA and its lines 3.6, an interceptor listed 3.0, the lazy transfers 0.5), to find optimizations, each measured; the mutation run of the milestone's last feature | 11 | proposed |
+| 12 | Profiling for optimizations (the human, 2026-12-31): a profile of what the milestone added to the register path and to an eager unit, `membench-registers` about 11 % over `main` (guest time 3.5 points, the bench DMA and its lines 3.6, an interceptor listed 3.0, the lazy transfers 0.5), to find optimizations, each measured; the mutation run of the milestone's last feature ([note](optimizations.md)): the register offset by a mask, the agenda's nodes as numbers with a walk that ends early, a plain leaf for a master's transfer into a memory, a `cold_path` in place of the fragile mark in the signals, and the page table by a pointer in the engine's context | 11 | built; the mutation run open |
 
 No chip's DMA model is part of the milestone, neither GPDMA1 nor DMA2D: no STM32 peripheral exists yet, and they
 come with the chip's peripherals. The concept's examples of them shape its interfaces
@@ -214,6 +214,18 @@ stand. The feature also puts a master's transfer inline in its wake-up again: an
 kernel of `dmabench` at most 1.54 %, where feature 9's code cost up to 8.22 %; `membench-registers` keeps its 2.98 %,
 the helper's three instructions. Lazy as eager beside a core on 134 880 runs. Design read nine findings, diff read
 seven, none large. Gate on the combined tree 2026-12-31, after the numbers' file was written anew.
+
+Feature 11: a master describes each transfer by a plan, and `Transfers` decides lazy or eager and moves the units due;
+`BenchDma` is lazy for a block by software and for a forward 2D operation in plain bytes. `copy` takes 8.5 M host
+instructions where it took 1 176 M, `2d-poll` 530 M of 2 054 M, `2d-irq` 49 M of 1 225 M; each kernel that stays
+eager at most 1.87 % more than with `BenchDma` listed, under the 2 % the human set, where the prototype had up to
+3.91 %. `membench-registers` stands at +6.71 % against feature 4b's tree, under its 7.5 %, and at +10.49 % against
+`main`. Against `main` 8 of 55 rise over 2 %: `membench-code` and seven of its kernels, the worst `-calls` at 3.56 %,
+the helper's three instructions an access on a chip that lists an interceptor. With none listed, `dmabench`'s own
+windows rise by 0.28 to 1.71 %, since `BenchDma` itself changed; every other window by at most 0.20 %. The design read
+found two rules that failed on the prototype, a list's next descriptor and a catch-up past the master's own wake-up;
+the diff read two defects, a pending list load lost and an eager 2D operation never ended. Gate on the combined tree
+1 807 s.
 
 What replaces them is general memory access (the human, 2026-12-30): every access has a master, a target, and any
 number of interceptors, models with a static window, a default result, and ranges configured at run time;

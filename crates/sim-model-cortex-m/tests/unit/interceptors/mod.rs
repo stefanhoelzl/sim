@@ -30,6 +30,7 @@ mod code;
 mod fp;
 mod frames;
 mod seeds;
+mod table;
 mod turns;
 mod two;
 mod warm;

@@ -9,13 +9,28 @@ use super::intercept::{AddressRange, Ranges};
 use super::table::Table;
 use crate::time::{AccessInstant, Instant};
 
-/// The earlier of two slots, an empty one later than every instant.
+/// A slot as a node of the tree holds it: its picoseconds, [`EMPTY`] where it is empty.
+type Node = u64;
+
+/// The node of an empty slot, later than that of every other. The last instant of all has the same number, so a slot set
+/// to it is empty (specs/architecture/agenda.md, "Limits").
+const EMPTY: Node = Instant::MAX.as_ps();
+
+/// The node of the slot `at`.
 #[inline]
-const fn earlier(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
-    match (a, b) {
-        (Some(a), Some(b)) => Some(if a.as_ps() <= b.as_ps() { a } else { b }),
-        (Some(a), None) => Some(a),
-        (None, b) => b,
+const fn node_of(at: Option<Instant>) -> Node {
+    match at {
+        Some(at) => at.as_ps(),
+        None => EMPTY,
+    }
+}
+
+/// The slot of the node `node`.
+#[inline]
+const fn slot_of(node: Node) -> Option<Instant> {
+    match node {
+        EMPTY => None,
+        ps => Some(Instant::from_ps(ps)),
     }
 }
 
@@ -29,15 +44,16 @@ pub(super) const fn due(slot: Option<Instant>, t: Instant) -> bool {
 }
 
 /// Sets the node `node` of `nodes` to `at`; nothing past them, where no walk reaches.
-fn put(nodes: &mut [Option<Instant>], node: usize, at: Option<Instant>) {
+#[inline]
+fn put(nodes: &mut [Node], node: usize, at: Node) {
     if let Some(held) = nodes.get_mut(node) {
         *held = at;
     }
 }
 
 /// The slots of a chip's models and masters, to read and set; a model here is either: the agenda's tree, node 1 the
-/// root, node `k`'s children `2k` and `2k + 1`, the slot of model `m` the leaf `width + m`, each inner node the earlier
-/// of its children. Every node lies in the tree, whose length is twice the leaves' width, a power of two, so that no
+/// root, node `k`'s children `2k` and `2k + 1`, the slot of model `m` the leaf `width + m`, each inner node the lesser of
+/// its children. Every node lies in the tree, whose length is twice the leaves' width, a power of two, so that no
 /// walk leaves it.
 #[derive(Debug)]
 pub(super) struct Slots<'a> {
@@ -80,7 +96,10 @@ impl Slots<'_> {
     #[inline]
     pub(super) fn get(&self, model: usize) -> Option<Instant> {
         let nodes = &self.agenda.nodes;
-        nodes.get(nodes.len() / 2 + model).copied().flatten()
+        nodes
+            .get(nodes.len() / 2 + model)
+            .copied()
+            .and_then(slot_of)
     }
 
     /// Empties the slot of model `model` alone: the nodes over it stay as they were until it is set, before anything
@@ -88,27 +107,34 @@ impl Slots<'_> {
     #[inline]
     pub(super) fn empty(&mut self, model: usize) {
         let nodes = &mut self.agenda.nodes;
-        put(nodes, nodes.len() / 2 + model, None);
+        put(nodes, nodes.len() / 2 + model, EMPTY);
     }
 
-    /// Sets the slot of model `model` to `at`, and walks its leaf to the root; a slot set before the end of the run
-    /// lies before it from then on ([`Agenda::moved`], which [`Slots::note`] sets too).
+    /// Sets the slot of model `model` to `at`, and walks from its leaf to the first node that keeps its value, or to the
+    /// root: the nodes over that one are the least of what lies under them already, since a slot emptied alone
+    /// ([`Slots::empty`]) leaves only the node right over it behind. A slot set before the end of the run lies before it
+    /// from then on ([`Agenda::moved`], which [`Slots::note`] sets too).
     #[inline]
     pub(super) fn set(&mut self, model: usize, at: Option<Instant>) {
         let agenda = &mut *self.agenda;
-        agenda.moved |= at.is_some_and(|at| at < agenda.end);
+        let mut least = node_of(at);
+        agenda.moved |= least < agenda.end.as_ps();
         let nodes = &mut agenda.nodes;
         let mut node = nodes.len() / 2 + model;
-        put(nodes, node, at);
+        put(nodes, node, least);
         // #[gamma::skip(relational.gt_to_ge, reason = "node 0, which no walk reads")]
         // #[gamma::skip(literal.int_decrement, reason = "node 0, which no walk reads")]
         while node > 1 {
-            let left = node & !1;
-            let pair = nodes
-                .get(left..left + 2)
-                .and_then(|pair| earlier(pair[0], pair[1]));
+            // #[gamma::skip(fallback.unwrap_or_to_default, reason = "a node of a walk has one beside it in the tree, so the other number is never taken")]
+            let beside = nodes.get(node ^ 1).copied().unwrap_or(EMPTY);
+            least = least.min(beside);
             node /= 2;
-            put(nodes, node, pair);
+            match nodes.get_mut(node) {
+                // #[gamma::skip(match_guard.always_true, reason = "the walk goes on to the root: the same tree, and it only costs")]
+                Some(held) if *held != least => *held = least,
+                // #[gamma::skip(loop.break_to_continue, reason = "the walk goes on to the root: the same tree, and it only costs")]
+                _ => break,
+            }
         }
     }
 }
@@ -118,7 +144,7 @@ impl Slots<'_> {
 /// route and what the interceptors configured.
 pub(super) struct Agenda {
     /// The tree of [`Slots`]: twice the leaves' width, the smallest power of two that holds every model, at least 1.
-    nodes: Box<[Option<Instant>]>,
+    nodes: Box<[Node]>,
     /// The end of the core's run: an operation that moves a slot before it, or sets a range of an interceptor, ends the
     /// run.
     end: Instant,
@@ -186,7 +212,7 @@ impl Agenda {
     pub(super) fn new(models: usize, table: Table) -> Self {
         let width = models.next_power_of_two();
         Self {
-            nodes: vec![None; 2 * width].into_boxed_slice(),
+            nodes: vec![EMPTY; 2 * width].into_boxed_slice(),
             end: Instant::MAX,
             moved: false,
             ended: false,
@@ -256,7 +282,7 @@ impl Agenda {
     /// The head: the earliest slot; `None` where every slot is empty.
     #[inline]
     pub(super) fn head(&self) -> Option<Instant> {
-        self.nodes.get(1).copied().flatten()
+        self.nodes.get(1).copied().and_then(slot_of)
     }
 
     /// The slots, to read and set.
@@ -272,20 +298,22 @@ impl Agenda {
         self.ended = false;
     }
 
-    /// The first model in the list whose slot is `at`, by a walk from the root: the left child where it holds `at`.
+    /// The first model in the list whose slot is `at`, an instant at or before the head, by a walk from the root: the left
+    /// child where it holds `at`. None at the last instant, which is an empty slot's node.
     pub(super) fn first_at(&self, at: Instant) -> Option<usize> {
         let width = self.nodes.len() / 2;
         // #[gamma::skip(literal.int_decrement, reason = "node 0, which no walk reads: the descent from it goes to node 1")]
         let mut node = 1;
         while node < width {
             let left = 2 * node;
-            node = if self.nodes.get(left).copied().flatten() == Some(at) {
+            node = if self.nodes.get(left).copied() == Some(at.as_ps()) {
                 left
             } else {
                 left + 1
             };
         }
-        (self.nodes.get(node).copied().flatten() == Some(at)).then_some(node - width)
+        let slot = self.nodes.get(node).copied().and_then(slot_of);
+        (slot == Some(at)).then_some(node - width)
     }
 
     /// The first model in the list due at the head, where the head lies at or before `through`, and the head.
@@ -304,7 +332,7 @@ impl Agenda {
 #[cfg(test)]
 mod tests {
     use super::super::{Chip, Target};
-    use super::{Agenda, Table, due, earlier, put};
+    use super::{Agenda, Table, due, put};
     use crate::time::Instant;
 
     /// A chip of no target, whose table the agendas take.
@@ -359,7 +387,7 @@ mod tests {
         ] {
             agenda.slots().set(model, at);
             slots[model] = at;
-            let head = slots.iter().copied().fold(None, earlier);
+            let head = slots.iter().copied().flatten().min();
             assert_eq!(agenda.head(), head, "{model} {at:?}");
             assert_eq!(agenda.slots().get(model), at);
             let first = head.and_then(|h| slots.iter().position(|&s| s == Some(h)));
@@ -371,10 +399,10 @@ mod tests {
     /// A node past the tree is set nowhere.
     #[test]
     fn a_node_past_the_tree_is_set_nowhere() {
-        let mut nodes = [None; 2];
-        put(&mut nodes, 2, ps(1));
-        put(&mut nodes, 1, ps(2));
-        assert_eq!(nodes, [None, ps(2)]);
+        let mut nodes = [0; 2];
+        put(&mut nodes, 2, 1);
+        put(&mut nodes, 1, 2);
+        assert_eq!(nodes, [0, 2]);
     }
 
     /// One model is the root itself; no model leaves the head empty.
@@ -410,5 +438,110 @@ mod tests {
         assert!(!agenda.moved);
         agenda.end_at(Instant::from_ps(11));
         assert!(agenda.moved);
+    }
+
+    /// The state of the seeded draws: xorshift64 (G. Marsaglia, Xorshift RNGs, 2003), the same on every run.
+    struct Draws(u64);
+
+    impl Draws {
+        /// A number below `n`.
+        fn below(&mut self, n: usize) -> usize {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            usize::try_from(self.0 % n as u64).expect("a number below n")
+        }
+
+        /// A slot: none, or one of six instants, so that many are equal; the latest one before the last instant.
+        fn slot(&mut self) -> Option<Instant> {
+            match self.below(7) {
+                0 => None,
+                1 => ps(u64::MAX - 1),
+                n => ps(n as u64),
+            }
+        }
+    }
+
+    /// Sets the slot of model `model` in the tree and in the scan's `slots`.
+    fn set(
+        agenda: &mut Agenda,
+        slots: &mut [Option<Instant>],
+        (model, at): (usize, Option<Instant>),
+    ) {
+        slots[model] = at;
+        agenda.slots().set(model, at);
+    }
+
+    /// The slot of `model` emptied without a walk, and up to two others set, as the reactions to a wake-up do before the
+    /// slot of the model that woke is set.
+    fn wakes(agenda: &mut Agenda, slots: &mut [Option<Instant>], model: usize, draws: &mut Draws) {
+        agenda.slots().empty(model);
+        slots[model] = None;
+        assert_eq!(agenda.slots().get(model), None);
+        for _ in 0..draws.below(3) {
+            let other = (draws.below(slots.len()), draws.slot());
+            set(agenda, slots, other);
+        }
+    }
+
+    /// The head, the slots, and the first slot at each instant up to the head, before which no slot lies, are those of a
+    /// scan of `slots`.
+    fn as_a_scan(agenda: &mut Agenda, slots: &[Option<Instant>]) {
+        assert_eq!(
+            agenda.head(),
+            slots.iter().copied().flatten().min(),
+            "{slots:?}"
+        );
+        let held: Vec<_> = (0..slots.len())
+            .map(|model| agenda.slots().get(model))
+            .collect();
+        assert_eq!(held, slots);
+        let upto = agenda.head().map_or(u64::MAX - 1, Instant::as_ps);
+        for at in (0..8).chain([upto]).filter(|&at| at <= upto) {
+            let first = slots.iter().position(|&slot| slot == ps(at));
+            assert_eq!(
+                agenda.first_at(Instant::from_ps(at)),
+                first,
+                "{at} of {slots:?}"
+            );
+        }
+    }
+
+    /// The tree of `models` models over 200 seeded sets, wake-ups that empty a slot without a walk among them.
+    fn walks(models: usize) {
+        let mut agenda = Agenda::new(models, table());
+        let mut slots = vec![None; models];
+        let mut draws = Draws(0x9E37_79B9_7F4A_7C15 ^ models as u64);
+        for _ in 0..200 {
+            let model = draws.below(models);
+            if draws.below(3) == 0 {
+                wakes(&mut agenda, &mut slots, model, &mut draws);
+            }
+            let at = draws.slot();
+            set(&mut agenda, &mut slots, (model, at));
+            as_a_scan(&mut agenda, &slots);
+        }
+    }
+
+    #[test]
+    fn the_tree_of_1_to_17_models_answers_as_a_scan_of_the_slots() {
+        (1..=17).for_each(walks);
+    }
+
+    /// A slot at the last instant reads back as empty, is never due, leaves the head, ends no run, and is no slot's first,
+    /// nor is an empty one.
+    #[test]
+    fn a_slot_at_the_last_instant_is_none() {
+        let mut agenda = Agenda::new(2, table());
+        agenda.slots().set(0, Some(Instant::MAX));
+        assert_eq!((agenda.head(), agenda.slots().get(0)), (None, None));
+        assert_eq!(agenda.first_at(Instant::MAX), None);
+        assert_eq!(agenda.first_through(Instant::MAX), None);
+        assert!(!agenda.moved);
+        agenda.slots().set(1, ps(5));
+        assert_eq!(
+            (agenda.head(), agenda.first_at(Instant::MAX)),
+            (ps(5), None)
+        );
     }
 }

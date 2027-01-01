@@ -478,6 +478,17 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   the toolchain on each `*.rcgu.no-opt.bc`. Likewise a cold function beside its caller's module: the walk before a
   master's transfer cost the eager kernels of `dmabench` up to 1.5 % more in `memory.rs` than in `memory/master.rs`, beside
   the wake-up that calls it, by the caller's registers alone. (dma feature 10)
+- [jit-hot-path] [bench] **One codegen unit for the release profile,** so that no split of `sim` decides whether
+  `write_value` is inlined (the entry above): with the `#[inline]`s it would replace gone, CoreMark stays at -0.02 %, but
+  `dmabench-periph` rises by 13.2 %, `-message-irq` by 7.4 %, `membench-registers-items` by 6.8 %. (dma feature 12)
+- [jit-hot-path] **An access's record emptied off the common path alone** (`Bus::changed` in the quick access of a watched
+  target): `sigbench`'s kernels +1.2 to +3.0 %, `membench-registers-timebase` +0.8 %; why is open. (dma feature 12)
+- [jit-hot-path] **No walk of the agenda's tree where a master's slot is emptied** at its wake-up: each transfer's test for
+  a model that is due then descends a tree that still shows the old head, and the eager kernels keep 2 to 3 points less of
+  the leaner tree's gain. (dma feature 12)
+- [jit-hot-path] [periph] **A callback's rare part out of its frame:** a callback whose rare part is a call gives its common
+  part a frame. A view of its own for the rare part costs `membench-registers-items` 11.9 %, and `BenchFifo`'s read
+  `#[inline(always)]` 8 points more than without it. (dma feature 12)
 
 ## JIT: condition flags
 - [jit-hot-path] **N and Z in one slot** need a 64-bit word (N = Z = 1 is reachable through MSR, exception return,
@@ -522,7 +533,8 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
     specs/archive/reviews/2026-10-28-tailless-e1-check.md at 922dd838)
 - [jit-hot-path] **Agenda keys as a bare `(Instant, u64)` with a sentinel** (16 B instead of the `Option`'s 24 B)
   regressed Ir on every row (+0.6 % s2, +4.4 % s3_timdma): the `Option`'s compare and `filter_map` code is cheaper.
-  Do not retry. (A-layout-review)
+  Do not retry. (A-layout-review) That was a queue of pairs; a tree of minima gains by one: its nodes as bare
+  picoseconds, a walk that ends where a node keeps its value, 3.3 to 11.7 % of `dmabench`'s eager kernels (dma feature 12).
 - [jit-hot-path] **Merging parallel arrays of different widths pads** (`pc: u32` plus `rest: u64` is 16 B, not 12 B
   per instruction); growing `Op` or `Step` (16 B against 12 B) also grows interpreter programs even when generated
   code is identical (s4_startup +4.78 %). Check `size_of` before merging such arrays or growing an op.

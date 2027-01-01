@@ -150,9 +150,10 @@ pub struct Interceptor<S> {
     /// never calls it. While the master has a range, the framework does: before each of its callbacks and reactions,
     /// but not while its own wake-up runs; before its wake-up; before an access that touches one of its ranges; and
     /// where [`Bus::wake`](super::Bus::wake) and `CortexM::run_until` return to host code. The instant may lie before
-    /// the last one's; then nothing is due. It sets no output, and what firmware can see beside bytes and registers,
-    /// such as a flag or a line, stays in the wake-ups. A read callback of the model answers from its state, never from
-    /// the access's instant.
+    /// the last one's; then nothing is due. A catch-up never goes past a wake-up of the master that is still to
+    /// come: its instant lies before it. The one right before the wake-up goes through the wake-up's instant. It sets no
+    /// output, and what firmware can see beside bytes and registers, such as a flag or a line, stays in the wake-ups. A
+    /// read callback of the model answers from its state, never from the access's instant.
     pub catch_up: fn(&mut S, &mut Bytes<'_>, Instant),
 }
 

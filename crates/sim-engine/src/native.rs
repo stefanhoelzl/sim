@@ -61,7 +61,8 @@ use std::os::fd::FromRawFd;
 use memmap2::{MmapOptions, MmapRaw};
 
 use sim::memory::{
-    Bus, BusFault, Change, Chip, Code as BusCode, General, ROUTES, Transfer, Undelivered,
+    Bus, BusFault, Change, Chip, Code as BusCode, General, ROUTES, Routes, Transfer, Undelivered,
+    route_in,
 };
 use sim::time::{AccessInstant, CoreClock, CycleAt, CycleCount};
 use sim::{AccessForm, AccessTable, Direction, SLOW_ENDED, SLOW_FAULT, Translate};
@@ -169,9 +170,27 @@ pub(crate) struct Context {
     /// writes them where a run starts after a change of the ranges, and at each key check that takes another code key, a
     /// lowering's among them. After the table, which keeps its offset.
     pub(crate) limits: [[[u32; 4]; 2]; MEMORIES],
+    /// The page table of the bus the core runs on ([`Bus::routes`]), which [`route`] reads: written at an entry with
+    /// another bus or code key, where a run starts after a change of the ranges, and after each access that may change
+    /// them ([`Context::reroute`]; invariant `table-is-the-bus-s`, specs/architecture/access-site.md).
+    pub(crate) routes: *const Routes,
 }
 
 impl Context {
+    /// Takes `routes`, the page table of the bus after an access that may have changed the ranges of the chip's
+    /// interceptors, where it lists one, `intercepts`: a set or a release writes the table's bytes, which ends the pointer
+    /// taken before it, and a first range gives the bus another table. Not generic over the chip, so that one instance
+    /// takes both ways.
+    #[inline]
+    fn reroute(&mut self, intercepts: bool, routes: &Routes) {
+        // invariant-not-enforced: table-is-the-bus-s (specs/architecture/access-site.md): the helpers of the accesses after
+        // this one read the table by a pointer taken since the last change of it.
+        // #[gamma::skip(cond.always_true, reason = "the chip type's one table again on a chip that lists none: it only costs")]
+        if intercepts {
+            self.routes = routes;
+        }
+    }
+
     /// Empties the indirect table, each entry leading to the miss stub at host address `miss`: the first entry, then
     /// the entries so far copied after themselves up to the table's end, a dozen copies rather than an entry at a time.
     pub(crate) fn empty_table(&mut self, miss: usize) {
@@ -250,6 +269,9 @@ impl CodeStack {
             (&raw mut (*context).rsp).write(0);
             (&raw mut (*context).state).write(core::ptr::null_mut());
             (&raw mut (*context).space).write(core::ptr::null_mut());
+            // No table, until the first entry takes the bus's.
+            // #[gamma::skip(stmt.delete_call, reason = "the context's field is written before any read of it")]
+            (&raw mut (*context).routes).write(core::ptr::null());
             // Any clock, until the first entry sets the run's.
             (&raw mut (*context).clock).write(CoreClock::PICOSECONDS);
             (&raw mut (*context).first).write(CycleAt::ZERO);
@@ -634,6 +656,8 @@ fn split_read<C: Chip>(
     let Space { code, bus } = space;
     let mut changed = 0;
     let done = transfers.read(|t| code::read((&mut *code, &mut *bus), t, || at, &mut changed));
+    // #[gamma::skip(stmt.delete_call, reason = "no helper reads the pointer in between: a split access is its instruction's last, and a set of a range, the first with its new table too, ends the run, whose next start takes the pointer; a release keeps the table, and only ends the pointer's validity, which no test sees")]
+    context.reroute(Bus::<C>::INTERCEPTS, bus.routes());
     ended(context, done, (Direction::Read, then, address), changed)
 }
 
@@ -656,6 +680,8 @@ fn split_write<C: Chip>(
     let mut changed = 0;
     let write = |t, bits| code::write((&mut *code, &mut *bus), (t, bits), || at, &mut changed);
     let done = transfers.write(value, write).map(|()| 0);
+    // #[gamma::skip(stmt.delete_call, reason = "no helper reads the pointer in between: a split access is its instruction's last, and a set of a range, the first with its new table too, ends the run, whose next start takes the pointer; a release keeps the table, and only ends the pointer's validity, which no test sees")]
+    context.reroute(Bus::<C>::INTERCEPTS, bus.routes());
     // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
     ended(context, done, (Direction::Write, then, address), changed)
 }
@@ -755,6 +781,25 @@ unsafe fn entered<'a, C: Chip>(context: *mut Context) -> (&'a mut Context, Space
     (context, space)
 }
 
+/// The route of `address` in the page table that the context at `entry` names ([`route_in`]).
+///
+/// # Safety
+/// `entry` points to the context the generated code was entered with, of which nothing refers to `routes` mutably during
+/// the call.
+#[inline]
+unsafe fn route(entry: *const Context, address: u32) -> usize {
+    // SAFETY: the caller's contract: the context is the entered one, initialized, and the field is read, not referred to.
+    let routes = unsafe { (*entry).routes };
+    // invariant-not-enforced: table-is-the-bus-s (specs/architecture/access-site.md): `routes` was taken from the bus the
+    // core runs on by `refresh` or `Engine::follow` before the entry, or by `Context::reroute`, after the last access that
+    // may have changed the table.
+    // SAFETY: by the invariant above the pointer comes from a reference to the table that the run's bus holds: the chip
+    // type's, which nothing frees or writes, or the bus's own mapping, which lives as long as the bus, which the run
+    // borrows, and whose bytes nothing wrote since. The reference ends with this call, during which nothing writes them.
+    let routes = unsafe { &*routes };
+    route_in(routes, address)
+}
+
 /// The load of the form `FORM` that the generated code calls for every load of it: the context's `before` stored, then
 /// the function of `address`'s route in the bus's page table ([`Reads::TO`]), reached by a tail call with the helper's
 /// own arguments, so that it keeps no frame (specs/architecture/route.md, "The helpers").
@@ -767,24 +812,27 @@ unsafe extern "C" fn read<I: Translate, C: Chip, const FORM: usize>(
     word: u64,
     other: u32,
     budget: i64,
-    // #[gamma::skip(parameter.default_shadow, reason = "`other` reaches only read_at, whose answers ignore it")]
 ) -> u64 {
-    // SAFETY: the caller's contract, which is `entered`'s.
-    let (context, space) = unsafe { entered::<C>(entry) };
     // The budget and the word enter the instant only as their sum, `before`, stored for the general and the unaligned
     // paths (specs/architecture/route.md, "The frameless helper").
-    context.before = budget.cast_unsigned().wrapping_add(word);
-    let route = space.bus.route(address);
-    if route >= ROUTES {
+    let before = budget.cast_unsigned().wrapping_add(word);
+    // SAFETY: the caller's contract, which is `entered`'s: the context is the entered one, unreferenced during the call.
+    unsafe { (*entry).before = before };
+    // SAFETY: the caller's contract, which holds `route`'s: this function has no reference to the context.
+    let route = unsafe { route(entry, address) };
+    // #[gamma::skip(logical.and_remove_left, reason = "no page of a chip that lists no interceptor is marked, so the other operand is false where INTERCEPTS is")]
+    // #[gamma::skip(logical.and_remove_right, reason = "the general path for every access of a chip that lists an interceptor: the same answer, and it only costs")]
+    // #[gamma::skip(logical.and_to_or, reason = "the general path for every access of a chip that lists an interceptor: the same answer, and it only costs")]
+    // #[gamma::skip(cond.always_true, reason = "the general path for every access of a chip that lists an interceptor: the same answer, and it only costs")]
+    if Bus::<C>::INTERCEPTS && route >= ROUTES {
         // invariant-not-enforced: rare-from-scratch (specs/architecture/route.md): nothing was read yet, so
-        // `read_general` makes the load from the same address and `before`, once, after the interceptors' catch-ups; as
-        // at the jump below, `context` and `space` aren't used past the call. SAFETY: the caller's contract, which is
-        // `read_general`'s.
+        // `read_general` makes the load from the same address and `before`, once, after the interceptors' catch-ups.
+        // SAFETY: the caller's contract, which is `read_general`'s.
         return unsafe { read_general::<I, C, FORM>(entry, address, word, other, budget) };
     }
     let to = Reads::<I, C, FORM>::TO[route & (ROUTES - 1)];
-    // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): `context` and `space` aren't used past
-    // the jump, which takes them anew from `entry`.
+    // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): this function has no reference to what
+    // `entry` reaches, and the jump makes its own.
     // SAFETY: the caller's contract, which is each route's function's.
     unsafe { to(entry, address, word, other, budget) }
 }
@@ -810,7 +858,6 @@ unsafe extern "C" fn read_at<
     word: u64,
     other: u32,
     budget: i64,
-    // #[gamma::skip(parameter.default_shadow, reason = "`other` reaches only read_general and read_unaligned, which ignore it")]
 ) -> u64 {
     let form = Form::<FORM>::FORM;
     // SAFETY: the caller's contract, which is `entered`'s.
@@ -860,7 +907,6 @@ unsafe extern "C" fn read_by_call<I: Translate, C: Chip, const FORM: usize, R: R
     word: u64,
     other: u32,
     budget: i64,
-    // #[gamma::skip(parameter.default_shadow, reason = "`other` reaches only read_at, whose answers ignore it")]
 ) -> u64 {
     // invariant-not-enforced: rare-from-scratch (specs/architecture/route.md): the quick read of the caller made no
     // transfer, so this one makes the load from the same arguments, once.
@@ -1101,12 +1147,14 @@ unsafe extern "C" fn undelivered<I: Translate, C: Chip, const FORM: usize>(
     // invariant-not-enforced: rare-from-scratch (specs/architecture/route.md): the address and the width are those of
     // the transfer that answered `answer`.
     let transfer = (address, form.width(), answer);
-    match (space.bus).deliver_quick(transfer, move || instant(shared, 0, before)) {
+    let answer = (space.bus).deliver_quick(transfer, move || instant(shared, 0, before));
+    context.reroute(Bus::<C>::INTERCEPTS, space.bus.routes());
+    match answer {
         Ok((value, None)) => u64::from(value),
         Ok((value, Some(change))) => read_changed(context, space, (change, address), value),
         // The operand, 0: `refused` gives a store's to the core's own registers alone, which no target holds.
-        // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): `context`, `space`, and `shared`, in
-        // the closure of the instant, had their last use in `deliver_quick`, and the call makes its own from `entry`.
+        // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): `context` and `space` had their last
+        // use above, and the call makes its own from `entry`.
         // SAFETY: the caller's contract, which is `refused`'s.
         // #[gamma::skip(literal.int_increment, reason = "the callee gives the operand to the core's own registers alone, which no target holds")]
         Err(BusFault { .. }) => unsafe { refused::<I, C, FORM>(entry, address, word, 0, budget) },
@@ -1129,7 +1177,6 @@ unsafe extern "C" fn read_general<I: Translate, C: Chip, const FORM: usize>(
     _: u64,
     other: u32,
     _: i64,
-    // #[gamma::skip(parameter.default_shadow, reason = "`other` reaches only read_unaligned and refused, which ignore a load's")]
 ) -> u64 {
     let form = Form::<FORM>::FORM;
     // SAFETY: the caller's contract, which is `entered`'s.
@@ -1142,10 +1189,9 @@ unsafe extern "C" fn read_general<I: Translate, C: Chip, const FORM: usize>(
         return unsafe { read_unaligned::<I, C, FORM>(entry, address, word, other, budget) };
     };
     let shared = &*context;
-    match space
-        .bus
-        .read(transfer, move || instant(shared, budget, word))
-    {
+    let answer = (space.bus).read(transfer, move || instant(shared, budget, word));
+    context.reroute(Bus::<C>::INTERCEPTS, space.bus.routes());
+    match answer {
         Ok((value, None)) => u64::from(value),
         Ok((value, Some(change))) => read_changed(context, space, (change, address), value),
         // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): `context` and `space` aren't used
@@ -1264,18 +1310,20 @@ unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
     value: u32,
     budget: i64,
 ) -> u64 {
-    // SAFETY: the caller's contract, which is `entered`'s.
-    let (_, space) = unsafe { entered::<C>(entry) };
-    let route = space.bus.route(address);
-    if route >= ROUTES {
+    // SAFETY: the caller's contract, which holds `route`'s: this function has no reference to the context.
+    let route = unsafe { route(entry, address) };
+    // #[gamma::skip(logical.and_remove_left, reason = "no page of a chip that lists no interceptor is marked, so the other operand is false where INTERCEPTS is")]
+    // #[gamma::skip(logical.and_remove_right, reason = "the general path for every access of a chip that lists an interceptor: the same answer, and it only costs")]
+    // #[gamma::skip(logical.and_to_or, reason = "the general path for every access of a chip that lists an interceptor: the same answer, and it only costs")]
+    // #[gamma::skip(cond.always_true, reason = "the general path for every access of a chip that lists an interceptor: the same answer, and it only costs")]
+    if Bus::<C>::INTERCEPTS && route >= ROUTES {
         // invariant-not-enforced: rare-from-scratch (specs/architecture/route.md): nothing was written yet, so
-        // `write_general` makes the store from the same arguments, once, after the interceptors' catch-ups; as at the
-        // jump below, `space` isn't used past the call. SAFETY: the caller's contract, which is `write_general`'s.
+        // `write_general` makes the store from the same arguments, once, after the interceptors' catch-ups.
+        // SAFETY: the caller's contract, which is `write_general`'s.
         return unsafe { write_general::<I, C, FORM>(entry, address, word, value, budget) };
     }
     let to = Writes::<I, C, FORM>::TO[route & (ROUTES - 1)];
-    // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): `space` isn't used past the jump, which
-    // takes it anew from `entry`.
+    // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): as at `read`'s jump.
     // SAFETY: the caller's contract, which is each route's function's.
     // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
     unsafe { to(entry, address, word, value, budget) }
@@ -1396,6 +1444,7 @@ unsafe extern "C" fn write_general<I: Translate, C: Chip, const FORM: usize>(
     let shared = &*context;
     let at = move || instant(shared, budget, word);
     let answer = space.bus.write(transfer, value, at);
+    context.reroute(Bus::<C>::INTERCEPTS, space.bus.routes());
     // SAFETY: the caller's contract, which is `wrote`'s.
     // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
     unsafe {
@@ -1670,7 +1719,7 @@ pub(crate) struct Chipset {
 
 impl Chipset {
     /// Writes the map's words for the bus of the context of `stack`, its `space` written: each memory's host
-    /// address, and the table's entries that changed into `memory`, at `table`.
+    /// address; the bus's page table; and the routines' table's entries that changed into `memory`, at `table`.
     pub(crate) fn refresh(
         &mut self,
         stack: &mut CodeStack,
@@ -1717,7 +1766,7 @@ pub(crate) fn chipset<I: Translate, C: Chip>(map: bool) -> io::Result<Chipset> {
         })
 }
 
-/// [`Map::refresh`] for the bus of the context `entry`, a `Bus<C>`: its region's address.
+/// [`Map::refresh`] for the bus of the context `entry`, a `Bus<C>`: its region's address; and its page table.
 ///
 /// # Safety
 /// As [`entered`]'s.
@@ -1726,6 +1775,9 @@ unsafe fn refresh<C: Chip>(entry: *mut Context, map: &mut Map) {
     let (context, space) = unsafe { entered::<C>(entry) };
     let region = space.bus.region_mut().as_mut_ptr().expose_provenance() as u64;
     map.refresh(context, region);
+    // invariant-not-enforced: table-is-the-bus-s (specs/architecture/access-site.md): the engine calls it at an entry with
+    // another bus or code key than the last.
+    context.routes = space.bus.routes();
 }
 
 /// The host addresses of [`read`] and [`write()`] for the architecture `I` and the chip type `C`, one per form, in the

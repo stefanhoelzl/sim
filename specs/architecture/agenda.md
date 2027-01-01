@@ -52,7 +52,8 @@ model, no master, and no connection into the core compiles every check of its ta
 - **Slot**: the instant of the next wake-up of a model or a master, an `Option<Instant>`, empty at `Bus::new` and when
   its wake-up starts.
 - **Agenda**: the slots of one chip, the models' and then the masters', in a tournament tree allocated once by
-  `Bus::new`; the **head** is its root, the earliest slot (`Bus::head`).
+  `Bus::new`, each a number, its picoseconds, the last instant's for an empty one; the **head** is its root, the
+  earliest slot (`Bus::head`).
 - **The run's end**: the instant the engine's budget ends at, which `Bus::end_run_at` sets; `Instant::MAX` at
   `Bus::new`. An operation that sets a slot before it, sets a range of an interceptor, or changes an input of the core,
   ends the run.
@@ -164,8 +165,10 @@ returned by then, so the state and the region are free, and a master may reach i
 - **After each call** of `wake` and `answer`, the bus delivers the outputs that the call set, in waves, at the instant,
   and wakes every model that this delivery, or the last transfer, made due at it. So the transfer that `wake` returns
   sees a line set in `wake`.
-- **A transfer** takes the general path of its target, `watched_general`, on a leaf of its own, so that a core's leaves
-  keep their code, and wakes nothing itself; otherwise the next master would run inside this one's transfer. It carries
+- **A transfer** takes a leaf of its own, so that a core's leaves keep their code: the general path of its target,
+  `watched_general`, where a model, a master, or a connection has the target, and else, as in a memory, the target's
+  function and the record alone (`step_plain`), since nothing there wakes, delivers, or ends a run. It wakes nothing
+  itself; otherwise the next master would run inside this one's transfer. It carries
   the instant and no core's cycle, as host code's access does. The core's own registers answer it a bus fault, since no
   target holds one.
 - **A refused write** leaves the effect of the read before it, as on hardware, where the two take two slots.
@@ -219,7 +222,8 @@ Its callers differ in what they do with it:
 
 ### The check on the callback path
 A callback's, a reaction's, and a wake-up's `View` holds its model's slot, the model's index a constant of the leaf
-and of the connection; `View::wake_at` sets it, and walks its leaf of the tree to the root. A view with no slot, of a
+and of the connection; `View::wake_at` sets it, and walks from its leaf of the tree to the first node that keeps its
+value, or to the root: no node over that one can change. A view with no slot, of a
 target with no model and no master or of `View::of`, keeps nothing (`wake-has-a-slot`). `View::with_wake` gives a
 model's unit test a view whose slot is the test's own.
 
@@ -416,6 +420,8 @@ A's edges to that instant once. Every conversion is `sim::time`'s.
   empties the record, so a fault's code test elsewhere may read an earlier operation's record: at worst a change of the
   code that wasn't needed, at a fault.
 - The core's loop wakes every model: one core per chip, and no machine type over several cores.
+- A slot set to the last instant, 2^64 - 1 ps or 213 days, is an empty one: `View::wake` answers none for it, and its
+  model never wakes. A sum past the range, such as an instant and a long delay, saturates there. No run gets there.
 
 ## Decisions
 - An interceptor's target is the target of a master, and a master has at most one, both checked at compile time. Why:
@@ -456,9 +462,13 @@ A's edges to that instant once. Every conversion is `sim::time`'s.
   core's run needs the head; a machine type over a core trait waits for several cores.
 - A tournament tree keeps the minimum, in place of a scan over the slots. Why: a scan is linear in the models, and a
   chip has many.
-- A slot is an `Option<Instant>`, not an instant with a sentinel. Why: the bus reads a slot per wake-up, not per access,
-  so the sentinel's saving per update is small, and FAILED_APPROACHES.md ("Agenda keys as a bare `(Instant, u64)` with a
-  sentinel") rules it out.
+- A node of the tree is a number, the last instant's for an empty slot, and a walk ends at the first node that keeps
+  its value; `View::wake`, `View::wake_at`, and `Bus::head` keep their `Option<Instant>`. Why: a walk of `Option`s to
+  the root cost 230 to 245 host instructions more for each unit of a DMA paced by request lines, and no run reaches
+  the instant that stands for none. The dead end of a sentinel (FAILED_APPROACHES.md, "Agenda keys as a bare
+  `(Instant, u64)` with a sentinel") was a queue of pairs, not a tree of minima.
+- A master's transfer to a target that nothing watches runs the target's function alone. Why: each DMA has memory on one
+  side, and the tests of a watched target cost a kernel of `dmabench` up to 3 % for nothing.
 - The wake-ups at `t` come before the core's accesses at `t`, and a callback at `a` first wakes every model due at or
   before `a`. Why: a model event at `t` is visible to an access at `t`, as the benchmarks' bench models specify; the
   core's accesses first made a run spin where a step at `s` was visible at `s` (FAILED_APPROACHES.md, "A transfer step

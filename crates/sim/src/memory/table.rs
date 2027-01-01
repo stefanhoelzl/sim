@@ -45,6 +45,21 @@ type Entry = [u8; 2];
 const MARK: u16 = 1 << ROUTES.trailing_zeros();
 /// The table: an entry per page.
 type Top = [Entry; PAGES];
+/// The page table that a bus routes by ([`Bus::routes`](super::Bus::routes)), as the engine's helpers read it. A crate
+/// interface.
+#[doc(hidden)]
+pub type Routes = Top;
+
+/// The route of `addr` in `routes`: 0 for no window, `1 + i` for the target `i` of the chip's description, whose window
+/// holds the address's whole page, [`SHARED`] for a page that a window edge splits; [`ROUTES`] more on a page that a range
+/// of an interceptor touches, whose access takes the general path. The one reading of a table: the bus's and the engine's
+/// helpers'. A crate interface.
+#[doc(hidden)]
+#[inline]
+#[must_use]
+pub fn route_in(routes: &Routes, addr: u32) -> usize {
+    route_of(routes[(addr >> PAGE) as usize])
+}
 
 /// The page table of a bus: its chip type's, and from its first range on one of its own, with the marks.
 pub(super) struct Table {
@@ -63,15 +78,16 @@ pub(super) struct Table {
 
 /// The bytes of the table that a bus reads: the chip type's, or a mapping of the bus's own, which goes with it.
 ///
-/// Both are an address and a length, at the same place in either, so that an access reads them without asking which it
-/// is. The length is a value, which the access compares: safe code gets no reference of a fixed size that lives as long
-/// as its owner (specs/architecture/route.md, "Decisions").
+/// Both are an address and a length, at the same place in either, so that an access of the bus's own reads them without
+/// asking which it is. The length is a value, which [`Table::held`] compares: safe code gets no reference of a fixed
+/// size that lives as long as its owner (specs/architecture/route.md, "Decisions"). The engine's helpers compare none:
+/// they hold the reference that it returns as a pointer.
 enum Held {
     Type(&'static [u8]),
     Own(MmapMut),
 }
 
-/// The tables built, by chip type.
+/// The tables built, by chip type, and [`all_marked`]'s, by [`Held`]'s.
 static TABLES: Mutex<BTreeMap<TypeId, &'static Top>> = Mutex::new(BTreeMap::new());
 
 thread_local! {
@@ -126,20 +142,37 @@ impl Table {
     /// a window edge splits. What a bus reads whose chip lists no interceptor: one load.
     #[inline]
     pub(super) fn plain(&self, addr: u32) -> usize {
-        route_of(self.top[(addr >> PAGE) as usize]) & (ROUTES - 1)
+        route_in(self.top, addr) & (ROUTES - 1)
     }
 
-    /// The route of `addr` in the table that the bus holds, [`ROUTES`] more where the page is marked. A mapping of
-    /// another length, which nothing makes, marks every page.
+    /// The route of `addr` in the table that the bus holds, [`ROUTES`] more where the page is marked; as in [`all_marked`]
+    /// where [`Table::held`] has none.
+    // Measured: with a call for that table here in place of its entry, the compiler builds the bus's fetch and a catch-up's
+    // `Bytes` out of line, dmabench-2d-poll +6.3 % and membench-system +0.1 %.
     #[inline]
     pub(super) fn marked(&self, addr: u32) -> usize {
+        self.held()
+            .map_or(MARK.into(), |routes| route_in(routes, addr))
+    }
+
+    /// The table that the bus holds, for a reader that keeps it: [`all_marked`] where [`Table::held`] has none.
+    #[inline]
+    pub(super) fn routes(&self) -> &Routes {
+        self.held().unwrap_or_else(|| all_marked())
+    }
+
+    /// The table that the bus holds: the chip type's, or its own, whose marks a set or a release of a range changes in
+    /// place. None for a mapping of another length, which nothing makes: every page then counts as marked, so that every
+    /// access takes the general path.
+    #[inline]
+    fn held(&self) -> Option<&Routes> {
         let bytes: &[u8] = match &self.held {
             Held::Type(bytes) => bytes,
             Held::Own(map) => map,
         };
-        let page = (addr >> PAGE) as usize;
-        let top = bytes.first_chunk::<{ 2 * PAGES }>();
-        route_of(top.map_or(MARK.to_le_bytes(), |top| top.as_chunks::<2>().0[page]))
+        let table = bytes.first_chunk::<{ 2 * PAGES }>();
+        let table = table.filter(|table| table.len() == bytes.len())?;
+        table.as_chunks::<2>().0.try_into().ok()
     }
 
     /// The chip's targets; none on a chip that lists no interceptor.
@@ -190,6 +223,21 @@ impl Table {
 /// The pages that `range` touches: the first, and past the last.
 pub(super) const fn touched(range: &AddressRange) -> (u64, u64) {
     (range.start >> PAGE, range.end.div_ceil(1 << PAGE))
+}
+
+/// The table whose every page is marked, with no window: what a bus reads whose own mapping has another length than a
+/// table's ([`Table::held`]), built where one does, which is never, and kept as a chip type's is.
+// Inline though cold: in the crate's own object code it moves the units that the compiler splits it into, and a catch-up's
+// `Bytes` are no longer inlined (measured: dmabench-2d-poll +6.0 %; FAILED_APPROACHES.md, "A small function more in `sim`").
+#[cold]
+#[inline]
+fn all_marked() -> &'static Top {
+    let mut tables = TABLES.lock().unwrap_or_else(PoisonError::into_inner);
+    tables.entry(TypeId::of::<Held>()).or_insert_with(|| {
+        let top = top_of(leaked(mapped()));
+        top.fill(MARK.to_le_bytes());
+        top
+    })
 }
 
 /// The value of an entry.
@@ -647,5 +695,21 @@ mod tests {
         assert!(!ranges.add(&mut table, (usize::MAX, writes(0, 4))));
         assert!(ranges.add(&mut table, (0, writes(4, 4))));
         assert!(!ranges.stand() && !is_own(&table));
+    }
+
+    /// A mapping of another length than the table's, which nothing makes, marks every page, so that every access takes the
+    /// general path.
+    #[test]
+    fn a_mapping_of_another_length_marks_every_page() {
+        for len in [2, size_of::<super::Top>() - 2, size_of::<super::Top>() + 2] {
+            let mut table = Table::of::<Listed>();
+            table.held = Held::Own(super::MmapMut::map_anon(len).expect("the mapping"));
+            let read = [0, 0x400, 0xFFFF_FFFF].map(|addr| super::route_in(table.routes(), addr));
+            assert_eq!(
+                (routes(&table), read),
+                ([ROUTES; 5], [ROUTES; 3]),
+                "{len} bytes"
+            );
+        }
     }
 }
