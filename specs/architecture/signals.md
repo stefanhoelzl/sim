@@ -417,6 +417,8 @@ cycle, with no instant between, where it has the constants of the core's clock.
   changes run inside callbacks, a hot path.
 - The list follows the producers, checked at compile time with each `MODEL`. Why: a model's connections are one
   constant range, and a wrong base or name would deliver along no range or make a view of no target.
+- A board has one chip and external models, not two chips. Why: an external model shares the chip's agenda, where a
+  second core needs a synchronization of its own, since each can change a pin at any instruction.
 - A board is a chip by one blanket implementation, its lists merged by the compiler, not a second bus beside the
   chip's. Why: one agenda and one delivery order every change, and the chip's code and its cost stay the same as
   alone.
@@ -499,3 +501,7 @@ cycle, with no instant between, where it has the constants of the core's clock.
   (`specs/planned/dma/master-outputs.md` at `70e57ea9b`).
 - A signal is the interface between two models, not a model's state. Why: a model's discrete state is fields
   (`FAILED_APPROACHES.md`, "Timeline forms for discrete state").
+
+## Evidence
+The measurements behind `Digital`, the marks, and boards, and the variants that lost, are at commit `6fec02ba8`, in
+`specs/planned/external-connections/`: `spike-report.md` and `board-report.md`.
