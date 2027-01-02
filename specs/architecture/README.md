@@ -7,6 +7,8 @@ Read them in this order: the coding guidelines first, since the testing guidelin
 
 - [coding-guidelines.md](coding-guidelines.md): the coding guidelines: architecture, types, design quality, errors,
   `unsafe`, determinism, runtime hygiene, and the Public API checklist
+- [correctness.md](correctness.md): what "correct" means: each thing that firmware, the host, and a debugger can
+  observe, and what's exact about it
 - [testing.md](testing.md): the test concept and testing guidelines: the five test layers, their oracles, coverage,
   and mutation testing
 - [benchmarks.md](benchmarks.md): the benchmark firmware and its tests, the stop protocol of the simulators,

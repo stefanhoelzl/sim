@@ -1,8 +1,8 @@
 # Benchmarks
 
 Crates: `sim-model-bench`, `sim-model-cortex-m`
-Read first: [testing](testing.md#system-tests-the-engine-configurations-and-the-system), the benchmark list
-[benchmarks.md](../planned/benchmarks.md), [the bench board](bench-board.md)
+Read first: [testing](testing.md#system-tests-the-engine-configurations-and-the-system), [the bench
+board](bench-board.md)
 
 The benchmarks measure the simulator's speed, with two tools that each answer one question. `./x bench` answers
 what changed in sim between two commits: it counts host instructions under callgrind, the same numbers under any
@@ -577,6 +577,8 @@ their numbers states the percent and its direction beside them.
 
 ## Decisions
 The human decided each of these but the ones marked as the lead's.
+- No benchmark takes input from the host: it comes from the bench peripherals and the wires inside the machine. Why: a
+  run is then deterministic.
 - `./x bench` counts instructions under callgrind; wall time is `./x bench-reference`'s alone. Why: the same numbers
   under any load, so the gate and every machine can check them.
 - `./x bench` counts the generated code and Rust, without a cycle estimate. Why: the estimate's failed store

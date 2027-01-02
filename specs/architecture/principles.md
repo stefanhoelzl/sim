@@ -7,7 +7,7 @@ read checks it.
 
 ## Correct first
 The simulator is instruction-accurate and deterministic, and everything firmware can observe is exact against the
-time model ([targets.md](../planned/targets.md) O1 to O9). A faster mechanism changes cost, never an observation,
+time model ([correctness](correctness.md), O1 to O9). A faster mechanism changes cost, never an observation,
 and each one has an oracle: the same firmware with it off gives the same observations.
 
 ## Generic

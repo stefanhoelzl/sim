@@ -1,10 +1,12 @@
 # planned
 
-Every design not built: the milestone files, the designs a milestone builds on, and the feature design notes. A design
-is in planning until a feature builds it; the start of building is its sign-off. A target alone isn't a design: it
-stands here only with a plan to reach it, and goes once it's met. A milestone's directory holds its file (`README.md`), its
-designs, its design notes, and its spikes; a design that spans milestones is a file in this directory. Decisions live
-in the doc they govern ([process](../process/README.md#decisions)).
+Only documents with a plan to build something, based on the current code: the milestone files, the designs a milestone
+builds on, and the feature design notes. A design is in planning until a feature builds it; the start of building is
+its sign-off. A target, a wish, or a list of what's missing isn't a plan: work with no plan is in the
+[backlog](../process/README.md#backlog), and what the simulator does is in the [architecture](../architecture/README.md).
+A milestone's directory holds its file (`README.md`), its designs, its design notes, and its spikes; a design that spans
+milestones is a file in this directory. Decisions live in the doc they govern
+([process](../process/README.md#decisions)).
 
 The files of finished milestones, the spike reports, the [fact base](../facts/README.md), and
 [FAILED_APPROACHES.md](../../FAILED_APPROACHES.md) cite decisions as R1 to R84, of which the logs hold R1 to R82. R74
@@ -12,14 +14,8 @@ to R82 are in `specs/planned/handler-tier/decisions.md` at commit `983c36404`; t
 at commit `e827e9bc2` (`git show e827e9bc2:specs/decisions.md`).
 
 ## Files
-- [targets.md](targets.md): what "correct" means
-- [benchmarks.md](benchmarks.md): the benchmark list the spikes measure against
 - [interceptors.md](interceptors.md): what an MPU, a cache, a security filter, and wait states need of the models on an
   access's way, beside what the dma milestone built
-- [bench-board.md](bench-board.md): the bench board's peripherals not built and the bench firmware's images, beside
-  those of the [architecture](../architecture/bench-peripherals.md)
-- [interrupts.md](interrupts.md): the parts of the NVIC, the SCB, and SysTick that the interrupts milestone left, and
-  what it deferred
 
 The finished milestones merged into `main` before these are at commit `983c36404` (`git show
 983c36404:specs/planned/<milestone>/README.md`): handler-tier, the direct x86-64 translator; fast-tests;

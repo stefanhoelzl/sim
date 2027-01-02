@@ -3,8 +3,9 @@ Goal: the peripherals inside the Cortex-M33 are complete: the SCB, the NVIC, Sys
 Depends on: floating-point
 
 ## Topic: scb
-- `A-scb-registers`: the SCB's registers that aren't built, as registers: AIRCR with priority grouping, VTOR, CCR, SCR with SLEEPONEXIT and SEVONPEND, SHCSR, the fault status and address registers, and the ID registers; each with its cases on the board; with SHCSR, the FP programs that need an enabled BusFault or UsageFault, a lazy save's fault taken as itself and an entry that records BFRDY, MMRDY, or UFRDY 1 (from `A-scs-rest`, human 2026-12-23; specs/planned/interrupts.md)
+- `A-scb-registers`: the SCB's registers that aren't built, as registers: AIRCR with priority grouping, VTOR, CCR, SCR with SLEEPONEXIT and SEVONPEND, SHCSR, the fault status and address registers, and the ID registers; each with its cases on the board; with SHCSR, the FP programs that need an enabled BusFault or UsageFault, a lazy save's fault taken as itself and an entry that records BFRDY, MMRDY, or UFRDY 1 (from `A-scs-rest`, human 2026-12-23)
 - `A-scs-res0`: the RES0 answer of a privileged access to an unimplemented register of the System Control Space [DDI0553 rB.z §B8.2 p.267], in place of the bus fault (from `A-scs-rest`, human 2026-12-23)
+- `A-scs-narrow-stores`: board cases of narrow stores of ICSR and of an SHPR from a register with bits above the store's width, with the next record on the board: the sweep stores from a register without them, so a simulator that wrote them too would pass the replay; unit tests hold the rule (`crates/sim-arch-armv8m/tests/exceptions/registers.rs`)
 - `A-ppb-exclusives`: the M33 TRM §C.9 rule for exclusive accesses to the PPB (cortex-m-core feature 2 diff read)
 - `A-bfhfnmign-resume`: an ignored precise BusFault with CCR.BFHFNMIGN resumes after the instruction, and DDI0553 §E2.1.294 still performs the base write-back and the later beats of LDM/POP/STM, which legacy skipped: the core resumes such a bus fault mid-instruction (human 2026-10-30); needs CCR of `A-scb-registers`
 

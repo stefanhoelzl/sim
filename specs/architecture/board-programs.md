@@ -127,7 +127,7 @@ ms.
   the value of `SYST_CVR` at a read, a line that rises while the core sleeps, a new reload while the count runs,
   and a count that stops and goes on.
 - The sweep stores from a register without bits beyond the store's width, so a narrow store that wrote them too
-  would pass the replay; unit tests hold that rule ([planned](../planned/interrupts.md)).
+  would pass the replay; unit tests hold that rule.
 - The probe's lock doesn't keep two worktrees of one workspace apart: a second record fails to open the probe.
 
 ## Decisions
