@@ -127,8 +127,9 @@ A producer makes one of five signals, on the ticks of a `Clock`:
   no commit.
 - **The size.** A wave is a value of `W` words, and the delivery one generic function (`waves`), of which the compiler
   picks the size for the chip: one word for a list of at most 64 connections, two for at most 128, else a bit for each
-  of `MAX_CONNECTIONS`. The commit takes bits out of the wave, and the reactions fill the next, so no wave needs
-  clearing. The delivery is out of every leaf's line, so that no leaf's frame holds a wave.
+  of `MAX_CONNECTIONS`. The delivery has two waves, which change places: the commit and the reactions take the bits out
+  of the one, and the reactions fill the other, with no clearing and no copy. The delivery is out of every leaf's
+  line, so that no leaf's frame holds a wave.
 - **The list's order changes no result**, loops included: every input of a wave takes its value before any of the wave's
   reactions runs, and only the next wave reads the lines a reaction sets. The list decides only the order of one
   wave's reactions, which no result sees while `reactions-are-local` holds. A consumer that a change reaches along two
@@ -443,6 +444,9 @@ cycle, with no instant between, where it has the constants of the core's clock.
   length from a generic chip's constant, most chips' lists fit one word, and one form is one thing to test. A chip's list
   with its board's fits two: with the bench machine's 88 connections in 16 words, `dmabench`'s windows rise by up to
   43 %.
+- A delivery copies no wave. Why: it writes a wave's words one by one, and a copy loads two at once, for which the host
+  waits until both stores are in its cache; with a copy per wave, the windows of `dmabench` whose peripherals signal
+  each other take up to 19 % more cycles at the same instructions.
 - Two changes of one consumer in one wave reach it in the list's order, under `reactions-are-local`, not as one
   reaction per consumer and wave. Why: as in hardware, the two changes are simultaneous, and their order is the
   model's own matter.

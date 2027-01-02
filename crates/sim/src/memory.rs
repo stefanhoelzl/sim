@@ -2276,7 +2276,7 @@ fn deliver<C: Chip, P: Placed<C>, const W: usize>(
 ) -> Delivered {
     let mut wave = [0; W];
     gather::<C>(state, P::SET, &mut wave);
-    waves::<C, W>((state, region, agenda), wave, at)
+    waves::<C, W>((state, region, agenda), &mut wave, at)
 }
 
 /// [`deliver`] along every connection, whatever its marks, which go: the first wave of [`Bus::new`] and [`Bus::drive`].
@@ -2295,7 +2295,7 @@ fn deliver_every<C: Chip, const W: usize>(
     let every = (0, C::CONNECTIONS.len() as u16);
     let mut wave = [0; W];
     mark(&mut wave, every);
-    waves::<C, W>((state, region, agenda), wave, at)
+    waves::<C, W>((state, region, agenda), &mut wave, at)
 }
 
 /// The delivery at `at` along the connections of the lines that an operation set of the outputs of the model at the
@@ -2322,26 +2322,36 @@ fn delivered<C: Chip, P: Placed<C>>(
 /// What a delivery reaches of the bus: the chip's state, the region, the layout's bytes, and the agenda.
 type Reach<'a, S> = (&'a mut S, &'a mut [u8], &'a mut Agenda);
 
-/// The waves at `at` from the first, `wave`, each of `W` words.
+/// Whether `wave` has no connection, asked by the word, as each is written ([`waves`]).
+#[inline]
+fn is_empty(wave: &[u64]) -> bool {
+    wave.iter().all(|&word| word == 0)
+}
+
+/// The waves at `at` from the first, `wave`, each of `W` words, in `wave` and a second one by turns: none is copied. A
+/// wave's words are written one by one, and a copy loads two at once, for which the host waits until both stores are in
+/// its cache (specs/architecture/signals.md, "Decisions").
 #[inline]
 fn waves<C: Chip, const W: usize>(
     (state, region, agenda): Reach<'_, C::State>,
-    mut wave: [u64; W],
+    wave: &mut [u64; W],
     at: Instant,
 ) -> Delivered {
     let mut delivered = Delivered::NONE;
+    let mut other = [0; W];
+    let (mut wave, mut next) = (wave, &mut other);
     // Most reactions set no line: the empty wave after theirs commits nothing.
     // #[gamma::skip(cond.always_true, reason = "a shortcut: an empty wave changes no input, which ends the loop too")]
-    while wave != [0; W] {
-        delivered.core |= commit_wave::<C, W>(state, &mut wave, at);
-        if wave == [0; W] {
+    while !is_empty(wave) {
+        delivered.core |= commit_wave::<C, W>(state, wave, at);
+        if is_empty(wave) {
             break;
         }
         delivered.changed = true;
         let reach = (&mut *state, &mut *region, &mut *agenda);
-        let (stored, next) = react_wave::<C, W>(reach, &wave, at);
+        let stored = react_wave::<C, W>(reach, (wave, next), at);
         delivered.stored = delivered.stored.join(stored);
-        wave = next;
+        (wave, next) = (next, wave);
     }
     delivered
 }
@@ -2370,30 +2380,26 @@ fn commit_wave<C: Chip, const W: usize>(
     core
 }
 
-/// The reactions at `at` of the connections of `wave`, in the list's order ([`stepped`]): the hull of their stores, and
-/// the next wave, the connections of the lines that they set.
+/// The reactions at `at` of the connections of `wave`, which leave it, in the list's order ([`stepped`]): the hull of
+/// their stores; the connections of the lines that they set go into `next`.
 // #[gamma::skip(parameter.default_shadow, reason = "a reaction's instant reaches only its debug check")]
 #[inline]
 fn react_wave<C: Chip, const W: usize>(
     (state, region, agenda): Reach<'_, C::State>,
-    wave: &[u64; W],
+    (wave, next): (&mut [u64; W], &mut [u64; W]),
     at: Instant,
-) -> (Hull, [u64; W]) {
-    let (mut stored, mut next) = (Hull::EMPTY, [0; W]);
-    for (word, &set) in wave.iter().enumerate() {
-        let mut bits = set;
+) -> Hull {
+    let mut stored = Hull::EMPTY;
+    for (word, set) in wave.iter_mut().enumerate() {
+        let mut bits = core::mem::take(set);
         while bits != 0 {
             let k = 64 * word + bits.trailing_zeros() as usize;
             bits &= bits - 1;
             let step = C::CONNECTIONS[k].step;
-            stored = stored.join(step(
-                (&mut *state, &mut *region, &mut *agenda),
-                &mut next,
-                at,
-            ));
+            stored = stored.join(step((&mut *state, &mut *region, &mut *agenda), next, at));
         }
     }
-    (stored, next)
+    stored
 }
 
 /// What a wake-up's step, or the wake-ups inside an access, did: the hull of the addresses that they and their
@@ -2720,7 +2726,7 @@ fn wake_instant<C: Chip, const W: usize>(
         stored = stored.join(wake(reach, at, &mut wave));
         due = model_at::<C>(agenda, at);
     }
-    let delivered = waves::<C, W>((state, region, agenda), wave, at);
+    let delivered = waves::<C, W>((state, region, agenda), &mut wave, at);
     Woke {
         stored: stored.join(delivered.stored),
         core: delivered.core,
