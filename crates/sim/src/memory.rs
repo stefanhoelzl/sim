@@ -2333,10 +2333,12 @@ fn waves<C: Chip, const W: usize>(
     at: Instant,
 ) -> Delivered {
     let mut delivered = Delivered::NONE;
-    loop {
+    // Most reactions set no line: the empty wave after theirs commits nothing.
+    // #[gamma::skip(cond.always_true, reason = "a shortcut: an empty wave changes no input, which ends the loop too")]
+    while wave != [0; W] {
         delivered.core |= commit_wave::<C, W>(state, &mut wave, at);
         if wave == [0; W] {
-            return delivered;
+            break;
         }
         delivered.changed = true;
         let reach = (&mut *state, &mut *region, &mut *agenda);
@@ -2344,6 +2346,7 @@ fn waves<C: Chip, const W: usize>(
         delivered.stored = delivered.stored.join(stored);
         wave = next;
     }
+    delivered
 }
 
 /// The commit of each connection of `wave` at `at`, in the list's order: the connections whose inputs didn't change
