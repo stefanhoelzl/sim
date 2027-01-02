@@ -2101,7 +2101,11 @@ fn marked<S>(state: &mut S, set: Set<S>) -> bool {
 
 /// Moves the marks of the lines that an operation set, of the outputs `set` of a model of `C`, into `wave`:
 /// the connections of those lines.
-#[inline]
+#[expect(
+    clippy::inline_always,
+    reason = "measured: in its own line it reads its model's words of marks, constants of most callers, from memory"
+)]
+#[inline(always)]
 fn gather<C: Chip>(state: &mut C::State, set: Set<C::State>, wave: &mut [u64]) {
     let Some((words, marks)) = set else {
         return;
