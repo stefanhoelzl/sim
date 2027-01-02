@@ -997,7 +997,6 @@ impl<C: Chip, K: Consumer<C>> End<C> for Direct<K> {
         if let Some(levels) = K::Value::levels(&change) {
             (K::REACTION)(state, view, levels);
         } else {
-            let change = *last;
             (K::REACTION)(state, view, change);
         }
     }
@@ -2102,6 +2101,13 @@ const fn set_of<C: Chip>(place: usize) -> Set<C::State> {
     Some((words, C::CONNECTIONS[from as usize].marks))
 }
 
+/// A place of a model in the wiring, a type so that what is generic over it reads the model's words of marks and their
+/// lines as constants.
+trait Placed<C: Chip> {
+    /// The outputs of the model there.
+    const SET: Set<C::State>;
+}
+
 /// Whether an operation set a line that has a connection, of the outputs `set`.
 #[inline]
 // #[gamma::skip(fn_value.bool_true, reason = "a shortcut: a wave of no connection delivers nothing")]
@@ -2234,13 +2240,12 @@ impl Hull {
     }
 }
 
-/// A delivery at an instant along the connections of the lines that an operation set of the outputs of a model
-/// ([`set_of`]): [`deliver`] for the words of the chip's waves.
-type Delivery<C> =
-    for<'a> fn(Reach<'a, <C as Chip>::State>, Set<<C as Chip>::State>, Instant) -> Delivered;
+/// A delivery at an instant along the connections of the lines that an operation set of a model's outputs: [`deliver`]
+/// for the words of the chip's waves.
+type Delivery<C> = for<'a> fn(Reach<'a, <C as Chip>::State>, Instant) -> Delivered;
 
 /// A delivery at an instant along every connection: [`deliver_every`] for the words of the chip's waves.
-type DeliverEvery<C> = for<'a> fn(Reach<'a, <C as Chip>::State>, Instant) -> Delivered;
+type DeliverEvery<C> = Delivery<C>;
 
 /// The wake-ups of an instant's models, from the first due there: [`wake_instant`] for the words of the chip's waves.
 type WakeInstant<C> = for<'a> fn(Reach<'a, <C as Chip>::State>, (usize, Instant)) -> Woke;
@@ -2248,35 +2253,32 @@ type WakeInstant<C> = for<'a> fn(Reach<'a, <C as Chip>::State>, (usize, Instant)
 /// The function `$of` of `C` for the words of its waves, picked by the compiler: one for at most 64 connections, two for
 /// at most 128, such as a chip's and its board's, else [`WORDS`].
 macro_rules! by_words {
-    ($of:ident) => {
+    ($of:ident $(, $place:ident)?) => {
         match C::CONNECTIONS.len() {
-            0..=64 => $of::<C, 1>,
-            65..=128 => $of::<C, 2>,
-            _ => $of::<C, WORDS>,
+            0..=64 => $of::<C, $($place,)? 1>,
+            65..=128 => $of::<C, $($place,)? 2>,
+            _ => $of::<C, $($place,)? WORDS>,
         }
     };
 }
 
 impl<C: Chip> All<C> {
-    /// The delivery of `C`.
-    const DELIVER: Delivery<C> = by_words!(deliver);
     /// The delivery of `C` along every connection.
     const DELIVER_EVERY: DeliverEvery<C> = by_words!(deliver_every);
     /// The wake-ups of an instant's models of `C`.
     const WAKE_INSTANT: WakeInstant<C> = by_words!(wake_instant);
 }
 
-/// Delivers at `at` along the connections of the marked lines of the outputs `set` of a model, the first wave, and the
+/// Delivers at `at` along the connections of the marked lines of the model at the place `P`, the first wave, and the
 /// waves after it, each of `W` words, over the chip's `state`, `region`, the layout's bytes, and `agenda`, whose slots
 /// the reactions' views hold: what it did. Out of every leaf's line, so that a leaf's frame holds no wave.
 #[inline(never)]
-fn deliver<C: Chip, const W: usize>(
+fn deliver<C: Chip, P: Placed<C>, const W: usize>(
     (state, region, agenda): Reach<'_, C::State>,
-    set: Set<C::State>,
     at: Instant,
 ) -> Delivered {
     let mut wave = [0; W];
-    gather::<C>(state, set, &mut wave);
+    gather::<C>(state, P::SET, &mut wave);
     waves::<C, W>((state, region, agenda), wave, at)
 }
 
@@ -2299,22 +2301,21 @@ fn deliver_every<C: Chip, const W: usize>(
     waves::<C, W>((state, region, agenda), wave, at)
 }
 
-/// The delivery at `at` along the connections of the lines that an operation set of the outputs `set` of a model, a
-/// constant of its caller;
-/// none where it set none, since only a set line can change an input; the bus's `now` the instant where an input
+/// The delivery at `at` along the connections of the lines that an operation set of the outputs of the model at the
+/// place `P`; none where it set none, since only a set line can change an input; the bus's `now` the instant where an input
 /// changed.
 #[inline]
-fn delivered<C: Chip>(
+fn delivered<C: Chip, P: Placed<C>>(
     (state, region, agenda): Reach<'_, C::State>,
-    set: Set<C::State>,
     at: Instant,
     now: &mut Instant,
 ) -> Delivered {
     // #[gamma::skip(cond.always_false, reason = "a shortcut: a wave of no connection delivers nothing")]
-    if !marked(state, set) {
+    if !marked(state, P::SET) {
         return Delivered::NONE;
     }
-    let delivered = (All::<C>::DELIVER)((state, region, agenda), set, at);
+    let deliver: Delivery<C> = const { by_words!(deliver, P) };
+    let delivered = deliver((state, region, agenda), at);
     if delivered.changed {
         *now = (*now).max(at);
     }
@@ -2616,6 +2617,10 @@ fn model_at<C: Chip>(agenda: &Agenda, at: Instant) -> Option<usize> {
 /// compile.
 struct Slot<C, const S: usize>(PhantomData<C>);
 
+impl<C: Chip, const S: usize> Placed<C> for Slot<C, S> {
+    const SET: Set<C::State> = set_of::<C>(Self::PLACE);
+}
+
 impl<C: Chip, const S: usize> Slot<C, S> {
     /// The place of its model or its master in the wiring: the index of its first target, or past every target for a model
     /// with a name.
@@ -2698,7 +2703,7 @@ fn wake_model<C: Chip, const W: usize, const S: usize>(
         !due(slots.get(S), at),
         "a wake-up sets its own slot after its instant, or empties it"
     );
-    gather::<C>(state, const { set_of::<C>(Slot::<C, S>::PLACE) }, wave);
+    gather::<C>(state, Slot::<C, S>::SET, wave);
     own
 }
 
@@ -2725,6 +2730,10 @@ fn wake_instant<C: Chip, const W: usize>(
 /// The target `I` of the chip `C`'s description, a constant of its arm in the page table: an index past the description
 /// doesn't compile.
 struct Leaf<C, const I: usize>(PhantomData<C>);
+
+impl<C: Chip, const I: usize> Placed<C> for Leaf<C, I> {
+    const SET: Set<C::State> = set_of::<C>(Self::PLACE);
+}
 
 impl<C: Chip, const I: usize> Leaf<C, I> {
     /// The target.
@@ -3287,7 +3296,7 @@ fn own_first<C: Chip, const I: usize>(parts: &mut Parts<'_, C::State>, access: A
 /// an output, a slot before the end, or a range of an interceptor.
 #[inline]
 fn is_left<C: Chip, const I: usize>(state: &mut C::State, agenda: &Agenda) -> bool {
-    marked(state, const { set_of::<C>(Leaf::<C, I>::PLACE) }) | agenda.moved
+    marked(state, Leaf::<C, I>::SET) | agenda.moved
 }
 
 /// The quick write of a plain leaf `I`, as [`read_quick`].
@@ -3492,7 +3501,7 @@ fn ending_wired<C: Chip, const I: usize>(
     access: Access<'_>,
 ) -> Read {
     // #[gamma::skip(cond.always_true, reason = "the general end taken where the quick one would do: with no output set it delivers nothing")]
-    if marked(parts.state, const { set_of::<C>(Leaf::<C, I>::PLACE) }) {
+    if marked(parts.state, Leaf::<C, I>::SET) {
         return delivering::<C, I>(parts, done, own, access);
     }
     *parts.changed = Hull::of(Leaf::<C, I>::TARGET.base, own.clone()).range();
@@ -3680,8 +3689,7 @@ fn finished<C: Chip, const I: usize, T>(
     let (base, id) = (Leaf::<C, I>::TARGET.base, Leaf::<C, I>::ID);
     after_callback::<C, I>(agenda, access);
     let at = access.instant().into();
-    let set = const { set_of::<C>(Leaf::<C, I>::PLACE) };
-    let delivered = delivered::<C>((state, region, agenda), set, at, now);
+    let delivered = delivered::<C, Leaf<C, I>>((state, region, agenda), at, now);
     let stored = woke.stored.join(delivered.stored);
     *changed = Hull::of(base, own.clone()).join(stored).range();
     let core = woke.core | delivered.core;
