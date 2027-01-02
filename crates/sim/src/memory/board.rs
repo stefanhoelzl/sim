@@ -1,9 +1,9 @@
 //! Boards (specs/architecture/signals.md, "Boards"): one chip, external models, and nets on one bus.
 //!
 //! Every [`Board`] is a [`Chip`]: its targets, masters, counts, and interceptors are the chip's, its models the chip's,
-//! then the board's, and its connections both lists sorted by producer. The compiler makes each function over the board's state from the chip's
-//! entry: a function generic over the board and the entry's place in its list, which reaches the chip's state and calls
-//! the entry, a constant, so that the call folds away.
+//! then the board's, and its connections both lists sorted by producer. The compiler makes each function over the
+//! board's state from the chip's entry: a function generic over the board and the entry's place in its list, which
+//! reaches the chip's state and calls the entry, a constant, so that the call folds away.
 //!
 //! ```text
 //!  the chip's lists ──► an entry over the board's state each ([`Lifted`]) ──┐

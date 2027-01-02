@@ -503,10 +503,6 @@ cycle, with no instant between, where it has the constants of the core's clock.
   implementation's clock bugs were time arithmetic spread over its models.
 - No model reads the state of another: models act on each other through the bus and through connections alone. Why:
   there is then one way to write a peripheral, and a DMA's request comes over a line, as on a chip.
-- The test whether an operation set an output is a compare and a jump for each connection of its target, the set bits
-  gathered out of line. Why: most calls of a master set none, and a DMA has a dozen outputs. An output that marks itself
-  in a word of its model would cost less, and its author would have to keep that word
-  (`specs/planned/dma/master-outputs.md` at `70e57ea9b`).
 - A signal is the interface between two models, not a model's state. Why: a model's discrete state is fields
   (`FAILED_APPROACHES.md`, "Timeline forms for discrete state").
 
