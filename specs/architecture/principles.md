@@ -51,7 +51,7 @@ The human's, each with the reason the human gave, where there is one.
 - Optimizations work on single instructions and accesses; one across instructions comes only for a pattern proven common
   and recurring, matched by meaning, exact on a miss, with its own oracle; the design names where such a pass sits, and
   nobody builds one before the human picks a candidate. Why: loop and poll detection is a heuristic.
-- A target that rests on a guess gets a spike before the human agrees its design; speed has absolute targets per
-  pattern, and the speed check reports a rise over 2 %. Why: no churn chasing numbers: the design shows by measurement
-  that it meets them.
+- A target that rests on a guess gets a spike before the human agrees its design; a speed target stands only with a
+  plan to reach it, and the speed check reports a rise over 2 %. Why: no churn chasing numbers: the design shows by
+  measurement that it meets them.
 - The design allows for several guest cores and for compiling ahead on workers; no feature builds them yet.
