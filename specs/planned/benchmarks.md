@@ -2,7 +2,23 @@
 
 Status: planning. Built on `facts/firmware.md` (the pattern catalog A-K, the 100 ms
 corpus runs), `facts/chip.md`, `4aadb1006:legacy/tools/bench/README.md`, and `corpus/README.md`. The spikes measure
-against this list, so it comes before the design axes.
+against this list, so it comes before the design axes. The benchmarks that exist are described in
+[benchmarks](../architecture/benchmarks.md); they took another form than the images below, one ELF per kernel and a mix.
+
+## What is built
+| Of this list | Built as | Left |
+|---|---|---|
+| `reads` | `membench-registers`: `poll-short` and `poll-long` (A), `timebase` (B), `items` (D) | K, the memory-mapped window |
+| `writes` | `membench-registers`: `writes` (E), `config` (E') | - |
+| `interrupts` | `irqbench`: `SVC`, PendSV, and SysTick; the status re-read of C, polled, in `membench-registers-status` | T, C, T3, G, I, and J on the bench peripherals' lines ([interrupts.md](interrupts.md#deferred)) |
+| `dma` | `dmabench`, ten kernels and their mix | L, frames in a peripheral's RAM window |
+| `memory` | `membench-system`, `-arrays`, and `-code`, with no wait states and no cache | wait states, the cache, and the external window |
+| `config` | - | all of it: the MPU and the clock switch beside a FIFO |
+| system workloads | - | all four; `./x corpus` builds the Zephyr, Cube, and Embassy firmware |
+| start-up | - | both |
+| compute | CoreMark and the 19 kernels of Embench | - |
+
+Beyond this list: `sigbench`, signals between models, and `fpbench`, floating point.
 
 ## 1. What a workload measures
 - **Execution-thread instructions** per unit of guest work (per access, per interrupt, per guest millisecond),
@@ -10,12 +26,12 @@ against this list, so it comes before the design axes.
 - **Waits** of the execution thread, as their own figures: how often it waits for a worker, and how many guest
   cycles it runs in a slower tier because compiled code isn't ready yet, counted as events in guest time, which
   lockstep makes deterministic. Wall-clock waits come from `./x bench-reference` on request, not from the gate.
-- **Cache misses**: cachegrind's L1 and last-level miss counts per workload and phase, with address
+- **Cache misses** (not built): cachegrind's L1 and last-level miss counts per workload and phase, with address
   randomization off, reported beside the instruction counts. After a few slices their variation is reviewed; then
   the large workloads (start-up, system images) get a baseline check with a tolerance above it.
-- **Phases:** a workload runs several patterns one after another. The firmware marks each phase boundary with a
-  write to a bench marker register; the runner reports each phase's count separately, after a warm-up inside the
-  phase. One image and one run give many measured rows.
+- **Phases** (not built; a built benchmark is one window between two `BKPT`s): a workload runs several patterns one
+  after another. The firmware marks each phase boundary with a write to a bench marker register; the runner reports
+  each phase's count separately, after a warm-up inside the phase. One image and one run give many measured rows.
 - **A self-check per phase:** each phase checks its own result (a CRC, a count, a pin trace), so a fast number on a
   broken run can't pass.
 - **Deterministic input:** no host stimulus. Input comes from inside the machine: a bench peripheral that produces
@@ -24,6 +40,8 @@ against this list, so it comes before the design axes.
   layer.
 
 ## 2. Bench peripherals
+[bench-board.md](bench-board.md) says which of these exist and holds the design of the others.
+
 The pattern workloads run on **bench peripherals**: small models with exactly the register behavior a pattern needs,
 on a bench board.
 - Written against the same model API as every real peripheral, with no special path in the framework: they measure
@@ -37,7 +55,8 @@ on a bench board.
 | `BenchFlag` | a status bit that sets at a programmed delay after a write, a W1C clear, an interrupt line from flag AND enable | A, C, J |
 | `BenchCounter` | a free-running counter on a clock, with a wrap flag that clears on read | B |
 | `BenchFifo` | an RX FIFO filled at a fixed rate by its own source, a pop on read, an interrupt level while not empty; a TX data register with an action | D, J |
-| `BenchPort` | a set/reset register that acts on output pins, plain storage registers, the phase marker | E |
+| `BenchPort` | a set/reset register that acts on output pins, plain storage registers | E |
+| `BenchMarker` | the phase marker, a phase's self-check, and the end of a run | all |
 | `BenchDma` | a channel with source, destination, and count registers; request lines; a linked-list mode that loads descriptors from RAM and writes a status word back | F, H |
 | `BenchRam` | a RAM window inside the peripheral that its own engine reads and writes at events | L |
 | `BenchExtMem` | a memory-mapped window with a read latency per access and a stall while busy, behind the cache | K, M |
@@ -89,13 +108,14 @@ A spike runs three sets, which its case list names:
 The full set runs at each milestone and before the human agrees to the concept.
 
 ## 7. Which workloads run when
-- **Per feature:** the workloads the change can affect, against the previous feature's numbers, failing on a regression
-  over 2 % ([principles](../architecture/principles.md#decisions)).
+- **Per feature:** the workloads the change can affect, against the previous feature's numbers; the speed
+  check reports each rise over 2 % and doesn't fail on it ([the gate's speed
+  check](../architecture/benchmarks.md#the-gates-speed-check)).
 - **Per milestone:** all of them, against the targets of targets.md.
 
 ## 8. Decisions so far
 - B-Q1 (human): no host stimulus; input from bench peripherals and loopback wires inside the machine.
-- B-Q2 (human): wall-clock waits in `./x bench` on request, not in the gate.
+- B-Q2 (human): wall-clock waits in `./x bench-reference` on request, not in the gate.
 - B-Q3 (human): patterns of peripherals not modeled yet get bench peripherals now, so the concept is measured on
   them before it is agreed.
 - B-Q4 (human): patterns combined into six images with measured phases.

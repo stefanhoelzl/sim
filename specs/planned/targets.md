@@ -48,8 +48,8 @@ code; the per-access figures include the guest loop around the access.
 | D data register with a side effect | about 600 | at most 350 (was 150, restated to the mechanism's measured floor) | measured floor: a helper call returning a constant, 92 (trampoline 42, adapter 22, call 19); the model's own work on top is a guess |
 | E write that acts (BSRR, CCR) | about 940 | at most 175, plus about 85 per changed connected pin (was 150, restated to the measured floor); through a net with two readers, 1 200 for one changed pin and 9 900 for 16 (the human's, 2027-01-01, `specs/planned/external-connections/README.md` at `6fec02ba8`) | as D; measured today: the register write itself 160, the rest output evaluation and bookkeeping |
 | E' write that only stores | about 220 | at most 10 | as A, a store |
-| H DMA memory to memory | 7 677 per 4 KB | near `memcpy` | guess |
-| H DMA beat to a peripheral | about 1 075 per write | at most 250 | guess: a D or E access per beat plus arbitration |
+| H DMA memory to memory | 7 677 per 4 KB | near `memcpy`; about 9 400 per 4 KB, the core's own work included, is near enough (the human's, 2027-01-02) | measured: `dmabench-copy` |
+| H DMA beat to a peripheral | about 1 075 per write | at most 2 000, 2 800, or 3 900 by kernel, the core's own work included (was 250, a guess; restated to the dma milestone's limits) | measured: a prototype's units (`specs/planned/dma/README.md` at `70e57ea9b`, "Feature 5's prototype") |
 | timer interrupt, whole (S3) | 33.7 k | at most 7 k with Rust exception entry and return; 5 k with in-run stops | guess: today 6.4 k NVIC and exception, 9.2 k MMIO, 2.2 k dispatch, 11.4 k unattributed |
 | block exit back to the machine | about 2 k | avoided on the common paths | guess |
 | WFI until the next event | | a constant per wake | follows from event-driven time |
@@ -59,16 +59,21 @@ code; the per-access figures include the guest loop around the access.
 Per-access numbers are the access alone (9 for a served read); the core spike's A 38, B 44, and C 18.5 are per loop
 iteration with the guest's own loop around the access (RAM loop 36), so they meet the per-access targets.
 
-### Where each target stands (after the framework-core spike, spikes/core.md)
+### Where each target stands
+A figure marked "spike" is of a throwaway form, before the mechanism was built
+(`specs/planned/memory-access/spikes/core.md` at `53b89502d` has the framework-core spike's). A figure marked "built"
+is of the simulator, from the doc it links.
+
 | Pattern | Status | What settles it |
 |---|---|---|
 | A const, A ptr (behind the S-6 guard) | met by measurement on the proposed mechanism: 9 (mmio spike) | - |
 | B time base | met: 19 linear, 9 constant (mmio spike) | - |
 | C hit | met: 9 (mmio spike) | the first read after a change: framework-core spike |
+| E through a net with two readers | built, met: 1 172 for one changed pin, 9 582 for 16 ([pads](../architecture/pads.md#performance)) | - |
 | D, E, E' | measured (core spike): D 341 (restated target 350); E 161 unconnected, 175 with one pin, 333 with 16 (restated 175 + about 85 per changed pin); E' about 5 over a RAM store; hub 584 with interest on (fail 600) | - |
-| timer interrupt | measured (core spike): T 4.5 k, C 5.4 k, T3 4.1 k, G 4.6 k, J 4.4 k, 3 run ends each, under the 7 k fail number | the irq spike's in-run stops would remove two of three run ends |
-| H periph | 5.9 k per beat (core spike, 2.3 k of it the guest's poll), 0.03 run ends per beat | the DMA feature, against 250 |
-| H mem | 37.5 k per 1 024-word block with the bulk path (core spike follow-up; memcpy about 6 k); the earlier 117 k compile was S-6 learning flushing the cache | the DMA feature (the S-6 rule: invalidate only the learning site's unit) |
+| timer interrupt | met. Built: a SysTick tick with `WFI` between 1 782, one that preempts a handler 5 389 ([interrupts](../architecture/interrupts.md#performance)). The bench patterns aren't built ([interrupts.md](interrupts.md#deferred)); spike: T 4.5 k, C 5.4 k, T3 4.1 k, G 4.6 k, J 4.4 k, 3 run ends each | the patterns T, C, T3, G, and J on the built simulator |
+| H periph | restated to the limits of the dma milestone: a unit that a request line paces at most 2 000 in `dmabench-periph`, 2 800 in `message-irq`, and 3 900 in `message-poll`, the core's own work included. Built, met: about 1 700, 2 500, and 3 700 ([masters](../architecture/masters.md#performance)) | - |
+| H mem | met (the human's, 2027-01-02). Built: about 9.4 k per 1 024 words, the window of `dmabench-copy` in `bench/numbers.toml` over its units, the core's own work included; `memcpy` takes about 6 k (core spike) | - |
 | block exit, WFI | follow from the agenda; 3 run ends per interrupt measured | - |
 | compute without wait states | met (backend, pinned, flags spikes) | - |
 | compute with wait states and the cache | unmeasured; the lesson gives 3 to 5 Ir per block for a cache check | the FLASH and ICACHE features, each before its plan |
@@ -96,7 +101,8 @@ How the targets are derived:
   costing nothing where the latency is 0.
 - T2 (human): no poll-loop skipping; the framework itself is made fast, at the level of single instructions and
   accesses. Refined by the human ([principles](../architecture/principles.md#decisions)): optimizations across
-  instructions on proven, recurring patterns are designed for, not built (execution.md section 9).
+  instructions on proven, recurring patterns are designed for, not built (`specs/planned/rebuild/execution.md` at
+  `a1f645e68`, section 9).
 - T3: each target marked "guess" gets a spike in the concept phase, before the human agrees to the concept.
 
 ## 5. What the facts already suggest for step 4 (hypotheses, not decisions)
