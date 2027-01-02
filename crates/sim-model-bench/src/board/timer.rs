@@ -526,7 +526,8 @@ impl MemoryView for Timer {
     /// A word's read at its instant; 0 while the clock block's `ENR` bit is clear.
     fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
         let reg = register(&access)?;
-        if self.gate.signal().level_from(access.instant().into()) == Level::Low {
+        // The gate's line carries levels alone, so the test needs no instant, which costs a read 14 host instructions.
+        if *self.gate.signal() == Digital::LOW {
             return Ok(0);
         }
         Ok(Self::read(self, reg, access.instant()))
@@ -541,9 +542,9 @@ impl MemoryView for Timer {
         value: u32,
     ) -> Result<(), BusFault> {
         let reg = register(&access)?;
-        let at = access.instant().into();
-        if self.gate.signal().level_from(at) == Level::High {
-            Self::write(self, view, reg, value, BenchCycle::of(at));
+        if *self.gate.signal() != Digital::LOW {
+            let t = BenchCycle::of(access.instant().into());
+            Self::write(self, view, reg, value, t);
         }
         Ok(())
     }
