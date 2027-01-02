@@ -508,6 +508,7 @@ impl Bytes<'_> {
     ///     Ok(line.iter().map(|&byte| u32::from(byte)).sum())
     /// }
     /// ```
+    #[inline]
     pub fn load_slice(&self, addr: u32, into: &mut [u8]) -> Result<(), BusFault> {
         let at = self.read_at(addr, into.len() as u64)?;
         into.copy_from_slice(&self.region[at]);
@@ -527,6 +528,7 @@ impl Bytes<'_> {
     ///     bytes.store_slice(0x300, &[0xA5; 16])
     /// }
     /// ```
+    #[inline]
     pub fn store_slice(&mut self, addr: u32, from: &[u8]) -> Result<(), BusFault> {
         let at = self.write_at(addr, from.len() as u64)?;
         self.region[at].copy_from_slice(from);
