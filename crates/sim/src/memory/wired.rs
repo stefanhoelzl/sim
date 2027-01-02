@@ -504,6 +504,20 @@ fn the_wiring_s_marks_hold_each_line_s_connections() {
     );
 }
 
+/// The marks of a target with a connection from each line up to its last, in another order in the list than the lines':
+/// the heads are by line, as where a line between has none, and a line's two connections are chained in the list's order.
+#[test]
+fn the_marks_of_lines_without_a_gap_hold_each_line_s_connections() {
+    let lamp = Connection::<RigChip>::of::<FromLever, 0, ToLamp>();
+    let list = [2, 0, 1, 0].map(|line| Connection { line, ..lamp });
+    let mut wiring = Wiring::EMPTY;
+    wiring.from[0] = (0, 4);
+    let (wiring, places) = wiring.with_marks(&list, 0, (0, 0));
+    assert_eq!((places, wiring.words[0].lines), ((1, 3), 0b111));
+    assert_eq!(wiring.heads[..3], [1, 2, 0]);
+    assert_eq!(wiring.next[..2], [NO_CONNECTION, 3]);
+}
+
 /// On a chip with connections, each access starts the record empty: after a recorded change, an access that faults
 /// before any delivery, past the lever's window, leaves it empty, so that the core finds no stores there.
 #[test]
