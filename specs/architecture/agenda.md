@@ -18,7 +18,7 @@ connection into the core compiles every check of its targets' accesses out.
    ▼
  ┌► TrackedBus::wake(now, t): each model due at or before now wakes, at its instant ──► waves at it,
  │    │                       and after an instant's models its masters, with their transfers
- │    │ the run's end: the earlier of the head after it and t
+ │    │ the run's end: the earliest of the head after it, the first edge that a line has ahead, and t
  │    ▼
  │  stopped, or now at or past t? ──yes──► return
  │    │ no
@@ -85,12 +85,14 @@ stands still. Otherwise it loops:
    tests each against the translated code (`Code::stored`). Where one lies in it, the bus's code takes a fresh key; the
    translations stay otherwise, also between two transfers on both sides of them, where `TrackedBus::bus_mut` forgets
    them. Then it sets the run's end to the earlier of the head and `t`, or to one instruction on while the cache holds
-   code of a lazy transfer's output ([code in an output](interceptors.md#code-in-an-output)).
+   code of a lazy transfer's output ([code in an output](interceptors.md#code-in-an-output)). The hand-over of the
+   lines follows, and the first edge that a line has ahead bounds the end too
+   ([interrupt lines](interrupts.md#interrupt-lines)).
 2. Where the core stopped in the last run, the loop returns `t`; at or past `t`, it returns the core's now. Before
    either return it catches the interceptors up ([the catch-ups](interceptors.md#the-catch-ups)).
 3. The core reads its clock input; another clock starts a segment ([signals](signals.md#the-cores-clock)).
-4. Where a wake-up is due before `t`, the loop asks whether the core sleeps (`Core::asleep`), and the wake-ups beside a
-   sleeping one run without a run each ([a sleeping core](#a-sleeping-core)), which moves the end.
+4. Where a wake-up or a line's edge is due before `t`, the loop asks whether the core sleeps (`Core::asleep`), and the
+   wake-ups beside a sleeping one run without a run each ([a sleeping core](#a-sleeping-core)), which moves the end.
 5. `Translator::run` gets a budget to the core clock's first edge at or after the end: instructions that start
    before the head run, the first that starts at or after it doesn't. A sleeping core spends the budget, and wakes at
    the start of a later run where the architecture answers so (`Translate::execution`). A run that an
@@ -120,24 +122,33 @@ core's next instruction sees it. A stop is no exception: its now is the edge aft
 
 ### A sleeping core
 ```text
- a wake-up due before `t`? ──no──► run to `t`
+ a wake-up or a line's edge due before `t`? ──no──► run to `t`
         │ yes
- Core::asleep? ──no──► run to the head
+ Core::asleep? ──no──► run to the earlier of the two
+        │ yes
+ a rise of the core's clock at or after the bound? ──no──► run to the earlier of the two
         │ yes
         ▼
- the wake-ups due next ──► did they change an input of the core? ──no──► again, up to the earlier of `t`
-        ▲                                 │ yes: to the end of its instant      and the core's own next event
+ the wake-ups due next ──► did they change an input of the core? ──no──► again, up to the bound
+        ▲                                 │ yes: to the end of its instant          │
         └─────────────────────────────────┼─────────────────────────────────────────┘
                                           ▼
                            one run spends the time to the instant reached
 ```
 
 A sleeping core makes no access and changes only by an input or by its own next event. So `TrackedBus::wake_asleep`
-wakes one instant after another, with no run between them, up to the earlier of `t` and the edge of the core's own next
-event, which `Core::asleep` answers. It stops after the first instant whose deliveries changed an input of the core;
-what else is due at that instant wakes too. Then one run spends the time to there.
+wakes one instant after another, with no run between them, up to the **bound**: the earliest of `t`, the first edge that
+a line has ahead, and the edge of the core's own next event, which `Core::asleep` answers. It stops after the first
+instant whose deliveries changed an input of the core; what else is due at that instant wakes too. Then one run spends
+the time to there.
 - **Exact because** the loop makes the same wake-ups at the same instants in the same order as with a run per wake-up,
-  and the core looks at its inputs at the first edge at or after the change, as it does there.
+  and the core looks at its inputs at the first edge at or after the change, as it does there. Tests: the random chips
+  of `sim-model-cortex-m`'s `tests/unit/random_sleeps.rs`, in one run and in slices.
+- **A line's edge ahead bounds the sleep** since no wake-up delivers it: the hand-over before the next run notes it.
+- **Where the clock ends before the bound, one run per wake-up.** The core's now stays at the clock's last rise while
+  the chip's time goes on. With later wake-ups already made, a clock that one of them starts would count from that
+  rise, not from its change. Tests:
+  `a_clock_that_starts_after_one_that_ended_beside_a_sleep_counts_from_its_change`.
 - **What says that an input changed:** the commit of a wave notes a change of an input whose consumer has no target
   (`commit_wave`), and every way passes it on by value: a model's round, a call of a master, and a master's transfer,
   beside its answer (`finished`), since a refused transfer answers with no change. So a transfer that raises a line and
@@ -145,8 +156,8 @@ what else is due at that instant wakes too. Then one run spends the time to ther
 - **The architecture decides whether the core sleeps**, not a flag of the loop's: the hand-over of the lines may have
   pended an interrupt, or the last run `SysTick`'s. The loop asks before the run, and the run asks again at its start
   with nothing in between, so `Translate::execution` asked twice answers the same and changes nothing.
-- **Only where a wake-up is due before `t`.** Else one run spends the time, and a machine where nothing wakes pays
-  nothing. Beside a busy master, a running core pays one question more per wake-up.
+- **Only where a wake-up or a line's edge is due before `t`.** Else one run spends the time, and a machine where
+  nothing wakes pays nothing. Beside a busy master, a running core pays one question more per wake-up.
 - **The run's end** is the instant reached, as `TrackedBus::wake` sets it to the head.
 
 ### The check on the callback path

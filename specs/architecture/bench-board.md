@@ -43,8 +43,8 @@ comparison compares like work.
 ```
 
 ## Concepts
-- **The bench machine:** `sim-model-bench`'s `BenchMachine`, a board ([pads](pads.md)): its chip, `BenchChip`, the two
-  nets that join the port's pins, and the keyboard with its 11 nets. The chip holds the memories of the CPU-only
+- **The bench machine:** `sim-model-bench`'s `BenchMachine`, a [board](signals.md#boards): its chip, `BenchChip`, the
+  two nets that join the port's pins, and the keyboard with its 11 nets. The chip holds the memories of the CPU-only
   machine, the dummy windows of the STM32U585's peripherals, and the bench window. QEMU and Renode present the window to
   every benchmark; plain QEMU answers it with a bus error, and Unicorn has none ([the guest's time](#the-guests-time)).
   Flash and SRAM stay each board's: the platform layers place them, and no benchmark's output depends on them.
