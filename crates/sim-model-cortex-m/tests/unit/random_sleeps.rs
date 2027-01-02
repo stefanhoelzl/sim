@@ -1,14 +1,17 @@
 //! Random chips beside a core that sleeps (specs/architecture/agenda.md, "Guarantees"): a model and a master that start
-//! each other, two lines, pulses among them, `SysTick`, changes of the core's clock, `WFI` and `WFE`, PRIMASK, refused
-//! transfers, and several events at one instant. A chip and its program are functions of a seed, the same on every run.
-//! No oracle but the chip itself: one run, in which the core sleeps through the wake-ups, against runs split in slices,
-//! in which it can't: every access and wake-up at its instant, every cycle count, and every state are equal.
+//! each other, two lines, pulses among them and edges ahead, `SysTick`, changes of the core's clock, also to none and
+//! to one that ends, `WFI` and `WFE`, PRIMASK, refused transfers, and several events at one instant. A chip and its
+//! program are functions of a seed, the same on every run. No oracle but the chip itself: one run, in which the core
+//! sleeps through the wake-ups, against runs split in slices, in which it can't: every access and wake-up at its
+//! instant, every cycle count, and every state are equal.
+
+use core::num::NonZeroU32;
 
 use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Chip, Connection, Consumer, Master, MemoryView, Model,
     ModelId, Producer, Shape, Step, Target, Transfer, View, Width,
 };
-use sim::signal::{Change, Digital, Input, Outputs};
+use sim::signal::{Change, Digital, Input, Level, Outputs};
 use sim::time::{Clock, Freq, Instant, SimDuration};
 use sim_arch_armv8m::Fpu;
 use sim_engine::Translator;
@@ -151,12 +154,43 @@ fn timer(toy: &mut Toy, view: &mut View<'_>, access: Access, value: Option<u32>)
     }
 }
 
-/// The model's wake-up: a line moved, the master started at its instant, the core on another clock, or nothing; and
-/// the next one, a few ps, some whole cycles, about a cycle, or far away.
+/// A clock for the core from `at` on, of a drawn frequency: endless, its edge 0 at `at` or at instant 0, one that ends
+/// after up to 60 cycles, or a level, on which the core stands.
+fn speed(draws: &mut Draws, at: Instant) -> Digital {
+    let hz = [160_000_000, 100_000_000, 48_000_000, 7_000_001];
+    let hz = hz[usize::try_from(draws.below(4)).expect("an index")];
+    let from = |hz, anchor| Clock::new(Freq::from_hz(hz).expect("a frequency"), anchor);
+    match draws.below(8) {
+        0 | 1 => Digital::clock(from(hz, at)),
+        2..=4 => Digital::clock(from(hz, Instant::from_ps(0))),
+        5 | 6 => train(from(2 * hz, at), 1, 1 + draws.below(60)),
+        _ => Digital::LOW,
+    }
+}
+
+/// `periods` pulses of `high` ticks, each with a rest of one tick after it, the first at edge 0 of `ticks`.
+fn train(ticks: Clock, high: u64, periods: u64) -> Digital {
+    let [high, periods] = [high, periods].map(|n| {
+        let n = u32::try_from(n).expect("a small count");
+        NonZeroU32::new(n).expect("at least 1")
+    });
+    Digital::periodic(ticks, high, NonZeroU32::MIN, Some(periods), Level::Low)
+}
+
+/// A line's signal that moves by itself after `at`: one to four pulses in ticks of 20 MHz, the first up to 100 000 ps
+/// ahead.
+fn ahead(draws: &mut Draws, at: Instant) -> Digital {
+    let first = at + SimDuration::from_ps(1 + draws.below(100_000));
+    let ticks = Clock::new(Freq::from_hz(20_000_000).expect("a frequency"), first);
+    train(ticks, 1 + draws.below(3), 1 + draws.below(4))
+}
+
+/// The model's wake-up: a line moved, at once or ahead, the master started at its instant, the core on another clock or
+/// on none, or nothing; and the next one, a few ps, some whole cycles, about a cycle, or far away.
 fn tick(toy: &mut Toy, view: &mut View<'_>, at: Instant) {
     toy.log.push((Did::ModelWoke, at.as_ps()));
     let outs = &mut toy.timer;
-    match toy.model.below(12) {
+    match toy.model.below(18) {
         0 | 1 => outs.set(RAISED, Digital::HIGH),
         2 => outs.set(RAISED, Digital::LOW),
         3 => {
@@ -165,12 +199,8 @@ fn tick(toy: &mut Toy, view: &mut View<'_>, at: Instant) {
         }
         4 | 5 => outs.set(STARTS, Digital::HIGH),
         6 => outs.set(STARTS, Digital::LOW),
-        7 => {
-            let hz = [160_000_000, 100_000_000, 48_000_000, 7_000_001];
-            let hz = hz[usize::try_from(toy.model.below(4)).expect("an index")];
-            let freq = Freq::from_hz(hz).expect("a frequency");
-            outs.set(SPEED, Digital::clock(Clock::new(freq, at)));
-        }
+        7..=10 => outs.set(SPEED, speed(&mut toy.model, at)),
+        11..=13 => outs.set(RAISED, ahead(&mut toy.model, at)),
         _ => {}
     }
     let delay = match toy.model.below(4) {

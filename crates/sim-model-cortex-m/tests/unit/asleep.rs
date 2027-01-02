@@ -491,6 +491,26 @@ fn a_clock_that_ends_beside_a_sleep_stops_the_core_and_not_the_master() {
     assert_eq!(core.bus().state().wakes, wakes);
 }
 
+/// A clock that ends while the core sleeps, after 40 rises, and then the model's, 80 MHz, at 287 501 ps, edge 0 at
+/// instant 0: the core stands at the model's instant and goes on from that clock's next edge, 300 000 ps, edge 24, not
+/// from the first after its last rise. The master's sixth wake-up, at 587 501 ps, raises the line, taken at edge 48, 24
+/// cycles on.
+#[test]
+fn a_clock_that_starts_after_one_that_ended_beside_a_sleep_counts_from_its_change() {
+    let one = NonZeroU32::MIN;
+    let double = Clock::new(Freq::from_hz(320_000_000).expect("not 0"), at(0));
+    let forty = Digital::periodic(double, one, one, NonZeroU32::new(40), Level::Low);
+    let new = || {
+        let mut core = machine::<false>(By::AfterClock, &[], WFI, &[BKPT]);
+        core.drive(|toy| toy.tick.set(FASTER, forty));
+        core
+    };
+    let core = slept(new, at(1_000));
+    assert_eq!(core.stop().map(|stop| stop.pc), Some(ISR));
+    assert_eq!(core.cycles().get(), 40 + 24 + 12 + 1);
+    assert_eq!(core.bus().state().wakes, 7);
+}
+
 /// Each sleep ends in a handler that halts the core: while it is halted the chip stands still, and resumed it lowers the
 /// line, returns, sleeps again, and halts at the third wake-up after, 48 cycles later, in every slicing.
 #[test]
