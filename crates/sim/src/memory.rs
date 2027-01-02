@@ -99,7 +99,7 @@ use core::fmt::Debug;
 use core::marker::PhantomData;
 use core::ops::Range;
 
-use crate::signal::sealed::{Lines, Marked as _};
+use crate::signal::sealed::{Lines, Marked as _, Sealed as _};
 use crate::signal::{self, Carries, Edges, Input, Marks, OutputSet, Value};
 use crate::time::{AccessInstant, Instant};
 
@@ -993,7 +993,13 @@ impl<C: Chip, K: Consumer<C>> End<C> for Direct<K> {
     #[inline]
     fn react(state: &mut C::State, view: &mut View<'_>) {
         let change = (K::INPUT)(state).last();
-        (K::REACTION)(state, view, change);
+        // Measured: a copy of any two signals is a call of `memcpy`, and most changes are of levels, a few bytes.
+        if let Some(levels) = K::Value::levels(&change) {
+            (K::REACTION)(state, view, levels);
+        } else {
+            let change = *last;
+            (K::REACTION)(state, view, change);
+        }
     }
 }
 
