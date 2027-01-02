@@ -2240,12 +2240,9 @@ impl Hull {
     }
 }
 
-/// A delivery at an instant along the connections of the lines that an operation set of a model's outputs: [`deliver`]
-/// for the words of the chip's waves.
+/// A delivery at an instant, for the words of the chip's waves: along the connections of the lines that an operation set
+/// of a model's outputs ([`deliver`]), or along every connection ([`deliver_every`]).
 type Delivery<C> = for<'a> fn(Reach<'a, <C as Chip>::State>, Instant) -> Delivered;
-
-/// A delivery at an instant along every connection: [`deliver_every`] for the words of the chip's waves.
-type DeliverEvery<C> = Delivery<C>;
 
 /// The wake-ups of an instant's models, from the first due there: [`wake_instant`] for the words of the chip's waves.
 type WakeInstant<C> = for<'a> fn(Reach<'a, <C as Chip>::State>, (usize, Instant)) -> Woke;
@@ -2264,7 +2261,7 @@ macro_rules! by_words {
 
 impl<C: Chip> All<C> {
     /// The delivery of `C` along every connection.
-    const DELIVER_EVERY: DeliverEvery<C> = by_words!(deliver_every);
+    const DELIVER_EVERY: Delivery<C> = by_words!(deliver_every);
     /// The wake-ups of an instant's models of `C`.
     const WAKE_INSTANT: WakeInstant<C> = by_words!(wake_instant);
 }

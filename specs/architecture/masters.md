@@ -76,7 +76,7 @@ Its callers differ in what they do with it:
   first instant that changed an input of the core becomes the last one. It answers the instant it reached.
 - **A function per model and per master.** The compiler builds a table of them by slot (`WakeModels`, `WakeMasters`), as
   it does of the leaves by route. In each, the model's or the master's functions, its target's bytes, and the
-  connections from its target are constants, so its calls are direct, and the test of its outputs is a compare each.
+  words of marks of its outputs are constants, so its calls are direct, and the test of its outputs is one of each word.
 - **The descent.** The loop finds the first slot due once and hands it on. Each later round of an instant's models
   descends again, since a wake-up may have changed the slots.
 - **A model's slot:** the bus empties it without a walk of the tree (`Slots::empty`). The walk comes once, after its

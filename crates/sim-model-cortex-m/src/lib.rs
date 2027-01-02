@@ -396,7 +396,7 @@ impl<C: CortexMChip> CortexM<C> {
                 continue;
             }
             let first = CycleAt::new(done);
-            // Asked only where a wake-up is due before `t`: with none, one run spends the time as it is.
+            // Asked only where a wake-up or a line's edge is due before `t`: with none, one run spends the time as it is.
             // #[gamma::skip(cond.always_true, reason = "a shortcut: where the end is `t`, the bus wakes at most what is due at `t` itself, which the loop's next turn wakes at the same instant")]
             // #[gamma::skip(relational.lt_to_le, reason = "a shortcut: where the end is `t`, the bus wakes at most what is due at `t` itself, which the loop's next turn wakes at the same instant")]
             if end < t {

@@ -111,8 +111,9 @@ A producer makes one of five signals, on the ticks of a `Clock`:
   marks that have a line with a connection, each with a mask of those lines, the first connection of each line, and
   the next connection of the same line of each connection. So the cost follows the lines set and their connections,
   not the model's connections. A mark of a line with no connection stays, and nothing reads it. A target's leaf and a
-  wake-up have their model's place, and so its words of marks, as constants, and the delivery after them (`deliver`) is a
-  function per place (`Placed`).
+  wake-up have their model's place, and so its words of marks, as constants. The
+  delivery after a callback or a master's call (`deliver`) is a function per target and per master; the models that
+  wake at one instant share one delivery (`wake_instant`).
 - **A wave** is a set of connections, one bit each by its index in the list. The first wave holds the connections of the
   lines that the model set after a callback, or the woken models after a wake-up, and every connection, whatever the
   marks, after `Bus::new` and `Bus::drive` (`deliver_every`). The wave first commits: each connection compares its
@@ -369,11 +370,6 @@ cycle, with no instant between, where it has the constants of the core's clock.
 ## Performance
 - The 59 benchmarks of `bench/numbers.toml` without connections: their leaves and generated code are those of a chip
   without signals.
-- On toy chips, in host instructions per write of the producer, a line without a reaction's work: a write that sets no
-  line 63 with no connection, 64 with one, and 80 with 300; a write that changes one line 272 with one connection, 436
-  with 16, and 675 with 300.
-- A model's wake-up that changes the core's clock costs 351 more than one that changes nothing, and one that moves an
-  interrupt line 417 more, the core's next run included.
 
 ## Limits
 - A signal between two models of a chip is a `Digital`; a voltage is on a net only ([pads and nets](pads.md)).
@@ -456,11 +452,11 @@ cycle, with no instant between, where it has the constants of the core's clock.
   change.
 - The bus delivers after a callback only where an operation set a line. Why: the delivery was about 40 % of every
   timer poll of `sigbench`, and only a set line can change an input.
-- The delivery is a function per model with connections, not one per chip that takes the model's marks. Why: each reads
-  its words of marks and its lines as constants; with one per chip, the windows of `dmabench` whose peripherals signal
+- The delivery after a callback is a function per target and per master, not one per chip that takes the model's marks.
+  Why: each reads its words of marks and its lines as constants; with one per chip, the windows of `dmabench` whose peripherals signal
   each other rise by up to 2 %.
-- A commit compares and copies the levels of a change of levels, not two whole signals. Why: most changes are of levels, two
-  bytes of a signal's 64; whole, a change costs about 50 host instructions more.
+- A commit compares and copies the levels of a change of levels, not two whole signals. Why: most changes are of
+  levels, two bytes of a signal's 64; whole, a change costs about 50 host instructions more.
 - `Outputs` are equal and hashed by their values, their marks apart. Why: the marks are the bus's bookkeeping of
   deliveries, and chips that hold the same signals are the same chip.
 - A reaction's stores make the access's answer a recorded change, which `Code::touched` tests against every translated
