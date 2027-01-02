@@ -25,10 +25,10 @@
 /// base that no target has, a model at no base, two models of one target or one name, or more than `MAX_TARGETS` models
 /// (specs/architecture/agenda.md, "Decisions"). Nor does a board (`board*`, `models_of_one_name`) whose models or
 /// connections are too many with its chip's, with a model of its chip's name, or with a model at a target.
-/// One of the most models and connections, whose names differ in a few bytes, builds. Nor does a chip's list of counts
-/// (`count*`) with a target that is no target's base, or with two counts of one target (specs/architecture/signals.md,
-/// "Decisions"). A delivery that a quick access left (`undelivered*`) can't be handed to the bus twice, nor made by hand
-/// (specs/architecture/route.md, `rare-from-scratch`). A master doesn't describe the transfers of 65 channels
+/// Nor does a chip's list of counts (`count*`) with a target that is no target's base, or with two counts of one target
+/// (specs/architecture/signals.md, "Decisions"). One of the most models and connections, whose names differ in a few
+/// bytes, builds. A delivery that a quick access left (`undelivered*`) can't be handed to the bus twice, nor made by
+/// hand (specs/architecture/route.md, `rare-from-scratch`). A master doesn't describe the transfers of 65 channels
 /// (`transfers_of_65_channels`; specs/architecture/interceptors.md, "Lazy transfers").
 #[test]
 fn compile_rules() {
