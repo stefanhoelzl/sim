@@ -23,9 +23,10 @@ Beyond this list: `sigbench`, signals between models, and `fpbench`, floating po
 ## 1. What a workload measures
 - **Execution-thread instructions** per unit of guest work (per access, per interrupt, per guest millisecond),
   under callgrind. Worker threads don't count.
-- **Waits** of the execution thread, as their own figures: how often it waits for a worker, and how many guest
-  cycles it runs in a slower tier because compiled code isn't ready yet, counted as events in guest time, which
-  lockstep makes deterministic. Wall-clock waits come from `./x bench-reference` on request, not from the gate.
+- **Waits** (not built; the translator compiles on the execution thread) of the execution thread, as their own
+  figures: how often it waits for a worker, and how many guest cycles it runs in a slower tier because compiled code
+  isn't ready yet, counted as events in guest time, which lockstep makes deterministic. Wall-clock waits come from
+  `./x bench-reference` on request, not from the gate.
 - **Cache misses** (not built): cachegrind's L1 and last-level miss counts per workload and phase, with address
   randomization off, reported beside the instruction counts. After a few slices their variation is reviewed; then
   the large workloads (start-up, system images) get a baseline check with a tolerance above it.
@@ -111,7 +112,7 @@ The full set runs at each milestone and before the human agrees to the concept.
 - **Per feature:** the workloads the change can affect, against the previous feature's numbers; the speed
   check reports each rise over 2 % and doesn't fail on it ([the gate's speed
   check](../architecture/benchmarks.md#the-gates-speed-check)).
-- **Per milestone:** all of them, against the targets of targets.md.
+- **Per milestone:** all of them, against the targets of [targets.md](targets.md).
 
 ## 8. Decisions so far
 - B-Q1 (human): no host stimulus; input from bench peripherals and loopback wires inside the machine.
