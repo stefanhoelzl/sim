@@ -106,6 +106,9 @@ agenda](agenda.md#invariants-not-enforced-by-types)).
 - A unit of `dmabench` that a request line paces costs about 1 700 host instructions in `periph`, 2 500 in
   `message-irq`, and 3 700 in `message-poll`, the core's own work in the window included: the windows of
   `bench/numbers.toml` over their units (`specs/planned/dma/dmabench-report.md` at `70e57ea9b`, "A call of each kernel").
+- A copy between memories costs about 9 400 host instructions per 4 KB, the core's own work included: the window of
+  `dmabench-copy` over its units. `memcpy` takes about 6 000 (`specs/planned/memory-access/spikes/core.md` at
+  `53b89502d`).
 - A call of a master that sets no output costs a load, a compare, and a jump for each connection from its target
   (`specs/planned/dma/spikes/master-outputs/results.txt` at `70e57ea9b`).
 

@@ -2,7 +2,7 @@
 
 Every design not built: the milestone files, the designs a milestone builds on, and the feature design notes. A design
 is in planning until a feature builds it; the start of building is its sign-off. A target alone isn't a design: it
-stands here only with a plan to reach it, or once it's met. A milestone's directory holds its file (`README.md`), its
+stands here only with a plan to reach it, and goes once it's met. A milestone's directory holds its file (`README.md`), its
 designs, its design notes, and its spikes; a design that spans milestones is a file in this directory. Decisions live
 in the doc they govern ([process](../process/README.md#decisions)).
 
@@ -12,7 +12,7 @@ to R82 are in `specs/planned/handler-tier/decisions.md` at commit `983c36404`; t
 at commit `e827e9bc2` (`git show e827e9bc2:specs/decisions.md`).
 
 ## Files
-- [targets.md](targets.md): what "correct" means, and the targets
+- [targets.md](targets.md): what "correct" means
 - [benchmarks.md](benchmarks.md): the benchmark list the spikes measure against
 - [interceptors.md](interceptors.md): what an MPU, a cache, a security filter, and wait states need of the models on an
   access's way, beside what the dma milestone built

@@ -1,7 +1,7 @@
-# What "correct" means, and the targets
+# What "correct" means
 
-Status: reference, not a plan. O1 to O9 hold for each part that is built; CYCCNT, the RTC, and wait states are not. Based
-on the [fact base](../facts/README.md) (chip, firmware, host, lessons). Numbers are host instructions under callgrind on x86-64 Linux.
+Status: reference, not a plan. O1 to O9 hold for each part that is built; CYCCNT, the RTC, and wait states are not.
+Based on the [fact base](../facts/README.md) (chip, firmware, host, lessons).
 
 ## 1. What firmware can observe
 
@@ -33,23 +33,7 @@ time base of its creation (lesson "time and lazy evaluation").
 Optimizations work at the level of single instructions and single accesses; nothing detects loops or other
 patterns across instructions (T2).
 
-## 2. The cost targets
-Each target here is met. A target that the simulator misses and that no design says how to reach isn't kept (the
-human's, 2027-01-02). Numbers are host instructions. "Before" is the legacy code.
-
-| Pattern | Before | Target | Built |
-|---|---|---|---|
-| D data register with a side effect | about 600 | at most 350 | about 360 an item, its status read and the handler's own work included, the window of `membench-registers-items` over its items |
-| E write that acts (BSRR, CCR), no pin connected | about 940 | at most 175 | about 63, the loop included, the window of `membench-registers-writes` over its writes |
-| E write that acts, through a net with two readers | | at most 1 200 for one changed pin, 9 900 for 16 (the human's, 2027-01-01) | 1 172 and 9 582 ([pads](../architecture/pads.md#performance)) |
-| H DMA memory to memory | 7 677 per 4 KB | near `memcpy`, about 6 000; 9 400 is near enough (the human's, 2027-01-02) | about 9 400, the core's own work included, the window of `dmabench-copy` over its units |
-| H DMA beat to a peripheral, the core's own work included | about 1 075 per write | at most 2 000 in `dmabench-periph`, 2 800 in `message-irq`, 3 900 in `message-poll` | about 1 700, 2 500, and 3 700 ([masters](../architecture/masters.md#performance)) |
-| timer interrupt, whole | 33 700 | at most 7 000 | a SysTick tick with `WFI` between 1 782, one that preempts a handler 5 389 ([interrupts](../architecture/interrupts.md#performance)) |
-| compute code (CoreMark), no wait states | 5.3 per guest cycle | no worse | about 4.1, the window of `coremark` over its cycles |
-
-The windows are those of `bench/numbers.toml`.
-
-## 3. Accuracy statements
+## 2. Accuracy statements
 
 - The cost table is data per core, replaceable and calibratable against hardware captures; the architecture does
   not change when it does.
@@ -57,7 +41,7 @@ The windows are those of `bench/numbers.toml`.
 - Each mechanism that serves a value without calling the model (an image value, a formula) has an oracle: the same
   firmware with that mechanism off gives the same observations O1-O9.
 
-## 4. Decisions
+## 3. Decisions
 - T1 (human): wait states and cache timing are part of the time model, as part of the memory path's answer,
   costing nothing where the latency is 0.
 - T2 (human): no poll-loop skipping; the framework itself is made fast, at the level of single instructions and
