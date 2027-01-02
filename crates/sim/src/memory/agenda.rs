@@ -119,7 +119,8 @@ impl Slots<'_> {
         let agenda = &mut *self.agenda;
         let mut least = node_of(at);
         agenda.moved |= least < agenda.end.as_ps();
-        let nodes = &mut agenda.nodes;
+        // The slice itself, not its box: a walk that reads the box again at each node pays 3 host instructions there.
+        let nodes = &mut *agenda.nodes;
         let mut node = nodes.len() / 2 + model;
         put(nodes, node, least);
         // #[gamma::skip(relational.gt_to_ge, reason = "node 0, which no walk reads")]
