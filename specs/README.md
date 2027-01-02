@@ -30,7 +30,7 @@ class, and everything firmware observes is exact against that time model and det
   - the finished milestones are at commits `983c36404`, `caefe55d3`, `53b89502d`, `f1260dc14`, `c819a1fab`, and
     `70e57ea9b` ([planned/](planned/README.md#files))
   - [planned/targets.md](planned/targets.md), [planned/benchmarks.md](planned/benchmarks.md): what "correct"
-    means with the targets, and the benchmark list
+    means, and the benchmark list
   - [planned/interrupts.md](planned/interrupts.md): the parts of the NVIC, the SCB, and SysTick that aren't built
   - [planned/interceptors.md](planned/interceptors.md): the interceptors of an access that aren't built
 - [facts/](facts/README.md): the fact base (chip, firmware, host, lessons, agent factories)

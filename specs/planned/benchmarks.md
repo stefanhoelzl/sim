@@ -112,7 +112,7 @@ The full set runs at each milestone and before the human agrees to the concept.
 - **Per feature:** the workloads the change can affect, against the previous feature's numbers; the speed
   check reports each rise over 2 % and doesn't fail on it ([the gate's speed
   check](../architecture/benchmarks.md#the-gates-speed-check)).
-- **Per milestone:** all of them, against the targets of [targets.md](targets.md).
+- **Per milestone:** all of them.
 
 ## 8. Decisions so far
 - B-Q1 (human): no host stimulus; input from bench peripherals and loopback wires inside the machine.
