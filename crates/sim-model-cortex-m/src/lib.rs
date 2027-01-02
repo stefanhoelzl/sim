@@ -521,7 +521,11 @@ impl<C: CortexMChip> CortexM<C> {
             return still;
         }
         let done = (self.cycles - self.start).get();
-        let edge = done.min(self.edges.saturating_sub(1));
+        let edge = if done < self.edges {
+            done
+        } else {
+            self.edges.saturating_sub(1)
+        };
         let clock = self.segment.clock();
         clock.edge(CycleAt::new(edge)).unwrap_or(Instant::MAX)
     }
