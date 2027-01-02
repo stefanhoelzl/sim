@@ -110,17 +110,20 @@ A producer makes one of five signals, on the ticks of a `Clock`:
   only a set line can change an input. Else it takes the marks (`gather`): `Wiring` holds, per model, the words of
   marks that have a line with a connection, each with a mask of those lines, the first connection of each line, and
   the next connection of the same line of each connection. So the cost follows the lines set and their connections,
-  not the model's connections. A mark of a line with no connection stays, and nothing reads it. A target's leaf has its
-  model's place, and so its words of marks, as constants.
+  not the model's connections. A mark of a line with no connection stays, and nothing reads it. A target's leaf and a
+  wake-up have their model's place, and so its words of marks, as constants, and the delivery after them (`deliver`) is a
+  function per place (`Placed`).
 - **A wave** is a set of connections, one bit each by its index in the list. The first wave holds the connections of the
   lines that the model set after a callback, or the woken models after a wake-up, and every connection, whatever the
   marks, after `Bus::new` and `Bus::drive` (`deliver_every`). The wave first commits: each connection compares its
-  line's value with its input's, and where they differ, the input takes the `Change` at the instant (`Input::take`). No
+  line's value with its input's, and where they differ, the input takes the `Change` at the instant (`Input::take`). A
+  change from a level to a level compares and copies the levels alone, and the reaction gets such a copy. No
   reaction of the wave has run yet, so every input holds the value its producer's operation ended with. The connections
   whose inputs changed stay in the wave, and their reactions run, in the list's order, each with the `View` of its
   consumer's target's bytes, which holds the slot of that target's model. The compiler makes a function of each reaction
   (`stepped`), with the view, the slot, and the words of marks as constants. The connections of the lines that the
-  reactions set make the next wave, at the same instant. A wave that changes no input is the last.
+  reactions set make the next wave, at the same instant. A wave that changes no input is the last, and an empty one has
+  no commit.
 - **The size.** A wave is a value of `W` words, and the delivery one generic function (`waves`), of which the compiler
   picks the size for the chip: one word for a list of at most 64 connections, two for at most 128, else a bit for each
   of `MAX_CONNECTIONS`. The commit takes bits out of the wave, and the reactions fill the next, so no wave needs
@@ -453,6 +456,11 @@ cycle, with no instant between, where it has the constants of the core's clock.
   change.
 - The bus delivers after a callback only where an operation set a line. Why: the delivery was about 40 % of every
   timer poll of `sigbench`, and only a set line can change an input.
+- The delivery is a function per model with connections, not one per chip that takes the model's marks. Why: each reads
+  its words of marks and its lines as constants; with one per chip, the windows of `dmabench` whose peripherals signal
+  each other rise by up to 2 %.
+- A commit compares and copies the levels of a change of levels, not two whole signals. Why: most changes are of levels, two
+  bytes of a signal's 64; whole, a change costs about 50 host instructions more.
 - `Outputs` are equal and hashed by their values, their marks apart. Why: the marks are the bus's bookkeeping of
   deliveries, and chips that hold the same signals are the same chip.
 - A reaction's stores make the access's answer a recorded change, which `Code::touched` tests against every translated
