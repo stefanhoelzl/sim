@@ -76,7 +76,7 @@ pub trait Carries<T: Value>: OutputSet + sealed::Lines<T> {
 /// The seals of [`Value`], [`OutputSet`], [`Carries`], [`NetOf::Net`](crate::memory::NetOf::Net), and [`When`]: traits
 /// no other crate can name.
 pub(crate) mod sealed {
-    use super::{Input, Marks, Outputs, PadInput, PadOutput};
+    use super::{Change, Input, Marks, Outputs, PadInput, PadOutput};
     use crate::time::Instant;
 
     /// Implemented by [`Instant`] and [`AccessInstant`](super::AccessInstant) alone.
@@ -93,6 +93,12 @@ pub(crate) mod sealed {
             Self: super::Value,
         {
             input.take_whole(value, at)
+        }
+
+        /// `change` where it is from a level to a level; none for any other, whose copy is whole.
+        #[inline]
+        fn levels(_: &Change<Self>) -> Option<Change<Self>> {
+            None
         }
     }
 
@@ -538,6 +544,18 @@ impl sealed::Sealed for Digital {
         };
         true
     }
+
+    #[inline]
+    fn levels(change: &Change<Self>) -> Option<Change<Self>> {
+        let (Some(before), Some(after)) = (change.before.held(), change.after.held()) else {
+            return None;
+        };
+        Some(Change {
+            at: change.at,
+            before: Self::hold(before),
+            after: Self::hold(after),
+        })
+    }
 }
 
 impl Value for Digital {}
@@ -869,6 +887,7 @@ impl Edges {
 
 #[cfg(test)]
 mod tests {
+    use super::sealed::Sealed as _;
     use super::{Digital, Input, Level, Outputs};
     use crate::time::{Clock, CycleAt, Freq, Instant};
 
@@ -932,23 +951,24 @@ mod tests {
     }
 
     /// A change taken is the same by the levels alone as by the whole signals, from and to levels and lines that move, at
-    /// a new instant and at the last change's.
+    /// a new instant and at the last change's; and a change is one of levels where both its signals are.
     #[test]
     fn a_change_of_levels_is_taken_as_one_of_whole_signals() {
         let clock = Clock::new(Freq::MAX, Instant::from_ps(0));
         let pulse = Digital::pulse(clock, CycleAt::new(3));
-        let values = [Digital::LOW, Digital::HIGH, Digital::clock(clock), pulse];
-        for from in values {
-            for (first, second) in values
-                .iter()
-                .flat_map(|a| values.iter().map(move |b| (a, b)))
-            {
-                let (mut one, mut whole) = (Input::new(from), Input::new(from));
-                for (value, at) in [(first, 0), (second, 10), (first, 10), (second, 20)] {
-                    let at = Instant::from_ps(at);
-                    assert_eq!(one.take(value, at), whole.take_whole(value, at));
-                    assert_eq!(one, whole);
-                }
+        let levels = [Digital::LOW, Digital::HIGH];
+        let values = [levels[0], levels[1], Digital::clock(clock), pulse];
+        // Each start with each two values after it: bits 0 and 1, 2 and 3, and 4 and 5.
+        for k in 0..64 {
+            let [from, first, second] = [k % 4, k / 4 % 4, k / 16].map(|at: usize| values[at]);
+            let (mut one, mut whole) = (Input::new(from), Input::new(from));
+            for (value, at) in [(first, 0), (second, 10), (first, 10), (second, 20)] {
+                let at = Instant::from_ps(at);
+                assert_eq!(one.take(&value, at), whole.take_whole(&value, at));
+                assert_eq!(one, whole);
+                let last = one.last();
+                let held = levels.contains(&last.before) && levels.contains(&last.after);
+                assert_eq!(Digital::levels(&last), held.then_some(last));
             }
         }
     }
