@@ -96,10 +96,10 @@ time alone after a fall ([the bench UARTs](bench-board.md#the-uarts-in-sim)).
 
 ## Performance
 - On a guest's store into the GPIO model of `sim-model-bench`, with a net and two reading pads per pin, three waves, in
-  host instructions: 1 178 for a store that changes one pin, and 9 441 for one that changes 16. A load of the input
+  host instructions: 1 172 for a store that changes one pin, and 9 582 for one that changes 16. A load of the input
   register and a test of a bit of it cost 197 while all pins hold.
 - A byte exchanged with the external model of `sim-model-bench`'s module `link`, by accesses on the bus, both ends
-  included, in host instructions: 16 805 by the peripheral, a write and a read of `DATA`; and 34 142 by 16
+  included, in host instructions: 16 760 by the peripheral, a write and a read of `DATA`; and 33 601 by 16
   writes of GPIO's registers and 8 reads of the input register.
 
 ## Limits
