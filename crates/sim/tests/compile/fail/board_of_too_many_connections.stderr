@@ -60,8 +60,8 @@ note: erroneous constant encountered
   |         match C::CONNECTIONS.len() {
   |               ^^^^^^^^^^^^^^
 ...
-  |     const DELIVER_EVERY: DeliverEvery<C> = by_words!(deliver_every);
-  |                                            ------------------------ in this macro invocation
+  |     const DELIVER_EVERY: Delivery<C> = by_words!(deliver_every);
+  |                                        ------------------------ in this macro invocation
   |
   = note: this note originates in the macro `by_words` (in Nightly builds, run with -Z macro-backtrace for more info)
 

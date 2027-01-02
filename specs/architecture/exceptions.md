@@ -270,7 +270,7 @@ transcribed from the pseudocode, and of
 - No `Sleeping` in `CoreState`: a sleeping core spends its budget, and the caller runs it again. A loop that needs to
   know, so that it can wake the chip's models and masters without a run each, asks `Core::asleep` before the run. Why:
   what a run's end knows is stale by then, since the hand-over of the lines may wake the core; and a loop asks only
-  where a wake-up is due, so a machine where none is pays nothing (`irqbench` doesn't rise).
+  where a wake-up or a line's edge is due, so a machine where none is pays nothing (`irqbench` doesn't rise).
 - One stop type, the architecture's `Translate::Stop`. Why: `sim` names no Arm type.
 - An instruction that raises leaves by the exception exit, one that changes the core's state without one by the exit
   of a changed state. Why: two meanings, and only the second asks the engine where the core goes on.
