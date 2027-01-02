@@ -3,7 +3,7 @@ Goal: boot the full STM32U585 peripheral by peripheral (RCC and PWR, TIM, GPIO, 
 Depends on: cortex-m33
 
 ## Topic: chip-and-machine
-- `A-irqbench-kernels`: `irqbench`'s kernels beyond SVC (a PendSV context switch, SysTick at 1 kHz with a `HAL_Delay` poll, SysTick at 100 kHz with WFI, SysTick preempting PendSV) in `./x bench`, and the bench peripherals' interrupt patterns T, C, T3, G, J (specs/planned/benchmarks.md), and the interrupt kernels the connections milestone's study proposes (specs/planned/connections/signal-report.md at `caefe55d3`; human 2026-12-09), with `A-nvic-scb-systick` (human 2026-12-06) The four `irqbench` kernels taken by the interrupts milestone, feature 0 (human 2026-12-23); the bench peripherals' patterns and the study's kernels stay, with the interrupt output of the competitors' bench device that they need.
+- `A-irqbench-kernels`: the bench peripherals' interrupt patterns T, C, T3, G, I, J ([benchmarks](../planned/benchmarks.md)) and the interrupt kernels the connections milestone's study proposes (`specs/planned/connections/signal-report.md` at `caefe55d3`; human 2026-12-09), in `./x bench`; they need interrupt lines of `BenchFlag`, `BenchCounter`, and the timers, whose `IE` acts on nothing ([what is left](../planned/interrupts.md#deferred)). `irqbench` has the PendSV and SysTick kernels (human 2026-12-23)
 - `A-host-input`: host input to a core: a queue that the machine takes when a run returns, each input given an instant then; until then tests change a line between two runs (human 2026-12-06, exceptions milestone)
 - `A-several-cores`: several cores of one chip, sharing its bus and maybe an engine, when a chip has them (human 2026-12-06, exceptions milestone)
 

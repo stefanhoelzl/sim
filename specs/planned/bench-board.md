@@ -1,13 +1,16 @@
 # The bench board: the bench peripherals not built, and their firmware
 
-Status: planning. The behavior here is independent of any model API. Spikes are throwaway, so each spike builds these
-peripherals in the form of the mechanism it measures; the firmware, the runner, and this behavior are what stays. The
-patterns come from the benchmark list ([benchmarks.md](benchmarks.md)) and from the memory study
-(`specs/planned/memory-access/study/report.md` at `53b89502d`).
+Status: planning. The bench board exists and every benchmark that uses bench peripherals runs on it ([the bench
+board](../architecture/bench-board.md)); this file holds only the parts it lacks. The behavior here is independent of
+any model API. Spikes are throwaway, so each spike builds these peripherals in the form of the mechanism it measures;
+the firmware, the runner, and this behavior are what stays. The patterns come from the benchmark list
+([benchmarks.md](benchmarks.md)) and from the memory study (`specs/planned/memory-access/study/report.md` at
+`53b89502d`).
 
 The built part is [the bench board](../architecture/bench-board.md) and [its
 peripherals](../architecture/bench-peripherals.md): `BenchFlag`, three `BenchCounter`s, two `BenchFifo`s on one wire,
-two `BenchPort`s, the timers, the converter, the clock block, and `BenchDma`, each at its slot, with ten interrupt
+two `BenchPort`s, the timers, the converter, the clock block, `BenchDma`, two UARTs, and a GPIO port with a keyboard
+behind its pins, each at its slot, with ten interrupt
 lines, on the guest's time. This file holds the rest of the board: the other interrupt lines, the peripherals not built,
 and the images that use them. `BenchDma`'s firmware is [`dmabench`](../architecture/benchmarks.md#dmabench).
 
@@ -125,6 +128,7 @@ its phases in order; each phase has a warm-up, a measured part, and a self-check
 | `config` | two unprivileged threads with their own MPU regions, switched by PendSV from a 10 kHz `BenchCounter` interrupt; a `BenchClock` switch every 1 000 `FIFO` items while the counter and the FIFO run |
 
 ## Open points
-- BB-Q1: the bench board needs a cache model for the `memory` workload. It is a framework mechanism (a cache is
-  middleware on the access path), so `BenchCache` is built as the access-path axis decides caches, not as a mock.
+- BB-Q1: the bench board needs a cache model for the `memory` workload. It is a framework mechanism, not a
+  mock: `BenchCache` is an [interceptor](interceptors.md), and it waits for the parts of that design that a cache needs
+  (backlog `A-caches-fetch-timing`).
 - BB-Q2: the `config` workload uses the core's own MPU, not a bench peripheral; it measures the core's path.
