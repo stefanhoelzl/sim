@@ -26,16 +26,14 @@ class, and everything firmware observes is exact against that time model and det
     conflict lists
   - [hardware/capture-queue.md](hardware/capture-queue.md): chip behavior that waits for a capture on real hardware
 - [backlog/](process/README.md#backlog): work no feature has taken, one file per milestone
-- [planned/](planned/README.md): every design not built, in planning until a feature builds it
+- [planned/](planned/README.md): the plans to build something, each in planning until a feature builds it
   - the finished milestones are at commits `983c36404`, `caefe55d3`, `53b89502d`, `f1260dc14`, `c819a1fab`, and
     `70e57ea9b` ([planned/](planned/README.md#files))
-  - [planned/targets.md](planned/targets.md), [planned/benchmarks.md](planned/benchmarks.md): what "correct"
-    means, and the benchmark list
-  - [planned/interrupts.md](planned/interrupts.md): the parts of the NVIC, the SCB, and SysTick that aren't built
   - [planned/interceptors.md](planned/interceptors.md): the interceptors of an access that aren't built
 - [facts/](facts/README.md): the fact base (chip, firmware, host, lessons, agent factories)
 - [architecture/](architecture/README.md): the guidelines every crate follows
   - [architecture/principles.md](architecture/principles.md): the five principles of the rebuild and its product decisions
+  - [architecture/correctness.md](architecture/correctness.md): what "correct" means
   - [architecture/coding-guidelines.md](architecture/coding-guidelines.md): the coding guidelines
   - [architecture/testing.md](architecture/testing.md): the test concept and testing guidelines
   - [architecture/memory.md](architecture/memory.md), [architecture/access-site.md](architecture/access-site.md),

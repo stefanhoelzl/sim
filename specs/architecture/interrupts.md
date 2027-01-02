@@ -131,7 +131,7 @@ and its state; "ISA" names the instruction set alone.
 The simulator builds a part whole or not at all: a register that exists answers every access as the architecture
 says.
 
-| Block | Built | Not built ([planned](../planned/interrupts.md)) |
+| Block | Built | Not built ([backlog](../backlog/cortex-m33.md)) |
 |---|---|---|
 | NVIC | the interrupt lines and their pend rule; `NVIC_ISERn` and `NVIC_ICERn`; `NVIC_ISPRn` and `NVIC_ICPRn`; `NVIC_IPRn` | `NVIC_IABRn`, ICTR, STIR, `NVIC_ITNSn` |
 | SCB | ICSR, its NMI bits apart; `SHPR1` to `SHPR3` | AIRCR, VTOR, CCR, SCR, SHCSR, the fault status and address registers, and the ID registers, as registers |
@@ -267,7 +267,8 @@ the indirect table names no version's boundaries (`specs/planned/interrupts/prof
   clock slows such a wait to the clock's edges.
 - `Lines` takes about 100 KB, 480 inputs of 200 bytes, once per core.
 - The simulator takes an exception at the first boundary; the Cortex-M33 executes one to four more instructions
-  where no barrier follows the write that made it due. The architecture fixes the boundary only behind a context
+  where no barrier follows the write that made it due, and none behind a DSB and an ISB
+  (`specs/planned/interrupts/spikes/board-programs.md` at `f1260dc14`). The architecture fixes the boundary only behind a context
   synchronization event [DDI0553 rB.z §B8.3 p.268, §B3.32 p.145].
 - An exception that becomes due during an entry gets a frame of its own after it; the simulator has no late
   arrival, which reuses the entry's frame and is IMPLEMENTATION DEFINED for an asynchronous exception

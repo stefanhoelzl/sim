@@ -398,8 +398,7 @@ of the filled slots, unaligned offsets, a write to an empty slot, and `bench_boa
   installs into the tree the adapters run.
 
 ## Limits
-- `BenchFlag`'s and `BenchCounter`'s `IE` act on nothing, and the pins of a `BenchPort` reach no other model. The rest
-  of the board is a [planned](../planned/bench-board.md) design.
+- `BenchFlag`'s and `BenchCounter`'s `IE` act on nothing, and the pins of a `BenchPort` reach no other model.
 - An unaligned offset is `BENCH_BOARD_UNMAPPED` in the C model and UNALIGNED in sim, a fault either way; no kernel makes
   one.
 - Two rules of the timers that no kernel reaches stay open, in both models:

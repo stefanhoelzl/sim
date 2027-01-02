@@ -243,8 +243,7 @@ transcribed from the pseudocode, and of
 
 ## Limits
 - No NMI; tail chaining serves a return's pending exception, and late arrival only a derived fault.
-  [Interrupts](interrupts.md#the-parts-built) lists the built parts of the SCB, the NVIC, and SysTick, and
-  [planned](../planned/interrupts.md) the others.
+  [Interrupts](interrupts.md#the-parts-built) lists the parts of the SCB, the NVIC, and SysTick, built and not.
 - A fault enable has no register to write it: the System Handler Control and State Register (SHCSR) isn't built, so
   the fault enables keep their reset values, 0, and every fault escalates to `HardFault`. PRIGROUP is 0, and
   `DebugMonitor` never pends (`DEMCR.MON_EN` 0).
