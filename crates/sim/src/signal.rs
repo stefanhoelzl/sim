@@ -86,7 +86,15 @@ pub(crate) mod sealed {
     }
 
     /// A value of a signal.
-    pub trait Sealed {}
+    pub trait Sealed: Sized {
+        /// [`Input::take`] of `input`.
+        fn take(input: &mut Input<Self>, value: &Self, at: Instant) -> bool
+        where
+            Self: super::Value,
+        {
+            input.take_whole(value, at)
+        }
+    }
 
     /// The outputs of a producer.
     pub trait Marked {
@@ -473,7 +481,13 @@ impl<T: Value> Input<T> {
 
     /// Takes `value` at `at` where it differs from the input's: whether it did. The bus's, through a connection
     /// (`changes-in-order`: `at` is at or after the last change's instant).
+    #[inline]
     pub(crate) fn take(&mut self, value: &T, at: Instant) -> bool {
+        T::take(self, value, at)
+    }
+
+    /// [`Input::take`] of any value.
+    fn take_whole(&mut self, value: &T, at: Instant) -> bool {
         // Compared and copied in place: a signal copied out first costs a move per field, twice.
         let last = &mut self.last;
         if *value == last.after {
@@ -502,7 +516,29 @@ impl Input<Digital> {
     }
 }
 
-impl sealed::Sealed for Digital {}
+impl sealed::Sealed for Digital {
+    /// A change from a level to a level, as most are, compares and copies the levels, two of a signal's 64 bytes.
+    #[inline]
+    fn take(input: &mut Input<Self>, value: &Self, at: Instant) -> bool {
+        let last = &mut input.last;
+        let (Some(before), Some(after)) = (last.after.held(), value.held()) else {
+            return input.take_whole(value, at);
+        };
+        if before == after {
+            return false;
+        }
+        let before = Self::hold(before);
+        if at != last.at {
+            input.earlier = before;
+        }
+        *last = Change {
+            at,
+            before,
+            after: Self::hold(after),
+        };
+        true
+    }
+}
 
 impl Value for Digital {}
 
@@ -834,7 +870,7 @@ impl Edges {
 #[cfg(test)]
 mod tests {
     use super::{Digital, Input, Level, Outputs};
-    use crate::time::Instant;
+    use crate::time::{Clock, CycleAt, Freq, Instant};
 
     /// Two outputs are equal where their values are, and hash alike: the marks of the lines set take no part.
     #[test]
@@ -893,6 +929,28 @@ mod tests {
                 .iter()
                 .all(|(one, other)| one != other && hash_of(one) != hash_of(other))
         );
+    }
+
+    /// A change taken is the same by the levels alone as by the whole signals, from and to levels and lines that move, at
+    /// a new instant and at the last change's.
+    #[test]
+    fn a_change_of_levels_is_taken_as_one_of_whole_signals() {
+        let clock = Clock::new(Freq::MAX, Instant::from_ps(0));
+        let pulse = Digital::pulse(clock, CycleAt::new(3));
+        let values = [Digital::LOW, Digital::HIGH, Digital::clock(clock), pulse];
+        for from in values {
+            for (first, second) in values
+                .iter()
+                .flat_map(|a| values.iter().map(move |b| (a, b)))
+            {
+                let (mut one, mut whole) = (Input::new(from), Input::new(from));
+                for (value, at) in [(first, 0), (second, 10), (first, 10), (second, 20)] {
+                    let at = Instant::from_ps(at);
+                    assert_eq!(one.take(value, at), whole.take_whole(value, at));
+                    assert_eq!(one, whole);
+                }
+            }
+        }
     }
 
     /// A sample at an instant sees the value from before every change at it: after a change at 10, a change at 20

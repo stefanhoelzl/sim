@@ -114,6 +114,15 @@ impl Digital {
         Self(Form::Hold(level))
     }
 
+    /// The level of a signal that is one; `None` for a line that moves by itself.
+    #[inline]
+    pub(super) const fn held(&self) -> Option<Level> {
+        match self.0 {
+            Form::Hold(level) => Some(level),
+            Form::Moving(_) => None,
+        }
+    }
+
     /// The endless clock that rises at each edge of `rises`, high for half of each period.
     #[must_use]
     pub const fn clock(rises: Clock) -> Self {
