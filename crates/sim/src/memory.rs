@@ -2302,8 +2302,8 @@ fn deliver_every<C: Chip, const W: usize>(
 }
 
 /// The delivery at `at` along the connections of the lines that an operation set of the outputs of the model at the
-/// place `P`; none where it set none, since only a set line can change an input; the bus's `now` the instant where an input
-/// changed.
+/// place `P`; none where it set none, since only a set line can change an input; the bus's `now` the instant where an
+/// input changed.
 #[inline]
 fn delivered<C: Chip, P: Placed<C>>(
     (state, region, agenda): Reach<'_, C::State>,
