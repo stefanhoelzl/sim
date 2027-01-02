@@ -407,6 +407,10 @@ cycle, with no instant between, where it has the constants of the core's clock.
 - A model's outputs are one `Outputs` with a mark per line, for one line too. Why: the bus visits only the connections
   of the lines set, so a write of a port of 16 pins with hundreds of connections costs what it changes; a second
   mechanism for one output saves 33 host instructions per write.
+- The bus reads the marks of a mask whose lines lie in one byte by that byte, any other by the word. Why: the compiler
+  sets the mark of a constant line by a store of its byte, and a load of the whole word right after it waits until the
+  store is in the host's cache, 3 % of `dmabench-list`'s cycles; read by the byte everywhere, a store that changes 16
+  pins costs 8 % more host instructions.
 - `Producer` names a model's outputs, their model, and their count of lines once, `Consumer` an input, its model, and
   its reaction, and a connection names the two and a line. Why: the compiler checks the line; marks and outputs named
   apart could differ, which would lose changes; and a board connects to the ends that the chip's author named.

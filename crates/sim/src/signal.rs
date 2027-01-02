@@ -174,26 +174,62 @@ pub struct Outputs<T, const N: usize, const W: usize = 1> {
     values: [T; N],
     /// Bit `k` of word `w`: line `64 w + k` was set since the last delivery (specs/architecture/signals.md,
     /// "Decisions").
-    marks: [u64; W],
+    marks: [MarkWord; W],
+}
+
+/// The marks of 64 lines, the lowest first, as the bytes that [`Marks`] reads them by.
+type MarkWord = [u8; 8];
+
+/// Marks line `line` in `marks`.
+#[inline]
+const fn mark(marks: &mut [MarkWord], line: usize) {
+    let word = &mut marks[line / 64];
+    *word = (u64::from_le_bytes(*word) | 1 << (line % 64)).to_le_bytes();
+}
+
+/// The one byte of a word of marks that has every line of `mask`, and those lines in it; `None` where they lie in more.
+///
+/// The compiler stores the mark of a constant line as that line's byte alone, and the host has no quick way from there
+/// to a load of the whole word in the delivery right after it, which waits until the store is in the host's cache
+/// (specs/architecture/signals.md, "Decisions").
+#[inline]
+fn one_byte(mask: u64) -> Option<(usize, u8)> {
+    let byte = mask.trailing_zeros() / 8 % 8;
+    let lines = u8::try_from(mask >> (8 * byte)).ok()?;
+    Some((byte as usize, lines))
 }
 
 /// The marks of a producer's outputs, a bit per line set since the last delivery: the bus's.
 #[derive(Debug)]
-pub struct Marks<'a>(&'a mut [u64]);
+pub struct Marks<'a>(&'a mut [MarkWord]);
 
 impl Marks<'_> {
     /// Whether a line of `mask` in word `word` is marked.
+    #[inline]
     pub(crate) fn any(&self, word: usize, mask: u64) -> bool {
-        self.0.get(word).is_some_and(|marks| marks & mask != 0)
+        self.0.get(word).is_some_and(|marks| {
+            if let Some((byte, lines)) = one_byte(mask) {
+                marks[byte] & lines != 0
+            } else {
+                u64::from_le_bytes(*marks) & mask != 0
+            }
+        })
     }
 
     /// The marked lines of `mask` in word `word`, whose marks go.
+    #[inline]
     pub(crate) fn take(&mut self, word: usize, mask: u64) -> u64 {
         // #[gamma::skip(literal.int_increment, reason = "the bus takes no word past the marks: a connection's line is one of the outputs")]
         self.0.get_mut(word).map_or(0, |marks| {
-            let taken = *marks & mask;
-            *marks ^= taken;
-            taken
+            if let Some((byte, lines)) = one_byte(mask) {
+                let taken = marks[byte] & lines;
+                marks[byte] ^= taken;
+                u64::from(taken) << (8 * byte)
+            } else {
+                let all = u64::from_le_bytes(*marks);
+                *marks = (all & !mask).to_le_bytes();
+                all & mask
+            }
         })
     }
 
@@ -201,11 +237,11 @@ impl Marks<'_> {
     // #[gamma::skip(fn_value.unit, reason = "a stale mark commits an input that didn't change, which delivers nothing")]
     pub(crate) fn clear(&mut self) {
         // #[gamma::skip(stmt.delete_call, reason = "a stale mark commits an input that didn't change, which delivers nothing")]
-        self.0.fill(0);
+        self.0.fill([0; 8]);
     }
 
     /// The address of the marks, by which two connections reach one producer's.
-    pub(crate) const fn address(&self) -> *const u64 {
+    pub(crate) const fn address(&self) -> *const MarkWord {
         self.0.as_ptr()
     }
 }
@@ -239,7 +275,7 @@ impl<T: Value, const N: usize, const W: usize> Outputs<T, N, W> {
         }
         Self {
             values,
-            marks: [0; W],
+            marks: [[0; 8]; W],
         }
     }
 
@@ -253,7 +289,7 @@ impl<T: Value, const N: usize, const W: usize> Outputs<T, N, W> {
         // invariant-not-enforced: output-changes-by-set (specs/architecture/signals.md): only this mark tells the bus
         // that the line's value may have changed; an `Outputs` replaced in place has none.
         self.values[line] = value;
-        self.marks[line / 64] |= 1 << (line % 64);
+        mark(&mut self.marks, line);
     }
 
     /// The values, by line.
@@ -311,7 +347,7 @@ pub struct PinOutputs<const N: usize, const M: usize, const W: usize = 1> {
     signals: [Digital; N],
     pads: [PadOutput; M],
     /// The marks as in [`Outputs`], the signals' first, then the pads'.
-    marks: [u64; W],
+    marks: [MarkWord; W],
 }
 
 impl<const N: usize, const M: usize, const W: usize> PinOutputs<N, M, W> {
@@ -330,7 +366,7 @@ impl<const N: usize, const M: usize, const W: usize> PinOutputs<N, M, W> {
         Self {
             signals,
             pads,
-            marks: [0; W],
+            marks: [[0; 8]; W],
         }
     }
 
@@ -343,7 +379,7 @@ impl<const N: usize, const M: usize, const W: usize> PinOutputs<N, M, W> {
     pub const fn set_signal(&mut self, line: usize, value: Digital) {
         // invariant-not-enforced: output-changes-by-set (specs/architecture/signals.md): as `Outputs::set`.
         self.signals[line] = value;
-        self.mark(line);
+        mark(&mut self.marks, line);
     }
 
     /// Sets what pad `pad` does to its net to `value`, during one of the model's operations, and marks it.
@@ -355,13 +391,7 @@ impl<const N: usize, const M: usize, const W: usize> PinOutputs<N, M, W> {
     pub const fn set_pad(&mut self, pad: usize, value: PadOutput) {
         // invariant-not-enforced: output-changes-by-set (specs/architecture/signals.md): as `Outputs::set`.
         self.pads[pad] = value;
-        self.mark(N + pad);
-    }
-
-    /// Marks the line whose mark is `mark`.
-    #[inline]
-    const fn mark(&mut self, mark: usize) {
-        self.marks[mark / 64] |= 1 << (mark % 64);
+        mark(&mut self.marks, N + pad);
     }
 
     /// The signals, by line.
@@ -900,6 +930,39 @@ mod tests {
         assert_eq!((&set, hash_of(&set)), (&fresh, hash_of(&fresh)));
         assert!(set.marks().any(0, 1) && !set.marks().any(0, 2));
         assert_eq!((set.marks().take(0, 3), set.marks().take(0, 3)), (1, 0));
+    }
+
+    /// The bus takes the marked lines of a mask and no others, whether the mask's lines lie in one byte of the marks or in
+    /// more, and the marks of the others stay.
+    #[test]
+    fn the_marks_of_a_mask_s_lines_are_taken_alone() {
+        let marked = [0, 7, 8, 20, 63, 64, 127];
+        let set = [1 | 1 << 7 | 1 << 8 | 1 << 20 | 1 << 63, 1 | 1 << 63];
+        let masks = [
+            0,
+            1,
+            0x80,
+            0xFF,
+            0x180,
+            0xFF00,
+            0x1F_0000,
+            0xF0_0100,
+            1 << 63,
+            3 << 62,
+            u64::MAX,
+        ];
+        for (lines, word) in masks.into_iter().flat_map(|lines| [(lines, 0), (lines, 1)]) {
+            let mut outs = Outputs::<Digital, 128, 2>::new([Digital::LOW; 128]);
+            for line in marked {
+                outs.set(line, Digital::HIGH);
+            }
+            let mut bus = outs.marks();
+            assert_eq!(bus.any(word, lines), set[word] & lines != 0, "{lines:#x}");
+            assert_eq!(bus.take(word, lines), set[word] & lines, "{lines:#x}");
+            assert!(!bus.any(word, lines), "{lines:#x}");
+            assert_eq!(bus.take(word, u64::MAX), set[word] & !lines, "{lines:#x}");
+            assert_eq!(bus.take(1 - word, u64::MAX), set[1 - word], "{lines:#x}");
+        }
     }
 
     /// The hash of `value` by the standard hasher.
