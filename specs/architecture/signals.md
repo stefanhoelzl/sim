@@ -360,7 +360,7 @@ cycle, with no instant between, where it has the constants of the core's clock.
   changes in one wave, its reactions to them commute. No type carries it: a reaction gets the whole state, as a target's
   functions do. Exit: a breach makes the results of that wave depend on the list's order. Tests:
   `the_list_s_order_changes_no_result_of_a_fan_out`, `the_list_s_order_changes_no_result_of_k6_s_loop`, and the
-  order-free rules of `sim-model-bench`'s `sig` models, each with the list swapped.
+  order-free rules of the models of `sim-model-bench`'s `board`, each with the list swapped.
 - **`region-is-the-layout`** ([memory](memory.md#invariants-not-enforced-by-types)), one site more: a delivery makes the
   consumer's view from the bus's region as a leaf does; where the region ends before the layout, a bug of sim, an
   access answers a bus fault and delivers nothing, and `Bus::new`, `Bus::drive`, and `Bus::wake` deliver nothing. Tests:

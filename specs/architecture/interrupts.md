@@ -217,9 +217,10 @@ says.
   stands. The state holds the kind of sleep; `ExecutionState::Sleeping` is one value for both. A `WFI` or `WFE` whose
   rule holds already doesn't sleep: the engine asks after its exit. `WFI` under PRIMASK wakes, and the core takes no
   exception until the unmask.
-- **When.** A sleeping core's run spends its budget to the first wake-up that changes an input of the core
-  ([a sleeping core](agenda.md#a-sleeping-core)) or to the wrap. It wakes at the wrap's cycle, or, by a line, at the
-  first edge of its clock at or after the change, which the hand-over before the run brings.
+- **When.** A sleeping core's run spends its budget to the first wake-up that changes an input of the core, to the
+  first edge that a line has ahead, or to the wrap, and where its clock ends first, to each wake-up
+  ([a sleeping core](agenda.md#a-sleeping-core)). It wakes at the wrap's cycle, or, by a line, at the first edge of its
+  clock at or after the change or the line's edge, which the hand-over before the run brings.
 
 ## Guarantees
 - The core takes an exception that's pending, enabled, and of enough priority at the first instruction boundary at
