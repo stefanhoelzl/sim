@@ -96,10 +96,10 @@ and makes no call. A fetch has a constant address, so this serves an instruction
   overlap run eagerly.
 
 ## Limits
-- **Data accesses behind a data cache** have no fast path: a callback per access, or a test at each site. A flag
-  tested at each site costs CoreMark 9.6 % of its host instructions, a range test 18.9 %, a limit read from the
-  context 3.9 % of its host cycles (`specs/planned/dma/spikes/watches/forms.md` and, for the limit,
-  `specs/planned/dma/watches-engine.md` at `70e57ea9b`). The STM32U585 has no data cache before its internal memories.
+- **Data accesses behind a data cache** have no fast path: a callback per access, or a test at each site. A flag tested
+  at each site costs CoreMark 9.6 % of its host instructions, a range test 18.9 %, a limit read from the context 3.9 %
+  of its host cycles (`specs/planned/dma/spikes/watches/forms.md` at `70e57ea9b`). The STM32U585 has no data cache before
+  its internal memories.
 - **An MPU that an operating system rewrites at each task switch** writes the limits at each switch; whether one limit
   per memory serves its regions, the MPU's work measures.
 - **Free ranges in pieces:** the site tests one interval per memory. An MPU region that cuts a RAM leaves one piece
